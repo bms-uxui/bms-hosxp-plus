@@ -52,8 +52,10 @@ class _ErLoginWidgetState extends State<ErLoginWidget> {
     final overlay = Overlay.of(context, rootOverlay: true);
     late final OverlayEntry entry;
     entry = OverlayEntry(
-      builder: (_) => _EnterLoader(
-        star: erLoginStarRect(MediaQuery.sizeOf(context)),
+      // ขนาดจอจาก context ของ overlay เอง (หน้า login ถูกปิดหลังเข้าแอป = context เดิมใช้ไม่ได้
+      // hot reload แล้วพัง "State no longer has a context")
+      builder: (ctx) => _EnterLoader(
+        star: erLoginStarRect(MediaQuery.sizeOf(ctx)),
         enter: () async {
           await ErSession.instance.signIn(u);
           router.goNamed(ErFlowHomeWidget.routeName);

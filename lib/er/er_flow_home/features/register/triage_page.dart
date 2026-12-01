@@ -314,6 +314,9 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
     bool draggable = false,
     // ชื่อบนแคปซูลตอนหด (draggable): แตะข้างนอก = หดเป็นแคปซูลเล็กชิดล่าง ให้อ่านข้อมูลข้างหลังได้
     String? compactLabel,
+    // ตำแหน่งของแผ่นนี้ ('left' | 'center' | 'right') แทนตำแหน่งที่จำไว้
+    // ระบุ = แผ่นนี้อยู่ที่นี่เสมอ ไม่มีกรอบ ghost ให้ย้ายซ้าย/ขวา
+    String? align,
   }) {
     // พยาบาลคัดกรองนอกหน้าคัดกรอง = ดูอย่างเดียว (ไม่เปิดแผ่นแก้ไขใด ๆ)
     if (_viewOnly) {
@@ -327,6 +330,7 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
     // หดอยู่ไหม (เฉพาะแผ่นที่ลากได้) · แตะข้างนอกตอนหดแล้ว = ปิดแผ่น
     final compact = ValueNotifier<bool>(false);
     _loadSheetAlign();
+    var place = align ?? _wheelAlign;
     final maxW = (constraints?.maxWidth.isFinite ?? false)
         ? constraints!.maxWidth
         : 560.0;
@@ -345,12 +349,12 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
         final sw = size.width;
         final w = math.min(maxW, sw - 24.0);
         const order = ['left', 'center', 'right'];
-        final x0 = switch (_wheelAlign) {
+        final x0 = switch (place) {
           'left' => 12.0,
           'right' => sw - 12.0 - w,
           _ => (sw - w) / 2,
         };
-        final cur = order.indexOf(_wheelAlign);
+        final cur = order.indexOf(place);
         List<(String, double, double)> slots(
             List<String> vs, double from, double to) {
           if (vs.isEmpty || to - from < 120.0) return const [];
@@ -360,10 +364,12 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
           ];
         }
 
-        final ghosts = [
-          ...slots(order.sublist(0, cur), 12.0, x0 - 12.0),
-          ...slots(order.sublist(cur + 1), x0 + w + 12.0, sw - 12.0),
-        ];
+        final ghosts = align != null
+            ? const <(String, double, double)>[]
+            : [
+                ...slots(order.sublist(0, cur), 12.0, x0 - 12.0),
+                ...slots(order.sublist(cur + 1), x0 + w + 12.0, sw - 12.0),
+              ];
         const names = {'left': 'ซ้าย', 'center': 'กลาง', 'right': 'ขวา'};
         const icons = {
           'left': Icons.align_horizontal_left_rounded,
@@ -434,6 +440,7 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
                             onTap: () {
                               HapticFeedback.selectionClick();
                               setState(() => _wheelAlign = v);
+                              place = v;
                               setS(() {});
                               SharedPreferences.getInstance().then(
                                   (p) => p.setString('er_wheel_align', v));

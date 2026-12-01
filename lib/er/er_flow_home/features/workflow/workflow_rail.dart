@@ -624,6 +624,11 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
     final drSubs = drParent && joined && active;
     // Observe (พยาบาล): เมนูย่อย สังเกตอาการ (รับเข้า → กิจกรรมพยาบาล) · สรุปผล (ผล หมายเหตุ วินิจฉัย)
     final obsSubs = label == 'สังเกตอาการ' && joined && active;
+    // จำหน่าย (พยาบาล): เมนูย่อย ออกจาก ER (สภาพผู้ป่วย วันเวลาออก) · นัดหมาย (แบบเมนูย่อยอุบัติเหตุ)
+    final dcSeq = label == 'ออกจาก ER' && joined && active ? _uiSeq : null;
+    final dcAppt = dcSeq == null ? null : _apptIntroPageOf(dcSeq);
+    final dcSubs = dcAppt != null;
+    final dcOnAppt = dcSubs && _inApptSub(dcSeq!, _pageAt(dcSeq));
     // ตรวจร่างกาย: เลือกอยู่ = เมนูย่อย ผลตรวจ / วาดภาพ ในแผ่นขาวเดียวกัน
     final drawOn = _speechOpen && _accPane != null && _drawPaneOn;
     final subs = joined &&
@@ -707,18 +712,32 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                                   const SizedBox(height: 4.0),
                                 ]),
                           )
-                        : null,
-        belowH: obsSubs
-            ? 48.0 * _obsRailSubs.length + 4.0
-            : drSubs
-                ? 48.0 * (_drSubs.length + 1) + 4.0
-                : hxSubs
-                    // เมนูย่อยละ 48 + ท้าย 4 (ซักประวัติ คัดกรอง)
-                    ? 48.0 * _hxSubs.length + 4.0
-                    : 100.0,
+                        : dcSubs
+                            ? Column(mainAxisSize: MainAxisSize.min, children: [
+                                // แตะ = หน้าแนะนำของขั้น (บอกสภาพผู้ป่วย วันเวลาออก)
+                                _railSub('ออกจาก ER', !dcOnAppt,
+                                    () => _pageGo(dcSeq!, 0)),
+                                // แตะ = หน้าแนะนำนัดหมาย + แผงซ้ายเปิดหน้านัดหมาย
+                                _railSub('นัดหมาย', dcOnAppt, () {
+                                  _pageGo(dcSeq!, dcAppt!);
+                                  setState(() => _detailTab = _apptTab);
+                                }),
+                                const SizedBox(height: 4.0),
+                              ])
+                            : null,
+        belowH: dcSubs
+            ? 48.0 * 2 + 4.0
+            : obsSubs
+                ? 48.0 * _obsRailSubs.length + 4.0
+                : drSubs
+                    ? 48.0 * (_drSubs.length + 1) + 4.0
+                    : hxSubs
+                        // เมนูย่อยละ 48 + ท้าย 4 (ซักประวัติ คัดกรอง)
+                        ? 48.0 * _hxSubs.length + 4.0
+                        : 100.0,
         icon: drParent ? Icons.medical_services_outlined : _steps[i].$1,
         label: drParent ? 'เมนูของแพทย์' : label,
-        on: on || active || subs || hxSubs || drSubs || obsSubs,
+        on: on || active || subs || hxSubs || drSubs || obsSubs || dcSubs,
         // ช่องกลุ่ม: ไม่ใช้ความคืบหน้าของ HPI (ขั้นย่อยแต่ละขั้นมีของตัวเอง)
         complete: !drParent && complete,
         progress: drParent || n == 0 ? null : ok / n,
@@ -1416,8 +1435,9 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
     }
     _qCardNarrow = true;
     _triVsExtra = full;
-    // อาการสำคัญ: การ์ดเดียวกับหน้าคัดกรองส่งตรวจ (ชิปอาการ + พิมพ์เพิ่ม)
-    final cc = full ? _qCcCard(fromTriage: erCaseOf(hn).cc.trim()) : null;
+    // อาการสำคัญ: แผง workflow ใช้การ์ดแบบเดิม (ชิปอาการ + พิมพ์เพิ่ม) · hero ใหม่อยู่หน้าคัดกรองส่งตรวจ
+    final cc =
+        full ? _qCcCardClassic(fromTriage: erCaseOf(hn).cc.trim()) : null;
     final card = _triAssessCards().first;
     _triVsExtra = false;
     final more = full ? _wfVsMoreCard() : null;
@@ -1607,31 +1627,39 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
   /// แถบขั้นของซักประวัติ: วงเลข + ชื่อหัวข้อ เส้นเชื่อม · ครบ = เช็กเขียว
   /// แตะหัวข้อเพื่อข้ามไปหน้านั้นได้
   /// ห่อเนื้อหาใต้ stepper: เลื่อนลง (เกิน 24) = ซ่อน stepper · เลื่อนขึ้น/กลับบนสุด = แสดง
+  /// นับเฉพาะตอนนิ้วลากอยู่ (รวมลากเลยขอบของหน้าที่เนื้อหาสั้น): หน้าสั้นก็หุบ/กางได้ (ผู้ใช้ 2026-11-30)
+  /// เด้งกลับ / เลื่อนต่อหลังปล่อยนิ้ว / ตำแหน่งถูกปรับตอนพื้นที่เปลี่ยน = ไม่นับ (กันวนกระพริบ:
+  /// หุบ → พื้นที่เนื้อหาสูงขึ้น → ตำแหน่งถูกดึงกลับ → เคยนับเป็นเลื่อนขึ้น → กาง → หุบ ...)
   Widget _hxScrollHide(Widget child) =>
-      NotificationListener<ScrollUpdateNotification>(
+      NotificationListener<ScrollNotification>(
         onNotification: (n) {
           if (n.metrics.axis != Axis.vertical || n.depth != 0) return false;
-          final dy = n.scrollDelta ?? 0.0;
           final m = n.metrics;
-          // เด้งกลับที่ขอบล่าง/บน (overscroll ของ iOS) หรือเลื่อนเองหลังปล่อยนิ้ว = ไม่นับ
-          // (เดิม: ปล่อยตอนสุดล่าง → เด้งกลับขึ้น = นับเป็นเลื่อนขึ้น → stepper โผล่
-          //  → เนื้อหาหดเลื่อนอีก → ซ่อน วนกระพริบ)
-          if (m.pixels >= m.maxScrollExtent - 1.0 ||
-              m.pixels < m.minScrollExtent ||
-              n.dragDetails == null && dy < 0.0) {
-            _hxStepAcc = 0.0;
+          final (double dy, bool drag) = switch (n) {
+            ScrollUpdateNotification(:final scrollDelta, :final dragDetails) =>
+              (scrollDelta ?? 0.0, dragDetails != null),
+            // Android (clamping): ลากเลยขอบไม่เลื่อน แต่ได้ระยะที่เลยมา
+            OverscrollNotification(:final overscroll, :final dragDetails) => (
+                overscroll,
+                dragDetails != null
+              ),
+            _ => (0.0, false),
+          };
+          if (!drag) {
+            // รายการยาวเลื่อนต่อจนถึงบนสุดเอง = กาง
+            if (n is ScrollUpdateNotification &&
+                m.pixels <= 4.0 &&
+                m.maxScrollExtent > 60.0 &&
+                _hxStepHidden.value) {
+              _hxStepHidden.value = false;
+            }
             return false;
           }
-          if (m.pixels <= 4.0) {
-            _hxStepAcc = 0.0;
-            if (_hxStepHidden.value) _hxStepHidden.value = false;
-            return false;
-          }
-          // สะสมระยะทิศเดียวกัน (กันกระพริบตอนนิ้วสั่น/เนื้อหาขยับตามตอนหุบ)
+          // สะสมระยะทิศเดียวกัน (กันกระพริบตอนนิ้วสั่น)
           _hxStepAcc = (dy > 0) == (_hxStepAcc > 0) ? _hxStepAcc + dy : dy;
-          if (_hxStepAcc > 36.0 && !_hxStepHidden.value) {
+          if (_hxStepAcc > 24.0 && !_hxStepHidden.value) {
             _hxStepHidden.value = true;
-          } else if (_hxStepAcc < -28.0 && _hxStepHidden.value) {
+          } else if (_hxStepAcc < -20.0 && _hxStepHidden.value) {
             _hxStepHidden.value = false;
           }
           return false;
@@ -1962,7 +1990,7 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
         'อาการสำคัญ',
         _triType.isNotEmpty &&
             (_qCc.isNotEmpty || _regCtl('cc').text.trim().isNotEmpty),
-        [_triTypeCard(), _qCcCard(), tri[7]]
+        [_triTypeCard(), _qCcCardClassic(), tri[7]]
       ),
       // V/S วัดที่ซักประวัติที่เดียว 2026-10-20: ค่าจากส่งตรวจดูฝั่งซ้าย (แท็บการส่งตรวจ)
       (
@@ -3290,7 +3318,11 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
     final at = n == 0 ? 0 : _uiIdx.clamp(0, n - 1);
     final cur = n == 0 ? null : seq[at];
     // หน้าย่อยฟอร์มนัด (ขั้นจำหน่าย): breadcrumb + footer ยกเลิก | บันทึก แบบหน้าย่อยวินิจฉัย
-    final apptNested = cur?.data['appt'] == true && _apptEditing;
+    // ฟอร์มในหน้านัดหมาย (ยังไม่มีนัด) ไม่ใช่หน้าย่อย: ไม่มี breadcrumb · ย้อนกลับ = หน้าแนะนำ
+    final apptNested =
+        cur?.data['appt'] == true && _apptEditing && !_apptInline;
+    // หน้าแนะนำของเมนูย่อย (นัดหมาย) = หน้าแรกของเมนูย่อย: ย้อนไม่ได้ ไม่มีปุ่มไปหน้าสรุป ปุ่มหลักกว้างเต็ม
+    final subIntro = cur?.data['appt_intro'] == true;
     // กำลังพิมพ์ในช่องอยู่: รอพิมพ์เสร็จ (ออกจากช่อง) ค่อยพาไปหน้าตรวจสอบ
     // วินิจฉัย/หัตถการ: ลงได้หลายรายการ ไม่เด้งไปหน้าสรุปเองหลังลงรายการแรก (กด "ถัดไป" เอง)
     // ไม่พาไปหน้าสรุปเองเมื่อกรอกครบ (ผู้ใช้ 2026-11-03): กด "ถัดไป" เองเสมอ
@@ -3493,6 +3525,9 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                                           : SingleChildScrollView(
                                               key: ValueKey(
                                                   'wfpg_${_speechStep}_${page}_${_soEdit ?? ''}'),
+                                              // ลากได้แม้เนื้อหาสั้น: ลากลงหุบ stepper · ลากขึ้นกางกลับ (_hxScrollHide)
+                                              physics:
+                                                  const AlwaysScrollableScrollPhysics(),
                                               // เว้นท้ายให้เลื่อนรายการสุดท้ายพ้น footer
                                               // ขอบบนอยู่ในรายการ: เลื่อนขึ้นแล้วเนื้อหาไปจางใต้ stepper ไม่ถูกตัด
                                               padding: EdgeInsets.fromLTRB(
@@ -3535,7 +3570,7 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                           child: _wfFootSide(
                               left: true,
                               mainOn: !_wfNextBlocked(_uiSeq),
-                              show: page > 0 ||
+                              show: (page > 0 && !subIntro) ||
                                   _dxNested ||
                                   apptNested ||
                                   _hpiNested ||
@@ -3584,8 +3619,7 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                                                                       : _hpiNested
                                                                           ? _hpiEdit =
                                                                               false
-                                                                          : _apptDraft =
-                                                                              null),
+                                                                          : _apptClose()),
                                     )
                                   // หน้าหลักของขั้น: ย้อนกลับเป็นปุ่มไอคอนกลม (ปุ่มหลักได้ที่กว้างขึ้น)
                                   // หน้าแรก (ย้อนไม่ได้) = ไม่มีปุ่ม ปุ่มหลักกว้างเต็ม
@@ -3648,14 +3682,27 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                                                         Icons.check_rounded,
                                                         _peNoteSave)
                                                     : apptNested
-                                                        ? _navBtn(
-                                                            'บันทึก',
-                                                            Icons.check_rounded,
-                                                            (_apptDraft?.missing
+                                                        // ครบ = ปุ่มบันทึกเป็นจุดเริ่มพื้นเขียวของหน้าบันทึกสำเร็จ
+                                                        ? KeyedSubtree(
+                                                            key: (_apptDraft
+                                                                        ?.missing
                                                                         .isEmpty ??
                                                                     false)
-                                                                ? _apptSave
-                                                                : null)
+                                                                ? _wfSaveBtnKey
+                                                                : null,
+                                                            child: _navBtn(
+                                                                // ยังขาด = ไปช่องที่ขาด (แสงแดงกวาดแถว + เปิดเลือกช่องแรกที่ขาด)
+                                                                switch (_apptDraft
+                                                                        ?.missing
+                                                                        .length ??
+                                                                    0) {
+                                                                  0 => 'บันทึก',
+                                                                  final n =>
+                                                                    'ไปช่องที่ขาด ($n)',
+                                                                },
+                                                                Icons
+                                                                    .check_rounded,
+                                                                _apptSave))
                                                         : _hpiNested
                                                             ? _navBtn(
                                                                 'บันทึก',
@@ -3672,25 +3719,9 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                                                                 : _dxNested
                                                                     ? _reDiagOpen
                                                                         ? _navBtn(
-                                                                            _reDiagPicked.isEmpty
-                                                                                ? 'เพิ่ม'
-                                                                                : 'เพิ่ม ${_reDiagPicked.length} รายการ',
-                                                                            Icons
-                                                                                .check_rounded,
-                                                                            _reDiagPicked.isEmpty
-                                                                                ? null
-                                                                                : _reDiagSave)
-                                                                        : _navBtn(
-                                                                            (_dxEdit ?? -1) < 0
-                                                                                ? 'เพิ่มรายการ'
-                                                                                : 'บันทึก',
-                                                                            Icons
-                                                                                .check_rounded,
-                                                                            _dxEditSave)
-                                                                    : _nextBtn(
-                                                                        seq,
-                                                                        page,
-                                                                        total)),
+                                                                            _reDiagPicked.isEmpty ? 'เพิ่ม' : 'เพิ่ม ${_reDiagPicked.length} รายการ', Icons.check_rounded, _reDiagPicked.isEmpty ? null : _reDiagSave)
+                                                                        : _navBtn((_dxEdit ?? -1) < 0 ? 'เพิ่มรายการ' : 'บันทึก', Icons.check_rounded, _dxEditSave)
+                                                                    : _nextBtn(seq, page, total)),
                       ]),
                     ]),
                   ),

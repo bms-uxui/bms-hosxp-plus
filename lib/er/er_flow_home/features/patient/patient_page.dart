@@ -882,7 +882,7 @@ extension _FeaturesPatientPatientPagePart on _ErFlowHomeWidgetState {
     if (_speechOpen) _closeSpeech();
     _vsPick.clear();
     // เคสที่ยังไม่เคยสั่ง Order Set (mock): เปิดเคสแล้วเริ่มจากใบเปล่า
-    if (_soNoOrderYet.contains(p.hn) && !_soSetPicked.contains(p.hn)) {
+    if (_soNoOrderYet(p.hn) && !_soSetPicked.contains(p.hn)) {
       _orderPicked.clear();
       _soPnPick.clear();
       _soTick.clear();
@@ -894,6 +894,8 @@ extension _FeaturesPatientPatientPagePart on _ErFlowHomeWidgetState {
       _summaryOpen = false;
       _timelineOpen = false;
       _detail = true;
+      // ออกจากภาพรวมไปหน้าผู้ป่วย = ปิดการ์ดงานที่กางในตารางงาน (กลับมาแล้วไม่ค้าง)
+      _tlReset();
     });
     _prefetchReview();
     _safetyBrief(p.hn);
