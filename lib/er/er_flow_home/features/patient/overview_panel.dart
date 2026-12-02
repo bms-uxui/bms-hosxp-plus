@@ -2175,6 +2175,8 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
     }
     // แท็บยา: หน้าข้อมูลแบบเดียวกับกิจกรรมพยาบาล · แท็บ ยา | ค่าบริการ
     if (_detailTab == 5) return _clyMedsPage();
+    // แท็บสัญญาณชีพ: หน้าข้อมูลแบบเดียวกับหน้ายา (table_view.dart)
+    if (_detailTab == 4) return _clyVitalsPage();
     if (_detailTab == _feeTab) return _clyFeesPage();
     final table =
         _detailTab < _tabTables.length ? _tabTables[_detailTab] : null;
@@ -3530,130 +3532,7 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
             // แบบการ์ดคำสั่งแพทย์ (ภาพคลิปบอร์ดมุมขวาบน) 2026-10-20
             // หัวการ์ด: ชื่อ + เวลาวัดล่าสุด · ปุ่มวัดซ้ำข้างชื่อ · ภาพ hero มุมขวาบน
             // เว้นขวาให้ภาพ hero (140) ไม่ทับปุ่ม
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10.0),
-              child:
-                  Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-                // ภาพประกอบหน้าชื่อการ์ด: เป็นชิ้นในแถวเดียวกับชื่อ (กึ่งกลางแนวตั้งตรงกับชื่อและปุ่ม)
-                // ขอบซ้ายของการ์ดในภาพตรงกับขอบซ้ายของเนื้อหา · กลับด้านซ้ายขวาให้หันเข้าหาชื่อ
-                SizedBox(
-                  width: 44.0,
-                  height: 40.0,
-                  child: Stack(clipBehavior: Clip.none, children: [
-                    Positioned(
-                      left: -24.0,
-                      top: -15.0,
-                      width: 96.0,
-                      height: 96.0,
-                      child: IgnorePointer(
-                          child: Transform.flip(
-                              flipX: true, child: const _RemeasureArt())),
-                    ),
-                  ]),
-                ),
-                const SizedBox(width: 10.0),
-                Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('สัญญาณชีพ',
-                          style: _t(17.0,
-                              color: _inkTitle, weight: FontWeight.w600)),
-                      Text('วัดล่าสุด ${_clock(_case.times.last)}',
-                          style: _t(12.0, color: _ink3)),
-                    ]),
-                // วัดซ้ำผูกกับคำสั่งแพทย์: มีคำสั่งวัดสัญญาณชีพที่ยังไม่ครบ (วัดเป็นรอบ / แพทย์ขอวัดซ้ำ)
-                // = แตะแล้วไปแท็บคำสั่งแพทย์ที่คำสั่งนั้น
-                // ไม่มีคำสั่งค้าง = วัดเองตามเดิม (ซักประวัติหน้าสัญญาณชีพ)
-                ...() {
-                  final hxAt = _steps.indexWhere((x) => x.$2 == 'ซักประวัติ');
-                  final ord = _allTasks
-                      .where((t) =>
-                          _taskKind(t) == 'vs' &&
-                          // เฉพาะคำสั่งวัดสัญญาณชีพจริง (Neuro sign ใช้ฟอร์มกลุ่มเดียวกัน แต่ไม่ใช่การวัดซ้ำ)
-                          !t.title.toLowerCase().contains('neuro') &&
-                          !_isDone(t.title))
-                      // ด่วนก่อน
-                      .fold<_Task?>(
-                          null,
-                          (p, t) =>
-                              p == null || (t.urgent && !p.urgent) ? t : p);
-                  if (hxAt < 0 && ord == null) return const <Widget>[];
-                  // ปุ่มอยู่ขวาสุดของแถวหัว (ชิดภาพประกอบ) · คำสั่งที่ผูกอยู่ถัดจากชื่อการ์ด
-                  return <Widget>[
-                    const SizedBox(width: 16.0),
-                    // ไม่แสดงข้อความคำสั่งข้างชื่อการ์ด (เอาออก 2026-11-17) ปุ่มยังพาไปที่คำสั่งนั้น
-                    const Spacer(),
-                    const SizedBox(width: 10.0),
-                    _Press(
-                      radius: 100.0,
-                      child: GestureDetector(
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          // มีคำสั่งค้าง = ไปแท็บคำสั่งแพทย์ เลื่อนไปที่คำสั่งนั้น
-                          if (ord != null) {
-                            _soGoTo(ord.title);
-                            if (_detailTab != 3) setState(() => _detailTab = 3);
-                            return;
-                          }
-                          _accPaneDrop();
-                          _hxJumpTo = 1;
-                          _openSpeech(step: hxAt);
-                          setState(() {
-                            _uiIdx = 1;
-                            _hxPage = 1;
-                          });
-                        },
-                        child: Container(
-                          height: 40.0,
-                          padding:
-                              const EdgeInsets.fromLTRB(18.0, 0.0, 6.0, 0.0),
-                          decoration: BoxDecoration(
-                            color: _panel,
-                            borderRadius: BorderRadius.circular(100.0),
-                            border: Border.all(
-                                color: const Color(0xFFDADCE0), width: 0.5),
-                          ),
-                          // ขอบล่างตัดตามความโค้งของปุ่ม · ด้านบนเปิด ภาพล้นขึ้นเหนือปุ่มได้
-                          child: ClipPath(
-                              clipper: const _PillOverflowTop(18.0, 6.0),
-                              child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text('บันทึกครั้งใหม่',
-                                        style: _t(13.5,
-                                            color: _blue,
-                                            weight: FontWeight.w600)),
-                                    const SizedBox(width: 6.0),
-                                    // ภาพมอนิเตอร์ + ป้ายเพิ่ม 2.5D (Figma 1243-440) ต่อท้ายข้อความ
-                                    // ตัวเครื่องและจอโทน ghost ชุดเดียวกับภาพในการ์ดสัญญาณชีพ · เส้นกราฟในจอขาว · ป้าย + ฟ้า
-                                    // ใหญ่กว่าความสูงปุ่ม · ขยับขึ้นเหนือขอบบน ขอบล่าง/บนถูกขอบ pill ตัด
-                                    SizedBox(
-                                      width: 62.0,
-                                      height: 40.0,
-                                      child: Stack(
-                                          clipBehavior: Clip.none,
-                                          children: [
-                                            Positioned(
-                                              left: 0.0,
-                                              top: -13.0,
-                                              width: 62.0,
-                                              height: 62.0,
-                                              child: Image.asset(
-                                                  'assets/images/er_ic_vs_monitor.png',
-                                                  filterQuality:
-                                                      FilterQuality.medium),
-                                            ),
-                                          ]),
-                                    ),
-                                  ])),
-                        ),
-                      ),
-                    ),
-                  ];
-                }(),
-              ]),
-            ),
+            _vsHeadRow(sub: 'วัดล่าสุด ${_clock(_case.times.last)}'),
             const SizedBox(height: 14.0),
             // ค่าร่างกาย (น้ำหนัก ส่วนสูง BMI BSA) อยู่บน stat card
             _bodyRow(),
@@ -3767,6 +3646,121 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
   }
 
   /// icon ของ HOSxP+ (glyph ขาวพื้นโปร่ง ย้อมสีได้) ตามชื่อค่าสัญญาณชีพ/ร่างกาย
+  /// หัวการ์ดสัญญาณชีพ: ภาพ + ชื่อ + [sub] ซ้าย · ปุ่ม "บันทึกครั้งใหม่" ขวา (action เดียวของการ์ด)
+  /// ใช้ร่วมกันระหว่างการ์ดในหน้าภาพรวมกับแท็บสัญญาณชีพ (ตารางเวลา)
+  Widget _vsHeadRow({required String sub}) => Padding(
+        padding: const EdgeInsets.only(bottom: 10.0),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+          // ภาพประกอบหน้าชื่อการ์ด: เป็นชิ้นในแถวเดียวกับชื่อ (กึ่งกลางแนวตั้งตรงกับชื่อและปุ่ม)
+          // ขอบซ้ายของการ์ดในภาพตรงกับขอบซ้ายของเนื้อหา · กลับด้านซ้ายขวาให้หันเข้าหาชื่อ
+          SizedBox(
+            width: 44.0,
+            height: 40.0,
+            child: Stack(clipBehavior: Clip.none, children: [
+              Positioned(
+                left: -24.0,
+                top: -15.0,
+                width: 96.0,
+                height: 96.0,
+                child: IgnorePointer(
+                    child: Transform.flip(
+                        flipX: true, child: const _RemeasureArt())),
+              ),
+            ]),
+          ),
+          const SizedBox(width: 10.0),
+          Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('สัญญาณชีพ',
+                    style: _t(17.0, color: _inkTitle, weight: FontWeight.w600)),
+                Text(sub, style: _t(12.0, color: _ink3)),
+              ]),
+          // วัดซ้ำผูกกับคำสั่งแพทย์: มีคำสั่งวัดสัญญาณชีพที่ยังไม่ครบ (วัดเป็นรอบ / แพทย์ขอวัดซ้ำ)
+          // = แตะแล้วไปแท็บคำสั่งแพทย์ที่คำสั่งนั้น
+          // ไม่มีคำสั่งค้าง = วัดเองตามเดิม (ซักประวัติหน้าสัญญาณชีพ)
+          ...() {
+            final hxAt = _steps.indexWhere((x) => x.$2 == 'ซักประวัติ');
+            final ord = _allTasks
+                .where((t) =>
+                    _taskKind(t) == 'vs' &&
+                    // เฉพาะคำสั่งวัดสัญญาณชีพจริง (Neuro sign ใช้ฟอร์มกลุ่มเดียวกัน แต่ไม่ใช่การวัดซ้ำ)
+                    !t.title.toLowerCase().contains('neuro') &&
+                    !_isDone(t.title))
+                // ด่วนก่อน
+                .fold<_Task?>(null,
+                    (p, t) => p == null || (t.urgent && !p.urgent) ? t : p);
+            if (hxAt < 0 && ord == null) return const <Widget>[];
+            // ปุ่มอยู่ขวาสุดของแถวหัว (ชิดภาพประกอบ) · คำสั่งที่ผูกอยู่ถัดจากชื่อการ์ด
+            return <Widget>[
+              const SizedBox(width: 16.0),
+              // ไม่แสดงข้อความคำสั่งข้างชื่อการ์ด (เอาออก 2026-11-17) ปุ่มยังพาไปที่คำสั่งนั้น
+              const Spacer(),
+              const SizedBox(width: 10.0),
+              _Press(
+                radius: 100.0,
+                child: GestureDetector(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    // มีคำสั่งค้าง = ไปแท็บคำสั่งแพทย์ เลื่อนไปที่คำสั่งนั้น
+                    if (ord != null) {
+                      _soGoTo(ord.title);
+                      if (_detailTab != 3) setState(() => _detailTab = 3);
+                      return;
+                    }
+                    _accPaneDrop();
+                    _hxJumpTo = 1;
+                    _openSpeech(step: hxAt);
+                    setState(() {
+                      _uiIdx = 1;
+                      _hxPage = 1;
+                    });
+                  },
+                  child: Container(
+                    height: 40.0,
+                    padding: const EdgeInsets.fromLTRB(18.0, 0.0, 6.0, 0.0),
+                    decoration: BoxDecoration(
+                      color: _panel,
+                      borderRadius: BorderRadius.circular(100.0),
+                      border: Border.all(
+                          color: const Color(0xFFDADCE0), width: 0.5),
+                    ),
+                    // ขอบล่างตัดตามความโค้งของปุ่ม · ด้านบนเปิด ภาพล้นขึ้นเหนือปุ่มได้
+                    child: ClipPath(
+                        clipper: const _PillOverflowTop(18.0, 6.0),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Text('บันทึกครั้งใหม่',
+                              style: _t(13.5,
+                                  color: _blue, weight: FontWeight.w600)),
+                          const SizedBox(width: 6.0),
+                          // ภาพมอนิเตอร์ + ป้ายเพิ่ม 2.5D (Figma 1243-440) ต่อท้ายข้อความ
+                          // ตัวเครื่องและจอโทน ghost ชุดเดียวกับภาพในการ์ดสัญญาณชีพ · เส้นกราฟในจอขาว · ป้าย + ฟ้า
+                          // ใหญ่กว่าความสูงปุ่ม · ขยับขึ้นเหนือขอบบน ขอบล่าง/บนถูกขอบ pill ตัด
+                          SizedBox(
+                            width: 62.0,
+                            height: 40.0,
+                            child: Stack(clipBehavior: Clip.none, children: [
+                              Positioned(
+                                left: 0.0,
+                                top: -13.0,
+                                width: 62.0,
+                                height: 62.0,
+                                child: Image.asset(
+                                    'assets/images/er_ic_vs_monitor.png',
+                                    filterQuality: FilterQuality.medium),
+                              ),
+                            ]),
+                          ),
+                        ])),
+                  ),
+                ),
+              ),
+            ];
+          }(),
+        ]),
+      );
+
   static const Map<String, String> _vsGlyph = {
     'HR': 'assets/images/heart-rate_(1).png',
     'Pulse': 'assets/images/pulse-rate.png',
@@ -7761,7 +7755,15 @@ class _VsSpark extends CustomPainter {
     this.clean = false,
     this.allLabels = false,
     this.times = const [],
+    this.tagSize = 9.5,
+    this.topPad,
   }) : ref = null;
+
+  /// ระยะเว้นบนเส้น (แทนค่าเริ่มต้นที่เผื่อป้ายค่า) · ช่องเล็กที่ไม่มีป้ายค่าใช้น้อยลงให้เส้นไม่แบน
+  final double? topPad;
+
+  /// ขนาดค่ากำกับในโหมดเรียบ (จุดที่เลือก +1) · ตารางเวลาแท็บสัญญาณชีพใช้ใหญ่กว่าในการ์ด
+  final double tagSize;
 
   /// ป้ายค่าทุกจุด + เวลาที่วัดใต้แต่ละจุด (preview กราฟ)
   final bool allLabels;
@@ -7876,7 +7878,7 @@ class _VsSpark extends CustomPainter {
     final two = values2 != null && values2!.length == n;
     // สองเส้น: เว้นล่างให้ค่ากำกับใต้เส้นล่าง
     // เว้นบน/ล่างให้ป้ายที่ห่างจากจุด 8
-    final top = clean ? 22.0 : 17.0,
+    final top = topPad ?? (clean ? 22.0 : 17.0),
         bottom = clean ? (two ? 20.0 : 8.0) : (two ? 18.0 : 4.0);
     final all = [...values, if (two) ...values2!];
     final hi = all.reduce(math.max), lo = all.reduce(math.min);
@@ -7952,7 +7954,7 @@ class _VsSpark extends CustomPainter {
               text: t,
               style: TextStyle(
                   fontFamily: _fontFam,
-                  fontSize: strong ? 10.5 : 9.5,
+                  fontSize: strong ? tagSize + 1.0 : tagSize,
                   fontWeight: strong ? FontWeight.w700 : FontWeight.w600,
                   color: strong ? ink : faint)),
           textDirection: TextDirection.ltr,

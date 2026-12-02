@@ -30,6 +30,12 @@ const List<ErTab?> _tabTables = [
   null, // 16 Observe
 ];
 
+/// แท็บสัญญาณชีพ: HN ที่กางค่าผิดปกติให้อัตโนมัติไปแล้ว (เปิดหน้าครั้งแรกของรายนั้นเท่านั้น)
+String? _vsAutoHn;
+
+/// แท็บสัญญาณชีพ: แท็บแฟ้มรอบที่วัดที่เปิดอยู่ (HN, ลำดับจากล่าสุด) · HN อื่น = รอบล่าสุด
+(String, int)? _vsRoundTab;
+
 extension _FeaturesPatientTableViewPart on _ErFlowHomeWidgetState {
   /// แท็บที่มีหน้าตาแบบภาพอยู่แล้ว สลับเป็นตารางได้ · แท็บอื่นเป็นตารางอย่างเดียว
   // 0 ภาพรวม · 1 คัดกรอง · 2 ตรวจร่างกาย · 3 คำสั่งแพทย์ · 4 สัญญาณชีพ
@@ -58,6 +64,270 @@ extension _FeaturesPatientTableViewPart on _ErFlowHomeWidgetState {
         }),
       ),
     ];
+  }
+
+  /// แท็บสัญญาณชีพ (ผู้ใช้ 2026-12-02: ให้เหมือนหน้าอื่นในแอป ไม่ใช้พื้นกรมท่า กราฟใหญ่)
+  /// โครงหน้าเดียวกับหน้ายา / Lab (`_clyInfoPage`): หัวใหญ่ + ภาพมอนิเตอร์ + ผู้บันทึกรอบล่าสุด
+  /// ช่องค่า = `_vsBento` ชุดเดียวกับการ์ดสัญญาณชีพหน้าภาพรวม (แตะ = กางเต็มแถว กราฟใหญ่ + สถิติ)
+  ///   เปิดหน้าครั้งแรกของผู้ป่วยรายนี้ = กางค่าแรกที่ผิดปกติให้เลย (ไม่มี = HR)
+  /// GCS + รูม่านตา = `_neuroRow` ชุดเดียวกับหน้าภาพรวม
+  /// รอบที่วัด = การ์ด `_dxCard` แถวละรอบ ค่าเรียงคอลัมน์ (หน่วยอยู่หัวคอลัมน์) ผิดปกติ = ตัวแดง
+  /// ค่ามาจากเคส (_caseVitals) และตารางสัญญาณชีพเดิม (erTablesFor ErTab.vitals) รวมจุดผิดปกติ
+  Widget _clyVitalsPage() {
+    final hn = _caseP().hn;
+    final t = erTablesFor(hn, ErTab.vitals).first;
+    final n = t.rows.length;
+    final vs = _caseVitals();
+    String cell(int r, int c) => c < t.rows[r].length ? t.rows[r][c] : '-';
+    if (n > 0 && _vsAutoHn != hn) {
+      _vsAutoHn = hn;
+      final first = [
+        for (final l in const ['HR', 'BP', 'RR', 'BT', 'SpO₂'])
+          if (vs.where((v) => v.label == l).firstOrNull case final v?) v
+      ];
+      final open =
+          first.where((v) => v.color == _red).firstOrNull ?? first.firstOrNull;
+      if (open != null && _vsOpen == null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _vsOpen == null) setState(() => _vsOpen = open.label);
+        });
+      }
+    }
+
+    String gcsShort(String raw) {
+      final g = RegExp(r'E(\d)\D*V(\d)\D*M(\d)').firstMatch(raw);
+      if (g == null) return raw;
+      final sum = [1, 2, 3].fold<int>(0, (a, k) => a + int.parse(g.group(k)!));
+      return '$sum';
+    }
+
+    // รูปผู้วัด: จับคู่ชื่อในบันทึก (เช่น "พย. วราภรณ์ ส.") กับรายชื่อเจ้าหน้าที่ของกะ (avatar 3D)
+    ErUser? staffOf(String who) {
+      final first = who.split(' ').where((x) => !x.endsWith('.')).firstOrNull;
+      if (first == null) return null;
+      return erStaff.where((u) => u.name.contains(first)).firstOrNull;
+    }
+
+    String? faceOf(String who) => staffOf(who)?.face;
+
+    // ค่าหลักของรอบ: (ชื่อ, หน่วย, คอลัมน์) · ผิดปกติขึ้นก่อน ตัวแดงหนา · ปกติตามหลัง ตัวเทา
+    const cols = [
+      ('HR', 'bpm', 2),
+      ('BP', 'mmHg', 4),
+      ('RR', '/min', 3),
+      ('BT', '°C', 1),
+      ('SpO₂', '%', 5),
+    ];
+    // รอบที่วัด = การ์ดซ้อนบนเส้นแขนง ภาษาเดียวกับหน้าคำสั่งแพทย์ (ผู้ใช้ 2026-12-02 "ลองไปดูในหน้าคำสั่งแพทย์")
+    // หัวการ์ด = รูปผู้วัด + เวลา + ชื่อผู้วัด
+    // ราง = ร่องมนแบบแถบสถานะใบสั่ง Lab · เหรียญ = ภาพ 2.5D ของค่านั้น (ผิดปกติ = ชุดแดง er_vs_icr + ป้าย !)
+    //   ใต้ร่อง = ชื่อค่า + ตัวเลข + หน่วย (ผิดปกติ = แดง)
+    // ใต้ราง = แถว ชื่อซ้าย ค่าขวา คั่นเส้น: O₂ support · Pain · GCS (แบบแถวรายละเอียดในการ์ดคำสั่ง)
+    const art = {
+      'HR': 'hr',
+      'BP': 'bp',
+      'RR': 'rr',
+      'BT': 'bt',
+      'SpO₂': 'spo2'
+    };
+    Widget track(int r) {
+      const trackH = 36.0, coin = 40.0, lift = 14.0;
+      return SizedBox(
+        height: lift + trackH + 44.0,
+        child: Stack(clipBehavior: Clip.none, children: [
+          // ร่อง
+          Positioned(
+            left: 0.0,
+            right: 0.0,
+            top: lift,
+            height: trackH,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F3F4),
+                borderRadius: BorderRadius.circular(100.0),
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: Row(children: [
+              for (final (k, u, c) in cols)
+                Expanded(
+                  child: Builder(builder: (context) {
+                    final bad = t.isAlert(r, c);
+                    return Column(children: [
+                      // เหรียญลอยเหนือร่อง + ป้าย ! มุมขวาบนเมื่อผิดปกติ
+                      Stack(clipBehavior: Clip.none, children: [
+                        SizedBox.square(
+                          dimension: coin + 4.0,
+                          child: Image.asset(
+                              'assets/images/er_vs_ic${bad ? 'r' : ''}_${art[k]}.png',
+                              opacity: AlwaysStoppedAnimation(bad ? 1.0 : 0.85),
+                              filterQuality: FilterQuality.medium),
+                        ),
+                        // เตือน = เหรียญเตือน 2.5D ชุดเดียวกับการ์ดสัญญาณชีพ (ป้ายสามเหลี่ยมแดง) แบบนิ่ง
+                        // ไม่ใช้ _vsBadCoin ที่ติ้ง/หมุน/shimmer วน (ผู้ใช้ 2026-12-02 "ตรงนี้ไม่ต้องขยับ")
+                        if (bad)
+                          const Positioned(
+                            right: -6.0,
+                            top: -4.0,
+                            child: SizedBox.square(
+                              dimension: 20.0,
+                              child: FittedBox(
+                                child: ColorFiltered(
+                                  colorFilter: _VsBadCoinState._red,
+                                  child: _PeBadge25D(
+                                      kind: 1, size: 36.0, tilt: 0.55),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ]),
+                      const SizedBox(height: 6.0),
+                      Text(k,
+                          style: _t(11.5,
+                              color: bad ? _red : _ink3,
+                              weight: FontWeight.w600)),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text.rich(TextSpan(children: [
+                          TextSpan(
+                              text: cell(r, c),
+                              style: _num(14.5,
+                                  color: bad ? _red : _inkTitle,
+                                  weight: FontWeight.w700)),
+                          TextSpan(
+                              text: ' $u',
+                              style: _t(10.5,
+                                  color: bad ? _red : _ink3,
+                                  weight: FontWeight.w500)),
+                        ])),
+                      ),
+                    ]);
+                  }),
+                ),
+            ]),
+          ),
+        ]),
+      );
+    }
+
+    // แถวรองในแฟ้ม: ไม่มีเส้นคั่น (ผู้ใช้ 2026-12-02 "เอา divider ออก")
+    Widget kv(String k, String v, bool bad) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6.0),
+          child: Row(children: [
+            Text(k, style: _t(13.0, color: _ink2, weight: FontWeight.w500)),
+            const SizedBox(width: 12.0),
+            Expanded(
+              child: Text(v,
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _t(13.5,
+                      color: bad ? _red : _inkTitle, weight: FontWeight.w700)),
+            ),
+          ]),
+        );
+
+    Widget round(int i, int r) {
+      final who = cell(r, 9);
+      final face = faceOf(who);
+      final g = RegExp(r'E(\d)\D*V(\d)\D*M(\d)').firstMatch(cell(r, 8));
+      // เนื้อแฟ้มของรอบ r (แฟ้มเป็นการ์ดอยู่แล้ว ไม่ซ้อนกรอบ)
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 6.0),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            // เน้นผู้ทำ (ผู้ใช้ 2026-12-02): แบบการ์ดโปรไฟล์ผู้ใช้ใน sidebar
+            // รูปวงกลมพื้นฟ้าอ่อน ครอปเห็นหน้า · ชื่อเต็มตัวหนา · ตำแหน่งสีกรมท่า · เวลาอยู่บนแท็บแฟ้มแล้ว
+            Container(
+              width: 36.0,
+              height: 36.0,
+              clipBehavior: Clip.antiAlias,
+              decoration: const BoxDecoration(
+                  shape: BoxShape.circle, color: Color(0xFFDCE6F5)),
+              child: face == null
+                  ? const Icon(Icons.person_rounded, size: 22.0, color: _blue)
+                  : Transform.scale(
+                      scale: 1.35,
+                      alignment: const Alignment(0.0, -0.55),
+                      child: Image.asset(face,
+                          width: 36.0, height: 36.0, fit: BoxFit.cover),
+                    ),
+            ),
+            const SizedBox(width: 10.0),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(staffOf(who)?.name ?? who,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _t(15.0,
+                            color: _inkTitle, weight: FontWeight.w700)),
+                    Text(
+                        staffOf(who) == null
+                            ? 'ผู้วัด'
+                            : 'ผู้วัด ${staffOf(who)!.roleLabel}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        // บรรทัดรองใต้ชื่อ = สไตล์ sub title ของแอป (เทา w500)
+                        style: _t(12.5, color: _ink3, weight: FontWeight.w500)),
+                  ]),
+            ),
+          ]),
+          const SizedBox(height: 10.0),
+          track(r),
+          const SizedBox(height: 6.0),
+          kv('O₂ support', cell(r, 6), t.isAlert(r, 6)),
+          kv('Pain', '${cell(r, 7)}/10', t.isAlert(r, 7)),
+          kv(
+              'GCS',
+              g == null
+                  ? cell(r, 8)
+                  : '${gcsShort(cell(r, 8))}/15  E${g.group(1)} V${g.group(2)} M${g.group(3)}',
+              t.isAlert(r, 8)),
+        ]),
+      );
+    }
+
+    // แท็บแฟ้มเลือกรอบ (แบบ One Day | Continuation หน้าคำสั่งแพทย์): ล่าสุดซ้ายสุด · ดูทีละรอบ
+    // ไม่ซ้ำไอคอนทุกรอบ ไม่ยาว (ผู้ใช้ 2026-12-02 "ซ้ำและยาวเกิน") · แนวโน้มข้ามรอบดูที่กราฟด้านบน
+    // อ่านค่าปัจจุบันทุกครั้ง: แฟ้มวาดใหม่เฉพาะตัวเอง (ไม่สร้างหน้าใหม่) ค่าที่จับไว้ตอนสร้างหน้าจะค้าง
+    int tabAt() => _vsRoundTab != null && _vsRoundTab!.$1 == hn
+        ? _vsRoundTab!.$2.clamp(0, math.max(0, n - 1)).toInt()
+        : 0;
+
+    return _clyInfoPage(
+        'สัญญาณชีพ', 'ค่าที่วัดทุกรอบของการมาครั้งนี้', 'vs', const [],
+        empty: n == 0 || vs.isEmpty,
+        emptyTitle: 'ยังไม่มีการวัดสัญญาณชีพ',
+        emptySub: 'วัดได้ที่ขั้นซักประวัติ\nค่าจะแสดงที่นี่เมื่อบันทึก',
+        by: n == 0 ? '-' : cell(n - 1, 9),
+        at: n == 0 ? '' : _clock(cell(n - 1, 0)),
+        // มอนิเตอร์สัญญาณชีพ (ภาพเดียวกับปุ่มบันทึกครั้งใหม่ในการ์ดหน้าภาพรวม)
+        heroArt: SizedBox.square(
+          dimension: 200.0,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(40.0, 40.0, 0.0, 0.0),
+            child: Image.asset('assets/images/er_ic_vs_monitor.png',
+                fit: BoxFit.contain, alignment: Alignment.bottomRight),
+          ),
+        ),
+        extra: [
+          if (vs.isNotEmpty) _vsBento(vs),
+          const SizedBox(height: 12.0),
+          _neuroRow(),
+          const SizedBox(height: 12.0),
+          if (n > 0)
+            _soDeckFolder([
+              for (var i = 0; i < n; i++)
+                (_clock(cell(n - 1 - i, 0)), null, () => round(i, n - 1 - i)),
+            ], tab: (
+              tabAt,
+              (i) => _vsRoundTab = (hn, i)
+            )),
+        ]);
   }
 
   /// ปุ่มสลับ ภาพ | ตาราง ของแท็บภาพรวม ตรวจร่างกาย คำสั่งแพทย์

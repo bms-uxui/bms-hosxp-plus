@@ -1105,9 +1105,13 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
         : const <Widget>[];
     final side =
         switch (t.side) { 'l' => 'ด้านซ้าย', 'r' => 'ด้านขวา', _ => '' };
-    final title = _clyLabelText(t);
+    // หัวข้อ = ข้อความเดียวกับป้ายที่แตะบนหุ่น: ป้าย CC ใช้วลีจากอาการสำคัญ (เช่น "ปวด ศีรษะ")
+    // ไม่ใช้ชื่อการวินิจฉัยเป็นหัว (ผู้ใช้ 2026-12-02 แตะ "CC ปวด ศีรษะ" แล้วหัวเป็น "บาดเจ็บศีรษะจากอุบัติเหตุ" งง)
+    // การวินิจฉัยของบริเวณนี้ยังอยู่ในการ์ด "การวินิจฉัย" ด้านล่าง
+    final title = _clyCcPhrase(t) ?? _clyLabelText(t);
     // ชื่อรองซ้ำกับหัวข้อ = ไม่แสดงซ้ำ (เหลือเฉพาะข้างซ้าย/ขวา)
-    final sub = [if (t.th != title) t.th, if (side.isNotEmpty) side].join(' ');
+    final sub =
+        [if (!title.contains(t.th)) t.th, if (side.isNotEmpty) side].join(' ');
     Widget card(String title, String sub, Widget art, List<Widget> body) =>
         Padding(
           padding: const EdgeInsets.only(bottom: 12.0),
@@ -1117,9 +1121,17 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
               art,
               Padding(
                 padding: const EdgeInsets.only(bottom: 8.0),
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: body),
+                // แผงแคบ: ภาพประกอบหัวการ์ด (สูง 110) ยาวกว่าหัวข้อ + คำอธิบาย = เว้นบนให้เนื้อหาเริ่มใต้ภาพ
+                // ไม่ให้ภาพทับแถววินิจฉัย/ป้ายวิกฤต/รูปรังสี (ภาพแสดงเมื่อการ์ดกว้าง ≥ 280 = เนื้อหา ≥ 264)
+                child: LayoutBuilder(
+                  builder: (context, b) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (art is! SizedBox && b.maxWidth >= 264.0)
+                          const SizedBox(height: 28.0),
+                        ...body,
+                      ]),
+                ),
               )),
         );
     final empty = dx.isEmpty && woundRows.isEmpty && imgs.isEmpty;
@@ -1188,8 +1200,9 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
               ),
             ]),
           if (imgs.isNotEmpty)
-            card('ภาพถ่ายทางรังสี', 'แตะภาพเพื่อเปิดหน้า Lab/X-Ray',
-                _mcArt('assets/images/er_os_xray.png'), [
+            // ภาพฟิล์มทั้งแผ่น (whole) · cover ครอปเหลือแต่กลางฟิล์มมืด ๆ ดูเหมือนภาพพัง
+            card('ภาพถ่ายทางรังสี', 'แตะภาพเพื่อดูในหน้า X-ray',
+                _mcArt('assets/images/er_os_xray.png', whole: true), [
               for (final im in imgs)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 10.0),
