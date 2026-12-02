@@ -261,12 +261,11 @@ extension _TabsPhasePhaseTabPart on _ErFlowHomeWidgetState {
                   ]),
                   const SizedBox(height: 14.0),
                 ],
-                // อุบัติเหตุหมู่: การ์ด 1 ใบต่อกลุ่ม (ยังรับอยู่ หรือมีคนรอระบุตัวตน) แตะ = ภาพรวมของกลุ่มนั้น
-                for (final e in _mci.shown) ...[
-                  _mciPlanCard(e),
-                  const SizedBox(height: 8.0),
+                // อุบัติเหตุหมู่: เหตุการณ์เดียว = การ์ดเต็ม · หลายเหตุการณ์ = การ์ดรวมแถวละเหตุการณ์
+                if (_mci.shown.isNotEmpty) ...[
+                  _mciPlanCards(),
+                  const SizedBox(height: 14.0),
                 ],
-                if (_mci.shown.isNotEmpty) const SizedBox(height: 6.0),
                 // ไม่มีหัวจำนวนราย (ชิป "ทั้งหมด N" บอกจำนวนอยู่แล้ว)
                 // ตัวกรองเลื่อนแนวนอนได้ (ไม่บีบตัวอักษร)
                 // แถวกลุ่มย่อย fast track โผล่ออกมาจากใต้ปุ่ม Fast track:
