@@ -2949,7 +2949,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
               width: r.width,
               height: r.height,
               // มือถือ (แท็บสถิติบนแผ่นขาว): การ์ดขาวขอบ 0.5 แบบการ์ดซ้อน ไม่ครอบพื้นเทา
-              child: _ptPhone
+              child: _portrait
                   ? DecoratedBox(
                       position: DecorationPosition.foreground,
                       decoration: BoxDecoration(
@@ -4058,7 +4058,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
   /// มือถือ: ต่อแผ่นขาวชั้น B ลงมา (ขอบข้าง + มุมล่างโค้ง) แล้วครอบรายชื่อด้วยการ์ดซ้อนขอบ 0.5 มุม 20
   /// หัวเวลา/หัวตาราง อยู่บนสุดในการ์ดซ้อน (ไม่ค้างบนจอ) · อื่น ๆ = คืนตามเดิม
   Widget _ptNest(Widget body) {
-    if (!_ptPhone) return body;
+    if (!_portrait) return body;
     // แผ่นขาวต่อจากแท็บแฟ้ม (ไม่มีเส้นขอบ แยกชั้นด้วยสีพื้น)
     return CustomPaint(
       child: Container(
@@ -4264,7 +4264,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
             Row(mainAxisSize: MainAxisSize.min, children: [
               // ลำดับ: Timeline · การ์ด · ตาราง (ผู้ใช้ 2026-12-01)
               // มือถือ: รวบเป็นปุ่มเดียว (มุมมองที่เลือก ⌄) แตะ = แผ่นล่างเลือกมุมมอง (ผู้ใช้ 2026-12-02)
-              if (_ptPhone)
+              if (_portrait)
                 _boardViewMenuPill(mode)
               else ...[
                 seg(2, Icons.view_timeline_rounded, 'ตารางงาน'),
@@ -4457,7 +4457,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
           String hhmm(DateTime t) =>
               '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
           // มือถือ: ช่องละ 1 ชั่วโมง (จอแคบ เห็นหลายชั่วโมง ผู้ใช้ 2026-12-02) · อื่น ๆ ช่องละ 15 นาที
-          final slot = _ptPhone ? 60 : 15;
+          final slot = _portrait ? 60 : 15;
           const slotW = 168.0;
           final pxMin = slotW / slot;
           final wide = maxW > 820.0;
@@ -4470,7 +4470,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
           final nowX = xOf(now);
           const compactW = 82.0;
           final fullW = (wide ? 264.0 : 212.0);
-          final anchor = _ptPhone
+          final anchor = _portrait
               ? math.max(0.0, xOf(now) - (fullW - compactW) - 40.0)
               : math.max(
                   0.0,
@@ -4623,7 +4623,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
             RegExp(r'^(Observe อาการ)\s*\d+\s*ชม\.?$'), (m) => m[1]!);
     // ช่วงเวลา: ครึ่งชั่วโมงก่อนตอนนี้ (เห็นงานที่เพิ่งทำ) ถึงอีก 4 ชม. · ช่องละ 15 นาที
     // มือถือ: ช่องละ 1 ชั่วโมง (ตรงกับหัวเวลา _boardTimelineHead)
-    final slot = _ptPhone ? 60 : 15;
+    final slot = _portrait ? 60 : 15;
     const slotW = 168.0;
     final pxMin = slotW / slot;
     // หัวเวลา/หัวคอลัมน์อยู่ที่หัวค้าง (_boardTimelineHead) · ตัวตารางเว้นบนเล็กน้อย
@@ -4981,6 +4981,12 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
       );
     }
 
+    // แนวตั้ง: แตะบล็อก = sheet งานทั้งหมดของผู้ป่วยแบบเดียวกับแตะหัวแถว (ผู้ใช้ 2026-12-02 "เอา style นี้")
+    // ผูกทีหลังเมื่อมีรายการงานรายคน (groups) + openRowSheet แล้ว
+    late final void Function(
+            _P p, DateTime t, List<(DateTime, _Task, int?, int?, bool)> evs)
+        slotSheet;
+
     // บล็อกหนึ่งช่องเวลา (แบบปฏิทิน): แถบซ้าย พื้นอ่อน ไม่มีขอบ · ทำแล้ว = เทา · เลยเวลา = แดงอ่อน
     // focus = กางเป็นการ์ดลอย rich (ขาว เงา navy จาง กว้าง 340) · แตะนอกการ์ด = หุบ
     // [x] = กางในเส้นเวลาแค่ไหน (0 บล็อก · 1 การ์ดเต็ม: รายการงานในช่อง + ปุ่มดูข้อมูลผู้ป่วย)
@@ -5128,7 +5134,12 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
           child: _Press(
             child: GestureDetector(
               // แตะในการ์ดที่กางอยู่ = ไม่หุบ (ปุ่มเปิดผู้ป่วยรับเอง)
-              onTap: on ? () {} : () => setFocus(key),
+              // แนวตั้ง: เปิด bottom sheet แทนการกางในเส้นเวลา (ผู้ใช้ 2026-12-02)
+              onTap: on
+                  ? () {}
+                  : _portrait
+                      ? () => slotSheet(p, t, evs)
+                      : () => setFocus(key),
               // การ์ดที่กางอยู่วาดที่ชั้นบนสุด (focusLayer) · ตรงนี้เป็นบล็อกเดิมเสมอ
               // พื้นตามสถานะ: ทำแล้ว = เขียวอ่อน · เลยเวลา = แดงอ่อนมาก · ยังไม่ถึง = กรมท่าอ่อน
               // กาง = บล็อกเดิมขยายลงมา (สไตล์เดิม หัวเดิม) · รายการงานในช่อง + ปุ่มงอกออกใต้หัว
@@ -5184,7 +5195,9 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
 
     // แตะแถวผู้ป่วย = bottom sheet งานทั้งหมดของวันนี้ (แผ่นกลางของ ER) · หัว = ชื่อ เตียง ความคืบหน้า
     // รายการเรียงเวลา (แถวแบบ agenda) · ท้าย = รับคำสั่งแพทย์ (ปิดแผ่นแล้วเปิดเคสที่ขั้นรับคำสั่ง)
-    void openRowSheet(_P p, List<(DateTime, _Task, int?, int?, bool)> evs) {
+    // [slot] = เปิดจากบล็อกงาน (แนวตั้ง): แสดงเฉพาะงานในช่องที่แตะ · หัวส่วน = "งานช่วง HH:MM น."
+    void openRowSheet(_P p, List<(DateTime, _Task, int?, int?, bool)> evs,
+        {DateTime? slot}) {
       HapticFeedback.selectionClick();
       final doneN = evs.where((e) => e.$5).length;
       final lateN = evs.where(isLate).length;
@@ -5233,6 +5246,18 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                         size: 38.0, color: _ink3)),
               ),
             ),
+            // มือถือ: ป้าย ESI ใต้รูป ทับขอบล่างรูปเล็กน้อย (ผู้ใช้ 2026-12-02) ชื่อได้ที่เต็มแถว
+            // กว้าง 124 กึ่งกลางตรงรูป (กลางรูป x = 18 + 44) ไม่บีบป้าย
+            if (_ptPhone && p.esi != null)
+              Positioned(
+                left: 0.0,
+                top: 44.0,
+                width: 124.0,
+                // ป้ายสั้น "ESI n" กว้างไม่เกินรูป (ชื่อระดับยาวล้นทับชื่อผู้ป่วย)
+                child: Center(
+                    child: _esiBand(p, p.esi!.color,
+                        esi: p.esi, label: 'ESI ${p.esi!.level}')),
+              ),
           ]),
         ),
         backgroundColor: Colors.transparent,
@@ -5321,13 +5346,16 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                                     color: _ink2, weight: FontWeight.w700)),
                           ),
                         // สายรัดข้อมือ ESI (แบบการ์ดผู้ป่วย) แทนปุ่มปิด · ปิดแผ่น = แตะข้างนอก/ลากลง
-                        if (p.esi case final e?)
+                        if (p.esi case final e? when !_ptPhone)
                           Padding(
                             padding:
                                 const EdgeInsets.only(left: 8.0, right: 10.0),
                             child: _esiBand(p, e.color, esi: e),
                           ),
                       ]),
+                      // มือถือ: เว้นที่ให้ป้าย ESI ใต้รูป ไม่ทับไทล์สัญญาณชีพ
+                      if (_ptPhone && p.esi != null)
+                        SizedBox(height: 8.0 * (1.0 - t)),
                     ]),
               ),
               items: [
@@ -5385,21 +5413,35 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                     return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Row(children: [
-                            Text('งานวันนี้',
-                                style: _t(15.0,
-                                    color: _inkTitle, weight: FontWeight.w700)),
-                            const SizedBox(width: 6.0),
-                            Text('${evs.length} งาน',
-                                style: _t(12.5,
-                                    color: _ink3, weight: FontWeight.w500)),
-                            const Spacer(),
-                            stat(_green, 'ทำแล้ว', doneN),
-                            const SizedBox(width: 12.0),
-                            stat(_red, 'เลยเวลา', lateN),
-                            const SizedBox(width: 12.0),
-                            stat(const Color(0xFFC4C7C5), 'รอทำ', waitN),
-                          ]),
+                          // จอแคบ = จำนวนแยกสถานะขึ้นบรรทัดใหม่ (ไม่ล้น) · กว้างพอ = บรรทัดเดียว ชิดสองฝั่ง
+                          Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              runSpacing: 6.0,
+                              children: [
+                                Row(mainAxisSize: MainAxisSize.min, children: [
+                                  Text(
+                                      slot == null
+                                          ? 'งานวันนี้'
+                                          : 'งานช่วง ${_clock(hhmm(slot))}',
+                                      style: _t(15.0,
+                                          color: _inkTitle,
+                                          weight: FontWeight.w700)),
+                                  const SizedBox(width: 6.0),
+                                  Text('${evs.length} งาน',
+                                      style: _t(12.5,
+                                          color: _ink3,
+                                          weight: FontWeight.w500)),
+                                  const SizedBox(width: 12.0),
+                                ]),
+                                Row(mainAxisSize: MainAxisSize.min, children: [
+                                  stat(_green, 'ทำแล้ว', doneN),
+                                  const SizedBox(width: 12.0),
+                                  stat(_red, 'เลยเวลา', lateN),
+                                  const SizedBox(width: 12.0),
+                                  stat(const Color(0xFFC4C7C5), 'รอทำ', waitN),
+                                ]),
+                              ]),
                           const SizedBox(height: 8.0),
                           ClipRRect(
                             borderRadius: BorderRadius.circular(100.0),
@@ -5626,7 +5668,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
     final boardH = math.max(
         totalH,
         MediaQuery.sizeOf(context).height -
-            (_ptPhone ? _ptBarTop + 60.0 + _ptHeadH + 30.0 + 20.0 : 190.0));
+            (_portrait ? _ptBarTop + 60.0 + _ptHeadH + 30.0 + 20.0 : 190.0));
     final fixW = nameW;
     // ช่องผู้ป่วย/งานค้างเป็นแผงทับซ้ายของเส้นเวลา (เส้นเวลากว้างคงที่ = เลื่อนลื่น ไม่ขยับตอนหด/กาง)
     const compactW = 82.0;
@@ -5634,7 +5676,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
     final nowX = xOf(now);
     // จุดเริ่มเลื่อน = ครึ่งชั่วโมงก่อนตอนนี้ อยู่พอดีขอบขวาของแผงตอนกางเต็ม
     // มือถือ: เส้นตอนนี้อยู่ต้นช่วงที่เห็น (ห่างขอบแผงชื่อที่ทับซ้าย 40) · อื่น ๆ = ครึ่งชั่วโมงก่อนตอนนี้ชิดขวาแผง
-    final anchor = _ptPhone
+    final anchor = _portrait
         ? math.max(0.0, xOf(now) - (fullW - compactW) - 40.0)
         : math.max(
             0.0,
@@ -5661,6 +5703,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
         ),
     ];
 
+    slotSheet = (p, t, evs) => openRowSheet(p, evs, slot: t);
     final fixed = SizedBox(
       width: fixW,
       height: totalH,
@@ -5897,7 +5940,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
 
           // ปุ่มคำอธิบาย (ชนิดงาน สีของงาน วิธีใช้) มุมขวาล่างของส่วนกระดานที่เห็น (แบบปุ่ม FYI บน hero)
           // ลอยตามการเลื่อนหน้า = อยู่มุมขวาล่างของจอเสมอ · มือถือ: อยู่ในเมนู FAB แทน
-          if (!_ptPhone)
+          if (!_portrait)
             ListenableBuilder(
               listenable: _ovScroll,
               builder: (context, _) {
@@ -5944,7 +5987,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
           // อ่านแนวนอนเรียงลง: วงลูกศรบอกทิศที่ตอนนี้อยู่ · "ตอนนี้" · เวลาตัวหนา · โผล่/หลบจากขอบขวา
           // แตะ = กลับไปช่วงตอนนี้ · คำนวณจากตำแหน่งเลื่อนจริงทุกเฟรม (ไม่พึ่ง state)
           // มือถือ: ปุ่ม "ตอนนี้" อยู่ต่อท้าย "ทั้งหมด n ราย" บนหัวรายชื่อ (_ptBoardHead) ไม่ลอยข้างตาราง
-          if (!_ptPhone)
+          if (!_portrait)
             Builder(builder: (context) {
               final sc = _tlScrollOf(anchor);
               return ListenableBuilder(
@@ -9565,10 +9608,9 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                                 // กระดิ่งแจ้งเตือนย้ายไปแท็บหัวขวา ข้างปุ่ม Fast track
                               ]))),
                       // แนวตั้ง / มือถือ: แท็บสลับ ผู้ป่วย (ตารางงาน) | สถิติ (การ์ดสถิติ) ใต้หัว (ผู้ใช้ 2026-12-02)
-                      if (_portrait && !_ptPhone)
-                        SliverToBoxAdapter(child: _ptViewTabs()),
+                      if (false) SliverToBoxAdapter(child: _ptViewTabs()),
                       // มือถือ: แท็บ ผู้ป่วย | สถิติ อยู่ในการ์ด (หัวการ์ดค้างบนสุด) = หัวแสดงทั้งสองแท็บ
-                      if (!_ptStatsOn || _ptPhone) ...[
+                      if (!_ptStatsOn || _portrait) ...[
                         // ---- หัวข้อ + chip ระดับ ESI: ค้างบนสุดเมื่อเลื่อน
                         // ซ้าย 16 · ขวาไม่เว้น: แถวชิปเลื่อนล้นถึงขอบขวาของแผง (เว้นปลายใน scroll แทน)
                         SliverPadding(
@@ -9576,9 +9618,9 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                           sliver: SliverPersistentHeader(
                             pinned: true,
                             delegate: _BoardHeader(
-                              height: _ptPhone ? _ptHeadH : 60.0,
+                              height: _portrait ? _ptHeadH : 60.0,
                               card: 1,
-                              side: _ptPhone ? 0.0 : 10.0,
+                              side: _portrait ? 0.0 : 10.0,
                               bg: _ovBoardBg(),
                               // หัว folder: แท็บขาว (หัวข้อ + สลับมุมมอง) ซ้ายบน ต่อเนื้อเดียวกับตัวการ์ดใหญ่
                               // ขวา: ตัวกรองลอยบนพื้นหน้า เหนือขอบบนของตัว folder
@@ -9588,7 +9630,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                                 // มือถือ: แท็บหัวแฟ้มสองข้างไม่พอที่ = แถบขาวเต็มกว้างแถวเดียว เลื่อนแนวนอนได้
                                 // (มุมมอง · ของฉัน · ESI · Fast track) ไม่ถูกตัดขอบขวา (ผู้ใช้ 2026-12-02 "ไม่เลิศ")
                                 // ไม่มีขอบข้าง: การ์ดเต็มกว้างจอ (ผู้ใช้ 2026-12-02 "เอา side padding ออก")
-                                if (_ptPhone) return _ptBoardHead(all, list);
+                                if (_portrait) return _ptBoardHead(all, list);
                                 return Stack(children: [
                                   Positioned(
                                     left: 10.0,
@@ -9666,18 +9708,18 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                         ),
                         // ---- โหมดตาราง: หัวตารางค้างบนสุด (ต่อใต้หัวรายชื่อผู้ป่วย)
                         // ---- โหมด timeline: หัวเวลาค้างบนสุด (เลื่อนซ้ายขวาตามตัวตาราง)
-                        if (_boardTimeline && !_ptStatsOn && !_ptPhone)
+                        if (_boardTimeline && !_ptStatsOn && !_portrait)
                           SliverPersistentHeader(
                             pinned: true,
                             delegate: _BoardHeader(
                                 height: 40.0,
                                 card: 2,
-                                side: _ptPhone ? 0.0 : 10.0,
+                                side: _portrait ? 0.0 : 10.0,
                                 pad: EdgeInsets.symmetric(
-                                    horizontal: _ptPhone ? 12.0 : 22.0),
+                                    horizontal: _portrait ? 12.0 : 22.0),
                                 child: _boardTimelineHead()),
                           ),
-                        if (_boardTable && !_ptStatsOn && !_ptPhone)
+                        if (_boardTable && !_ptStatsOn && !_portrait)
                           SliverPadding(
                             padding: EdgeInsets.zero,
                             sliver: SliverPersistentHeader(
@@ -9685,9 +9727,9 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                               delegate: _BoardHeader(
                                   height: 38.0,
                                   card: 2,
-                                  side: _ptPhone ? 0.0 : 10.0,
+                                  side: _portrait ? 0.0 : 10.0,
                                   pad: EdgeInsets.symmetric(
-                                      horizontal: _ptPhone ? 12.0 : 22.0),
+                                      horizontal: _portrait ? 12.0 : 22.0),
                                   child: _boardTableHead()),
                             ),
                           ),
@@ -9698,19 +9740,19 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                           SliverPadding(
                             // แนวตั้ง: เว้นท้ายให้แถบเมนูลอย (แถวสุดท้ายเลื่อนพ้นแถบได้)
                             padding: EdgeInsets.fromLTRB(
-                                _ptPhone ? 0.0 : 10.0,
+                                _portrait ? 0.0 : 10.0,
                                 0.0,
-                                _ptPhone ? 0.0 : 10.0,
-                                _ptPhone
+                                _portrait ? 0.0 : 10.0,
+                                _portrait
                                     ? 0.0
                                     : (_portrait ? _ptNavReserve : 24.0)),
                             sliver: SliverToBoxAdapter(
                               child: _ptNest(Container(
-                                padding: _ptPhone
+                                padding: _portrait
                                     ? EdgeInsets.zero
                                     : const EdgeInsets.fromLTRB(
                                         12.0, 0.0, 2.0, 0.0),
-                                decoration: _ptPhone
+                                decoration: _portrait
                                     ? null
                                     : const BoxDecoration(
                                         color: _panel,
@@ -9762,7 +9804,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                                           return Padding(
                                             padding: EdgeInsets.only(
                                                 right: 10.0,
-                                                bottom: _ptPhone ? 8.0 : 40.0),
+                                                bottom: _portrait ? 8.0 : 40.0),
                                             child: _boardTimelineView(list),
                                           );
                                         }
@@ -9840,12 +9882,12 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                       if (_ptStatsOn)
                         SliverPadding(
                           // มือถือ: ต่อเป็นตัวการ์ดขาวใต้หัวแท็บ (มุมล่างโค้ง) · แท็บเล็ตแนวตั้ง: กริดบนพื้นหน้า
-                          padding: _ptPhone
+                          padding: _portrait
                               ? EdgeInsets.zero
                               : const EdgeInsets.fromLTRB(
                                   16.0, 4.0, 16.0, 16.0),
                           sliver: SliverToBoxAdapter(
-                            child: _ptPhone
+                            child: _portrait
                                 ? Container(
                                     // แผ่นขาวยาวถึงท้าย + padding เว้น navbar (ไม่เปิดพื้นเทาด้านล่าง)
                                     padding: EdgeInsets.fromLTRB(
@@ -9871,7 +9913,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                           ),
                         ),
                       // เว้นที่ใต้การ์ดสุดท้ายให้พ้น navbar ลอย
-                      if (_ptStatsOn && !_ptPhone)
+                      if (_ptStatsOn && !_portrait)
                         SliverToBoxAdapter(
                             child: SizedBox(height: _ptNavReserve)),
                     ]))),
@@ -12149,6 +12191,9 @@ class _TlPopCardState extends State<_TlPopCard> {
                       double at(double px) => (1.0 - px / h).clamp(0.0, 1.0);
                       // บน: เลื่อนแล้ว = รายการจางลอดใต้หัว (ขอบล่างหัวฟุ้ง ไม่ตัดแข็ง)
                       // ล่าง: จางใต้ footer ที่ลอยอยู่
+                      // มือถือ: จางหมดก่อนถึงขอบบนปุ่ม (ผู้ใช้ 2026-12-02 "footer principal")
+                      // ไม่มีตัวหนังสือโผล่ชนขอบปุ่ม
+                      final phone = MediaQuery.sizeOf(context).width < 600.0;
                       return LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
@@ -12156,14 +12201,16 @@ class _TlPopCardState extends State<_TlPopCard> {
                           Colors.white.withValues(alpha: 1.0 - _t),
                           Colors.white,
                           Colors.white,
-                          const Color(0x66FFFFFF),
+                          phone
+                              ? const Color(0x00FFFFFF)
+                              : const Color(0x66FFFFFF),
                           const Color(0x00FFFFFF),
                         ],
                         stops: [
                           0.0,
                           (28.0 / h).clamp(0.0, 1.0),
-                          at(footH + 24.0),
-                          at(footH * 0.6),
+                          at(footH + (phone ? 40.0 : 24.0)),
+                          at(phone ? footH - 6.0 : footH * 0.6),
                           1.0
                         ],
                       ).createShader(r);
