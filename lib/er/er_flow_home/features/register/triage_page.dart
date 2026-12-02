@@ -347,13 +347,17 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
       builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
         final size = MediaQuery.sizeOf(ctx);
         final sw = size.width;
-        final w = math.min(maxW, sw - 24.0);
+        // มือถือ (< 600): แผ่นเต็มกว้าง ชิดล่าง ไม่มีขอบข้าง/ช่องว่างล่าง (ผู้ใช้ 2026-12-02)
+        final full = sw < 600.0;
+        final w = full ? sw : math.min(maxW, sw - 24.0);
         const order = ['left', 'center', 'right'];
-        final x0 = switch (place) {
-          'left' => 12.0,
-          'right' => sw - 12.0 - w,
-          _ => (sw - w) / 2,
-        };
+        final x0 = full
+            ? 0.0
+            : switch (place) {
+                'left' => 12.0,
+                'right' => sw - 12.0 - w,
+                _ => (sw - w) / 2,
+              };
         final cur = order.indexOf(place);
         List<(String, double, double)> slots(
             List<String> vs, double from, double to) {
@@ -364,7 +368,7 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
           ];
         }
 
-        final ghosts = align != null
+        final ghosts = align != null || full
             ? const <(String, double, double)>[]
             : [
                 ...slots(order.sublist(0, cur), 12.0, x0 - 12.0),
@@ -379,11 +383,16 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
         final card = Container(
           width: w,
           constraints: BoxConstraints(maxHeight: size.height * 0.88),
-          margin: const EdgeInsets.only(bottom: 12.0),
+          margin: EdgeInsets.only(bottom: full ? 0.0 : 12.0),
+          // มือถือ: เว้นแถบโฮมด้านล่างในแผ่น (พื้นขาวลงถึงขอบจอ)
+          padding: EdgeInsets.only(
+              bottom: full ? MediaQuery.viewPaddingOf(ctx).bottom : 0.0),
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color: _panel,
-            borderRadius: BorderRadius.circular(20.0),
+            borderRadius: full
+                ? const BorderRadius.vertical(top: Radius.circular(20.0))
+                : BorderRadius.circular(20.0),
           ),
           child: builder(ctx),
         );

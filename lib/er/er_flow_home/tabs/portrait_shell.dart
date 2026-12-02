@@ -1,0 +1,758 @@
+// ignore_for_file: invalid_use_of_protected_member
+part of '../er_flow_home_widget.dart';
+
+/// โหมดแนวตั้ง (แท็บเล็ตแนวตั้ง / มือถือ: จอกว้างน้อยกว่า 1000) มี layout ของตัวเองแบบแอปมือถือ
+/// (ผู้ใช้ 2026-12-02: "ต้องวาง layout ใหม่สำหรับแนวตั้งโดยเฉพาะ ซึ่งมันจะเหมือนกับของ mobile")
+/// แถบบน = ชื่อหน้า + ค้นหา แจ้งเตือน ผู้ใช้ · เนื้อหาเต็มจอ · แถบเมนูล่าง 5 ช่อง
+/// ภาพรวม: หัว (24 ราย) → แถวการ์ดสถิติเลื่อนซ้ายขวา + ปุ่มส่งตรวจผู้ป่วยใหม่ → ตารางงาน
+/// แนวนอน (กว้าง 1000 ขึ้นไป) ใช้แถวเดิม ราง + แผงกรมท่า + ฉาก ไม่เปลี่ยน
+const double _ptBreak = 1000.0;
+
+/// FAB แนวตั้งกางตัวเลือกอยู่
+final ValueNotifier<bool> _ptFabOpen = ValueNotifier(false);
+
+/// แถบเมนูลอยซ่อนอยู่ (เลื่อนเนื้อหาลง)
+final ValueNotifier<bool> _ptNavHide = ValueNotifier(false);
+int _ptNavSeq = 0;
+DateTime _ptFabAt = DateTime(2000);
+
+/// ภาพรวมแนวตั้ง: แท็บ "สถิติ" เลือกอยู่ (false = ผู้ป่วย)
+bool _ptStatsTab = false;
+
+extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
+  bool get _portrait => MediaQuery.sizeOf(context).width < _ptBreak;
+
+  /// ภาพรวมแนวตั้ง: แท็บ "สถิติ" เปิดอยู่ (แนวนอนไม่มีแท็บนี้)
+  bool get _ptStatsOn => _portrait && _ptStatsTab;
+
+  /// มือถือ (กว้าง < 600): ย่อชิ้นบนแถบบนให้ชื่อหน้าไม่ถูกตัด
+  bool get _ptPhone => MediaQuery.sizeOf(context).width < 600.0;
+
+  /// ความสูงหัว story ภาพรวม: มือถือ (ฉากขวาซ่อน เนื้อหาชิดบน) = 270 (คำอธิบาย 2 บรรทัด + แถวการ์ดเต็มจอพร้อมเงา) · อื่น ๆ = 296 ตามเดิม
+  double get _ovHeroH => _ptPhone ? 270.0 : 296.0;
+
+  /// หน้าหลักแนวตั้ง (ไม่ใช่หน้าผู้ป่วย/ลงทะเบียน/สแกนหน้า) ต่อขึ้นถึงขอบบนจอได้
+  /// ใช้คู่กับ SafeArea(top: !_ptEdge) ใน er_flow_home_widget.dart (รออนุญาตแก้ไฟล์นั้น)
+  bool get _ptEdge =>
+      _portrait && !(_detail && _open != null) && !_regOpen && !_faceOpen;
+
+  /// ระยะแถบสถานะที่แถบบนต้องเว้นเอง: SafeArea ด้านบนปิดอยู่ = padding จริง · เปิด = 0
+  double get _ptBarTop => MediaQuery.paddingOf(context).top;
+
+  /// ชื่อหน้าตามเมนูที่เลือก (คำเดียวกับรางซ้าย/แผง)
+  String get _ptTitle => _open == null
+      ? (_kpiOpen ? 'ตัวชี้วัด' : 'ภาพรวมห้องฉุกเฉิน')
+      : _open!.label;
+
+  /// เปลี่ยนเมนู: ตรรกะเดียวกับแท็บรางซ้าย (_sideTabs)
+  void _ptGo(_Phase? phase, {bool kpi = false}) {
+    if (_open == phase && _kpiOpen == kpi) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _sideGoing = null;
+      _open = phase;
+      _kpiOpen = kpi;
+      _detail = false;
+      _zoom = null;
+      _tlReset();
+    });
+    _simulateLoad(const Duration(milliseconds: 500));
+  }
+
+  Widget _portraitHome() => Column(children: [
+        _ptTopBar(),
+        Expanded(
+          child: Stack(children: [
+            // เลื่อนเนื้อหาลง = ซ่อนแถบเมนูลอย · เลื่อนขึ้น = แสดง (ผู้ใช้ 2026-12-02 "on scroll ให้ซ่อน navbar")
+            Positioned.fill(
+                child: NotificationListener<ScrollNotification>(
+              // ลากเลื่อนลง = ซ่อน · เลื่อนขึ้น = แสดง · หยุดเลื่อน 0.5 วิ = แสดงกลับ (ผู้ใช้ 2026-12-02)
+              onNotification: (n) {
+                if (n.metrics.axis != Axis.vertical) return false;
+                if (n is ScrollEndNotification) {
+                  final seq = ++_ptNavSeq;
+                  Future.delayed(const Duration(milliseconds: 500), () {
+                    if (seq == _ptNavSeq) _ptNavHide.value = false;
+                  });
+                  return false;
+                }
+                if (n is! ScrollUpdateNotification) return false;
+                final d = n.scrollDelta ?? 0.0;
+                if (n.dragDetails == null || d.abs() < 2.0) return false;
+                _ptNavSeq++;
+                _ptNavHide.value = d > 0.0;
+                return false;
+              },
+              child: _ptBody(),
+            )),
+            // เนื้อหาจางลงใต้แถบเมนูลอย (แบบ footer ลอยของแผง workflow)
+            Positioned(
+              left: 0.0,
+              right: 0.0,
+              bottom: 0.0,
+              height: _ptNavReserve + 24.0,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        (_open == null && !_kpiOpen ? _bg : _lpBg)
+                            .withValues(alpha: 0.0),
+                        (_open == null && !_kpiOpen ? _bg : _lpBg)
+                            .withValues(alpha: 0.92),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 0.0,
+              right: 0.0,
+              bottom: 0.0,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _ptNavHide,
+                builder: (context, hide, child) => AnimatedSlide(
+                  offset: hide ? const Offset(0.0, 1.4) : Offset.zero,
+                  duration: const Duration(milliseconds: 260),
+                  curve: Curves.easeOutCubic,
+                  child: IgnorePointer(ignoring: hide, child: child),
+                ),
+                child: _ptBottomBar(),
+              ),
+            ),
+            // FAB: แตะ = กางตัวเลือก ส่งตรวจผู้ป่วยใหม่ / ค้นหาผู้ป่วย (ผู้ใช้ 2026-12-02)
+            ..._ptFab(),
+            // การแจ้งเตือนชุดเดียวกับแนวนอน: toast + การ์ดรายการลอยมุมขวาบน
+            if (_alertsOpen)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => _alertsOpen = false),
+                ),
+              ),
+            Positioned(right: 12.0, top: 8.0, child: _alertToasts()),
+            Positioned(
+              right: 12.0,
+              top: 8.0,
+              bottom: 12.0,
+              child: IgnorePointer(
+                ignoring: !_alertsOpen,
+                child: AnimatedOpacity(
+                  opacity: _alertsOpen ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 220),
+                  child: _alertCardOverlay(),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      ]);
+
+  /// พื้นที่ที่แถบเมนูลอยกินจากล่างจอ (แถบ 64 + ขอบล่าง) · เนื้อหาเลื่อนต้องเว้นท้ายเท่านี้
+  double get _ptNavReserve =>
+      64.0 + math.max(12.0, MediaQuery.paddingOf(context).bottom + 4.0) + 8.0;
+
+  /// เนื้อหาเต็มจอ: ภาพรวม = บอร์ดภาพรวม (มีแถวสถิติแทรกใต้หัวเมื่อแนวตั้ง)
+  /// ช่วงงาน / ตัวชี้วัด = เนื้อหาแผงเดิมเต็มกว้าง (ฉาก 3D ช่วงงานไม่แสดงในแนวตั้ง)
+  Widget _ptBody() {
+    if (_open == null && !_kpiOpen) return _stairScene();
+    return ColoredBox(
+      color: _lpBg,
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 180),
+        layoutBuilder: (current, previous) => Stack(
+            alignment: Alignment.topCenter,
+            children: [...previous, if (current != null) current]),
+        child: _loading
+            ? _panelSkeleton(key: ValueKey('pt-sk-$_open-$_kpiOpen'))
+            : _kpiOpen
+                ? KeyedSubtree(
+                    key: const ValueKey('pt-kpi'), child: _kpiPanel())
+                : _phasePanel(_open!, key: ValueKey('pt-$_open')),
+      ),
+    );
+  }
+
+  /// แถบบน: ชื่อหน้า · ค้นหาผู้ป่วย · แจ้งเตือน · ผู้ใช้ (ปุ่มเดียวกับรางซ้าย)
+  Widget _ptTopBar() {
+    final u = ErSession.instance.user;
+    // ภาพรวม = แถบโปร่ง เห็นฉากหลังหัวภาพรวมผืนเดียวต่อขึ้นมา · หน้าอื่นพื้น _bg
+    // [_ptBarTop] = ระยะแถบสถานะ เมื่อหน้าหลักต่อขึ้นถึงขอบบนจอ (0 = อยู่ใต้ SafeArea)
+    final ov = _open == null && !_kpiOpen;
+    return Container(
+      height: 60.0 + _ptBarTop,
+      color: ov ? Colors.transparent : _bg,
+      padding: EdgeInsets.fromLTRB(16.0, _ptBarTop, 12.0, 0.0),
+      child: Row(children: [
+        // ชื่อหน้า + ปุ่มส่งตรวจ (ภาพรวม) ชิดซ้าย · ปุ่มค้นหา แจ้งเตือน ผู้ใช้ ชิดขวา
+        Expanded(
+          child: Row(children: [
+            Flexible(
+              child: Text(_ptTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _t(_ptPhone ? 17.0 : 19.0,
+                      color: _inkTitle, weight: FontWeight.w700)),
+            ),
+          ]),
+        ),
+        // ส่งตรวจ / ค้นหาผู้ป่วย อยู่ที่ FAB มุมขวาล่าง (_ptFab)
+        Tooltip(message: 'แจ้งเตือน', child: _Press(child: _alertBellButton())),
+        if (u != null) ...[
+          const SizedBox(width: 8.0),
+          // แตะ = แผ่นโปรไฟล์ (ไม่ออกจากระบบทันที: อยู่ติดกระดิ่ง แตะพลาดหลุดหน้า ER 2 ครั้ง 2026-12-02)
+          Tooltip(
+            message: '${u.name}\n${u.roleLabel}',
+            child: _Press(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _ptProfileSheet(u),
+                child: Container(
+                  padding: const EdgeInsets.all(2.0),
+                  decoration: BoxDecoration(
+                    color: _panel,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: const Color(0xFFDADCE0)),
+                  ),
+                  child: CircleAvatar(
+                      radius: 18.0, backgroundImage: AssetImage(u.face)),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ]),
+    );
+  }
+
+  /// FAB มุมขวาล่าง เหนือแถบเมนูลอย: วงกรมท่า + · แตะ = ม่านจาง + ตัวเลือกเลื่อนขึ้นทีละอัน
+  /// ตัวเลือก (pill ขาว ไอคอนกรอบ #DBE5FC แบบใบรับรองแพทย์ + ชื่อ): ส่งตรวจผู้ป่วยใหม่ · ค้นหาผู้ป่วย
+  /// + หมุนเป็น × ตอนกาง · แตะม่าน / × = หุบ · เลือกแล้วหุบก่อนเปิดหน้านั้น
+  List<Widget> _ptFab() {
+    final base = _ptNavReserve + 4.0;
+    void close() => _ptFabOpen.value = false;
+    // มือถือ หน้าภาพรวม: ปุ่มคำอธิบาย (FYI) ของหัวแนวโน้มและตารางงานย้ายมาอยู่ในเมนูนี้ (บนสุด = รอง)
+    final ov = _open == null && !_kpiOpen;
+    final acts = <(IconData, String, VoidCallback)>[
+      if (_ptPhone && ov) ...[
+        (Icons.insights_rounded, 'แนวโน้มคำนวณอย่างไร', _ovTrendInfo),
+      ],
+      (Icons.person_search_rounded, 'ค้นหาผู้ป่วย', _openPatientSearch),
+      (
+        Icons.person_add_alt_1_rounded,
+        'ส่งตรวจผู้ป่วยใหม่',
+        _openQuickRegister
+      ),
+    ];
+    return [
+      // ม่านจาง (กรมท่าโปร่ง) แตะ = หุบ
+      Positioned.fill(
+        child: ValueListenableBuilder<bool>(
+          valueListenable: _ptFabOpen,
+          builder: (context, open, _) => IgnorePointer(
+            ignoring: !open,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: close,
+              child: AnimatedOpacity(
+                opacity: open ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 200),
+                child: const ColoredBox(color: Color(0x660B1B3F)),
+              ),
+            ),
+          ),
+        ),
+      ),
+      Positioned(
+        right: 16.0,
+        bottom: 0.0,
+        child: ValueListenableBuilder<bool>(
+            valueListenable: _ptNavHide,
+            // แถบเมนูซ่อน = FAB ลงไปชิดล่าง (เหลือระยะขอบปลอดภัย)
+            builder: (context, hide, fab) => AnimatedPadding(
+                  duration: const Duration(milliseconds: 260),
+                  curve: Curves.easeOutCubic,
+                  padding: EdgeInsets.only(
+                      bottom: hide
+                          ? math.max(
+                              16.0, MediaQuery.paddingOf(context).bottom + 4.0)
+                          : base),
+                  child: fab,
+                ),
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _ptFabOpen,
+              builder: (context, open, _) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    for (final (i, (ic, label, go)) in acts.indexed)
+                      // ตัวเลือกล่างขึ้นก่อน (ใกล้นิ้ว) · บนตามหลังเล็กน้อย
+                      TweenAnimationBuilder<double>(
+                        tween: Tween(end: open ? 1.0 : 0.0),
+                        duration: Duration(
+                            milliseconds:
+                                open ? 260 + 60 * (acts.length - 1 - i) : 160),
+                        curve: open ? Curves.easeOutBack : Curves.easeInCubic,
+                        builder: (context, k, child) => IgnorePointer(
+                          ignoring: !open,
+                          child: Opacity(
+                            opacity: k.clamp(0.0, 1.0),
+                            child: Transform.translate(
+                                offset: Offset(0.0, 16.0 * (1.0 - k)),
+                                child: child),
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 12.0),
+                          child: _Press(
+                            radius: 100.0,
+                            child: GestureDetector(
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                close();
+                                go();
+                              },
+                              child: Container(
+                                height: 52.0,
+                                padding: const EdgeInsets.fromLTRB(
+                                    8.0, 0.0, 18.0, 0.0),
+                                decoration: BoxDecoration(
+                                  color: _panel,
+                                  borderRadius: BorderRadius.circular(100.0),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                        color: Color(0x1F0B1B3F),
+                                        blurRadius: 16.0,
+                                        offset: Offset(0.0, 6.0)),
+                                  ],
+                                ),
+                                child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _McGIcon(ic, size: 36.0, navy: true),
+                                      const SizedBox(width: 10.0),
+                                      Text(label,
+                                          style: _t(15.0,
+                                              color: _inkTitle,
+                                              weight: FontWeight.w700)),
+                                    ]),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    _Press(
+                      radius: 100.0,
+                      child: GestureDetector(
+                        onTap: () {
+                          // กันแตะซ้อน (สองเหตุการณ์ในเสี้ยววินาที = เปิดแล้วปิดทันที)
+                          final now = DateTime.now();
+                          if (now.difference(_ptFabAt).inMilliseconds < 250)
+                            return;
+                          _ptFabAt = now;
+                          HapticFeedback.selectionClick();
+                          _ptFabOpen.value = !open;
+                        },
+                        child: Container(
+                          width: 56.0,
+                          height: 56.0,
+                          decoration: const BoxDecoration(
+                            color: _blue,
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                  color: Color(0x1F0B1B3F),
+                                  blurRadius: 16.0,
+                                  offset: Offset(0.0, 6.0)),
+                            ],
+                          ),
+                          child: AnimatedRotation(
+                            turns: open ? 0.125 : 0.0,
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOutCubic,
+                            child: const Icon(Icons.add_rounded,
+                                size: 28.0, color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ]),
+            )),
+      ),
+    ];
+  }
+
+  /// แถบเมนูลอย (ผู้ใช้ 2026-12-02 "อยากได้แบบ floating"): pill ขาวลอยเหนือเนื้อหา เว้นขอบรอบ
+  /// 5 ช่อง: ภาพรวม · คัดกรอง · ตรวจรักษา · หลังการตรวจ · อื่น ๆ (สังเกตอาการ ตัวชี้วัด)
+  /// ที่เลือก = แผ่น pill ฟ้าอ่อนเลื่อนไปหาช่องที่แตะ (ต่อเนื่อง ไม่กระโดด) ไอคอนทึบ ชื่อกรมท่าหนา
+  /// เงาของลอย = กรมท่าโปร่ง ≤ 12% (design-rules ข้อ 4) · จอกว้าง (แท็บเล็ตแนวตั้ง) กว้างไม่เกิน 560 กลางจอ
+  Widget _ptBottomBar() {
+    final main = _Phase.values.take(3).toList();
+    final rest = _Phase.values.skip(3).toList();
+    final moreOn = _kpiOpen || rest.contains(_open);
+    final items = <(IconData, IconData, String, bool, VoidCallback)>[
+      (
+        Icons.dashboard_outlined,
+        Icons.dashboard_rounded,
+        'ภาพรวม',
+        _open == null && !_kpiOpen,
+        () => _ptGo(null)
+      ),
+      for (final ph in main)
+        (
+          _sideOutline(_phaseIcon(ph)),
+          _phaseIcon(ph),
+          ph.label,
+          _open == ph,
+          () => _ptGo(ph)
+        ),
+      (
+        Icons.more_horiz_rounded,
+        Icons.more_horiz_rounded,
+        moreOn ? (_kpiOpen ? 'ตัวชี้วัด' : _open!.label) : 'อื่น ๆ',
+        moreOn,
+        () => _ptMoreSheet(rest)
+      ),
+    ];
+    final sel = items.indexWhere((x) => x.$4);
+    final bottom = math.max(12.0, MediaQuery.paddingOf(context).bottom + 4.0);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16.0, 0.0, 16.0, bottom),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560.0),
+          child: Container(
+            height: 64.0,
+            padding: const EdgeInsets.all(6.0),
+            decoration: BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.circular(100.0),
+              border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+              boxShadow: const [
+                BoxShadow(
+                    color: Color(0x1F0B1B3F),
+                    blurRadius: 24.0,
+                    offset: Offset(0.0, 8.0)),
+              ],
+            ),
+            child: LayoutBuilder(builder: (context, box) {
+              final cw = box.maxWidth / items.length;
+              return Stack(children: [
+                // แผ่นที่เลือก: เลื่อนตามช่อง
+                if (sel >= 0)
+                  AnimatedPositioned(
+                    duration: const Duration(milliseconds: 320),
+                    curve: Curves.easeOutCubic,
+                    left: cw * sel,
+                    top: 0.0,
+                    bottom: 0.0,
+                    width: cw,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: _blue.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(100.0),
+                      ),
+                    ),
+                  ),
+                Row(children: [
+                  for (final (outline, filled, label, on, tap) in items)
+                    Expanded(
+                      child: _Press(
+                        radius: 100.0,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: tap,
+                          child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(on ? filled : outline,
+                                    size: 22.0, color: on ? _blue : _ink3),
+                                const SizedBox(height: 2.0),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 4.0),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(label,
+                                        maxLines: 1,
+                                        style: _t(11.0,
+                                            color: on ? _blue : _ink3,
+                                            weight: on
+                                                ? FontWeight.w700
+                                                : FontWeight.w500)),
+                                  ),
+                                ),
+                              ]),
+                        ),
+                      ),
+                    ),
+                ]),
+              ]);
+            }),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// แผ่นโปรไฟล์ผู้ใช้ (แนวตั้ง): รูป ชื่อ บทบาท + ข้อมูลเวร (ชุดเดียวกับการ์ดโปรไฟล์ใน sidebar)
+  /// ปุ่ม "เปลี่ยนผู้ใช้" ต้องยืนยันก่อน (ออกจากระบบ = กลับหน้าเลือกบทบาท)
+  void _ptProfileSheet(ErUser u) {
+    HapticFeedback.selectionClick();
+    Widget row(String k, String v) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8.0),
+          child: Row(children: [
+            SizedBox(
+              width: 110.0,
+              child: Text(k,
+                  style: _t(13.0, color: _ink3, weight: FontWeight.w500)),
+            ),
+            Expanded(
+              child: Text(v,
+                  style: _t(14.0, color: _inkTitle, weight: FontWeight.w600)),
+            ),
+          ]),
+        );
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: _panel,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20.0))),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20.0, 8.0, 20.0, 12.0),
+          child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36.0,
+                    height: 4.0,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFDADCE0),
+                      borderRadius: BorderRadius.circular(100.0),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16.0),
+                Row(children: [
+                  Container(
+                    width: 64.0,
+                    height: 64.0,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: const BoxDecoration(
+                        shape: BoxShape.circle, color: Color(0xFFDCE6F5)),
+                    child: Transform.scale(
+                      scale: 1.35,
+                      alignment: const Alignment(0.0, -0.55),
+                      child: Image.asset(u.face,
+                          width: 64.0, height: 64.0, fit: BoxFit.cover),
+                    ),
+                  ),
+                  const SizedBox(width: 14.0),
+                  Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(u.name,
+                              style: _t(18.0,
+                                  color: _inkTitle, weight: FontWeight.w700)),
+                          Text(u.roleLabel,
+                              style: _t(13.5,
+                                  color: _ink3, weight: FontWeight.w500)),
+                        ]),
+                  ),
+                ]),
+                const SizedBox(height: 12.0),
+                row('รหัสเจ้าหน้าที่', u.id),
+                row('ตำแหน่ง', u.position.replaceAll(' · ', ' ')),
+                row('เวร', '${u.shift} น.'),
+                const SizedBox(height: 16.0),
+                // ปุ่มรอง (ขาวขอบเทา): ยืนยันก่อนออกจากระบบ
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48.0),
+                    side: const BorderSide(color: Color(0xFFDADCE0)),
+                    shape: const StadiumBorder(),
+                  ),
+                  onPressed: () async {
+                    final ok = await showDialog<bool>(
+                      context: ctx,
+                      builder: (d) => AlertDialog(
+                        title: Text('เปลี่ยนผู้ใช้?',
+                            style: _t(18.0,
+                                color: _inkTitle, weight: FontWeight.w700)),
+                        content: Text('ออกจากระบบแล้วกลับไปหน้าเลือกบทบาท',
+                            style: _t(14.0,
+                                color: _ink2, weight: FontWeight.w500)),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.of(d).pop(false),
+                              child: Text('ยกเลิก',
+                                  style: _t(14.0,
+                                      color: _ink2, weight: FontWeight.w600))),
+                          FilledButton(
+                              style:
+                                  FilledButton.styleFrom(backgroundColor: _red),
+                              onPressed: () => Navigator.of(d).pop(true),
+                              child: Text('เปลี่ยนผู้ใช้',
+                                  style: _t(14.0,
+                                      color: Colors.white,
+                                      weight: FontWeight.w700))),
+                        ],
+                      ),
+                    );
+                    if (ok != true || !mounted) return;
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                    await ErSession.instance.signOut();
+                    if (!mounted) return;
+                    context.goNamed(ErLoginWidget.routeName);
+                  },
+                  icon: const Icon(Icons.swap_horiz_rounded,
+                      size: 20.0, color: _ink2),
+                  label: Text('เปลี่ยนผู้ใช้',
+                      style:
+                          _t(15.0, color: _inkTitle, weight: FontWeight.w600)),
+                ),
+              ]),
+        ),
+      ),
+    );
+  }
+
+  /// เมนู "อื่น ๆ": แผ่นล่างรายการช่วงงานที่เหลือ + ตัวชี้วัด
+  void _ptMoreSheet(List<_Phase> rest) {
+    HapticFeedback.selectionClick();
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: _panel,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20.0))),
+      builder: (ctx) {
+        Widget row(IconData ic, String label, bool on, VoidCallback go) =>
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20.0),
+              leading: _McGIcon(ic, size: 36.0, navy: true),
+              title: Text(label,
+                  style: _t(15.0,
+                      color: on ? _blue : _inkTitle,
+                      weight: on ? FontWeight.w700 : FontWeight.w600)),
+              trailing: on
+                  ? const Icon(Icons.check_rounded, color: _blue, size: 20.0)
+                  : null,
+              onTap: () {
+                Navigator.of(ctx).pop();
+                go();
+              },
+            );
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 8.0, bottom: 8.0),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: 36.0,
+                height: 4.0,
+                margin: const EdgeInsets.only(bottom: 8.0),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDADCE0),
+                  borderRadius: BorderRadius.circular(100.0),
+                ),
+              ),
+              for (final ph in rest)
+                row(_phaseIcon(ph), ph.label, _open == ph, () => _ptGo(ph)),
+              row(Icons.analytics_rounded, 'ตัวชี้วัด', _kpiOpen,
+                  () => _ptGo(null, kpi: true)),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+
+  /// ภาพรวมแนวตั้ง: ตัวสลับมุมมองใต้หัว (ผู้ใช้ 2026-12-02 "เพิ่ม tab bar ให้เลือกดูระหว่าง stats card และ section ล่าง")
+  /// ผู้ป่วย = ตารางงาน/รายชื่อ (ค่าเริ่ม) · สถิติ = การ์ดสถิติชุดเดียวกับแผงกรมท่า
+  /// มือถือ (รอบ 2 "tabbar ไม่เลิศ"): segmented control ร่องเทาอ่อน แผ่นขาวเลื่อนไปช่องที่เลือก (ต่อเนื่อง)
+  /// [inCard] = อยู่บนสุดของการ์ดขาว (มือถือ) · แท็บเล็ตแนวตั้ง = บนพื้นหน้า
+  Widget _ptViewTabs({bool inCard = false}) {
+    final items = <(bool, String, String?)>[
+      (false, 'ผู้ป่วย', '${_patients.length}'),
+      (true, 'สถิติ', null),
+    ];
+    final sel = _ptStatsTab ? 1 : 0;
+    return Padding(
+      padding: inCard
+          ? const EdgeInsets.fromLTRB(12.0, 12.0, 12.0, 0.0)
+          : const EdgeInsets.fromLTRB(16.0, 4.0, 16.0, 10.0),
+      child: Container(
+        height: 40.0,
+        padding: const EdgeInsets.all(3.0),
+        decoration: BoxDecoration(
+          color: _panelSoft,
+          borderRadius: BorderRadius.circular(100.0),
+        ),
+        child: LayoutBuilder(builder: (context, box) {
+          final cw = box.maxWidth / items.length;
+          return Stack(children: [
+            // แผ่นที่เลือก: ขาว เงากรมท่าบาง · เลื่อนตามช่อง
+            AnimatedPositioned(
+              duration: const Duration(milliseconds: 280),
+              curve: Curves.easeOutCubic,
+              left: cw * sel,
+              top: 0.0,
+              bottom: 0.0,
+              width: cw,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: _panel,
+                  borderRadius: BorderRadius.circular(100.0),
+                  boxShadow: const [
+                    BoxShadow(
+                        color: Color(0x140B1B3F),
+                        blurRadius: 6.0,
+                        offset: Offset(0.0, 1.0)),
+                  ],
+                ),
+              ),
+            ),
+            Row(children: [
+              for (final (stats, label, count) in items)
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      if (_ptStatsTab == stats) return;
+                      HapticFeedback.selectionClick();
+                      setState(() => _ptStatsTab = stats);
+                    },
+                    child: Center(
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text(label,
+                            style: _t(14.5,
+                                color: _ptStatsTab == stats ? _blue : _ink2,
+                                weight: _ptStatsTab == stats
+                                    ? FontWeight.w700
+                                    : FontWeight.w600)),
+                        if (count != null) ...[
+                          const SizedBox(width: 6.0),
+                          Text(count,
+                              style: _num(13.5,
+                                  color: _ptStatsTab == stats ? _blue : _ink3,
+                                  weight: FontWeight.w700)),
+                        ],
+                      ]),
+                    ),
+                  ),
+                ),
+            ]),
+          ]);
+        }),
+      ),
+    );
+  }
+}
