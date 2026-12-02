@@ -164,21 +164,21 @@ extension _FeaturesPatientTableViewPart on _ErFlowHomeWidgetState {
                               opacity: AlwaysStoppedAnimation(bad ? 1.0 : 0.85),
                               filterQuality: FilterQuality.medium),
                         ),
+                        // เตือน = เหรียญเตือน 2.5D ชุดเดียวกับการ์ดสัญญาณชีพ (ป้ายสามเหลี่ยมแดง) แบบนิ่ง
+                        // ไม่ใช้ _vsBadCoin ที่ติ้ง/หมุน/shimmer วน (ผู้ใช้ 2026-12-02 "ตรงนี้ไม่ต้องขยับ")
                         if (bad)
-                          Positioned(
-                            right: -2.0,
-                            top: 0.0,
-                            child: Container(
-                              width: 16.0,
-                              height: 16.0,
-                              decoration: BoxDecoration(
-                                color: _red,
-                                shape: BoxShape.circle,
-                                border:
-                                    Border.all(color: Colors.white, width: 2.0),
+                          const Positioned(
+                            right: -6.0,
+                            top: -4.0,
+                            child: SizedBox.square(
+                              dimension: 20.0,
+                              child: FittedBox(
+                                child: ColorFiltered(
+                                  colorFilter: _VsBadCoinState._red,
+                                  child: _PeBadge25D(
+                                      kind: 1, size: 36.0, tilt: 0.55),
+                                ),
                               ),
-                              child: const Icon(Icons.priority_high_rounded,
-                                  size: 10.0, color: Colors.white),
                             ),
                           ),
                       ]),
@@ -211,8 +211,9 @@ extension _FeaturesPatientTableViewPart on _ErFlowHomeWidgetState {
       );
     }
 
+    // แถวรองในแฟ้ม: ไม่มีเส้นคั่น (ผู้ใช้ 2026-12-02 "เอา divider ออก")
     Widget kv(String k, String v, bool bad) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 9.0),
+          padding: const EdgeInsets.symmetric(vertical: 6.0),
           child: Row(children: [
             Text(k, style: _t(13.0, color: _ink2, weight: FontWeight.w500)),
             const SizedBox(width: 12.0),
@@ -277,12 +278,9 @@ extension _FeaturesPatientTableViewPart on _ErFlowHomeWidgetState {
           ]),
           const SizedBox(height: 10.0),
           track(r),
-          const SizedBox(height: 4.0),
-          Container(height: 1.0, color: _line),
+          const SizedBox(height: 6.0),
           kv('O₂ support', cell(r, 6), t.isAlert(r, 6)),
-          Container(height: 1.0, color: _line),
           kv('Pain', '${cell(r, 7)}/10', t.isAlert(r, 7)),
-          Container(height: 1.0, color: _line),
           kv(
               'GCS',
               g == null
