@@ -356,16 +356,20 @@ extension _TabsOverviewOverviewScenePart on _ErFlowHomeWidgetState {
 
   /// ปล่อยนิ้วหลังลากในรายการ: การ์ดค้างกลางทาง = ดีดตามทิศ/ความเร็ว (รายการไม่ไถลต่อ)
   /// การ์ดสุดทางแล้ว = ให้รายการไถลตามแรงปัดตามปกติ
+  /// goBallistic ถูกเรียกระหว่าง layout ได้ (รายการเปลี่ยนขนาด เช่น สลับแท็บ คำสั่ง/Fast track)
+  /// แจ้ง _sceneGrow ระหว่าง layout = setState กลางเฟรม → ต้นไม้วาดพัง (แท็บซ้อนกัน)
+  /// จึงเลื่อนการแจ้งไปหลังเฟรมนี้ (microtask) ทุกครั้ง
   bool _sceneSheetRelease(double velocity) {
     if (!_sceneSheetDragged) return false;
     _sceneSheetDragged = false;
     final max = _sceneGrowMax, g = _sceneGrow.value.$1;
+    void set((double, bool) v) => scheduleMicrotask(() => _sceneGrow.value = v);
     if (g <= 0.5 || g >= max - 0.5) {
-      _sceneGrow.value = (g, false);
+      set((g, false));
       return false;
     }
     final open = velocity > 300.0 || (velocity.abs() <= 300.0 && g > max / 2);
-    _sceneGrow.value = (open ? max : 0.0, false);
+    set((open ? max : 0.0, false));
     return true;
   }
 

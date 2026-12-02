@@ -168,7 +168,8 @@ final _ovScroll = ScrollController();
 bool _boardTable = false;
 
 /// มุมมอง timeline: ตารางงานดูแลตามคำสั่งแพทย์ · แถวละผู้ป่วย · แกนนอน = เวลา
-bool _boardTimeline = false;
+/// ค่าเริ่มต้นตอนเข้าหน้าภาพรวม = ตารางงาน (ผู้ใช้ 2026-12-02)
+bool _boardTimeline = true;
 
 /// timeline: บล็อก/แถวที่ focus ('HN|ช่อง' หรือ 'HN') · null = ไม่มี
 String? _tlFocus;
