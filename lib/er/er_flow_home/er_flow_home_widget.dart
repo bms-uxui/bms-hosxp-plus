@@ -58,6 +58,7 @@ part 'core/models.dart';
 part 'features/alerts/alerts.dart';
 part 'features/alerts/esi_watch.dart';
 part 'tabs/left_panel.dart';
+part 'tabs/portrait_shell.dart';
 part 'tabs/phase/phase_tab.dart';
 part 'sidebar/pinned.dart';
 part 'tabs/overview/overview_scene.dart';
@@ -208,10 +209,13 @@ class _ErFlowHomeWidgetState extends State<ErFlowHomeWidget>
     PaintingBinding.instance.imageCache
       ..maximumSizeBytes = 400 << 20
       ..maximumSize = 3000;
-    SystemChrome.setPreferredOrientations([
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
+    // responsive (2026-12-02): มือถือ (ด้านสั้น < 600) = แนวตั้ง · แท็บเล็ต = หมุนได้ทุกทิศ
+    // (แนวตั้ง < 1000 ใช้ layout แนวตั้ง tabs/portrait_shell.dart · เดิมล็อกแนวนอนทุกเครื่อง)
+    final view = WidgetsBinding.instance.platformDispatcher.views.first;
+    final shortest = view.physicalSize.shortestSide / view.devicePixelRatio;
+    SystemChrome.setPreferredOrientations(shortest < 600.0
+        ? [DeviceOrientation.portraitUp]
+        : DeviceOrientation.values);
     _simulateLoad(const Duration(milliseconds: 900));
     ErFormKb.load();
     _loadPeTemplates();
@@ -312,7 +316,9 @@ class _ErFlowHomeWidgetState extends State<ErFlowHomeWidget>
       backgroundColor: _bg,
       // หน้ารายละเอียดผู้ป่วยเป็นโครงใหม่ทั้งหน้า ไม่มีแถบซ้าย/แผงเดิม
       // ไม่เว้น safe area ด้านล่าง: เนื้อหาลงถึงขอบล่างจอ (แท็บเล็ต)
+      // แนวตั้งหน้าหลัก: ฉากหลังหัวภาพรวมยาวขึ้นถึงขอบบนจอ (แถบบนเว้นแถบสถานะเอง: _ptBarTop)
       body: SafeArea(
+        top: !_ptEdge,
         bottom: false,
         child: Stack(children: [
           // ฉาก 3D ชั้นเดียวถาวร ใต้เนื้อหาหน้า: เข้า/ออกหน้าผู้ป่วยกรอบฉากบินต่อเนื่อง
@@ -342,103 +348,114 @@ class _ErFlowHomeWidgetState extends State<ErFlowHomeWidget>
                     Positioned.fill(child: _ovBoardBg(corner: true)),
                   // key: พื้นบอร์ดด้านบนแทรก/หายตอนสลับภาพรวม ↔ ช่วงงาน ต้องจับคู่แถวนี้ให้ถูกตัว
                   // (ไม่งั้นแถบเมนู + แผงถูกสร้างใหม่ทั้งชุด แผ่นแท็บกระโดดไม่เลื่อน)
+                  // แนวตั้ง / มือถือ (กว้าง < 1000) = layout แนวตั้งของตัวเอง (tabs/portrait_shell.dart)
                   Positioned.fill(
                       key: const ValueKey('er-home-row'),
-                      child: Row(
-                    children: [
-                      // เข้าหน้าผู้ป่วย: แถบเมนู + แผงรายชื่อเลื่อนออกซ้าย
-                      _PagePart(
-                          dir: const Offset(-1.0, 0.0),
-                          detail: false,
-                          child: _sideBar()),
-                      _PagePart(
-                          dir: const Offset(-1.0, 0.0),
-                          detail: false,
-                          child: _leftPanel()),
-                      // ฝั่งขวาเป็นฉากสามมิติเต็มพื้นที่ ชิปด้านบนเปลี่ยนทั้งฉากและแผงซ้าย
-                      Expanded(
-                        child: Column(
-                          children: [
-                            Expanded(
-                              child: Stack(
-                                children: [
-                                  Positioned.fill(child: _stairScene()),
-                                  // กดที่ว่างรอบ ๆ เพื่อปิดการ์ดแจ้งเตือน
-                                  if (_alertsOpen)
-                                    Positioned.fill(
-                                      child: GestureDetector(
-                                        behavior: HitTestBehavior.opaque,
-                                        onTap: () =>
-                                            setState(() => _alertsOpen = false),
-                                      ),
-                                    ),
-                                  Positioned(
-                                      right: 16.0,
-                                      top: 12.0,
-                                      child: _alertBell()),
-                                  Positioned(
-                                    right: 16.0,
-                                    top: 62.0,
-                                    child: _alertToasts(),
-                                  ),
-                                  // การ์ดแจ้งเตือนลอยทับฉาก ไม่กินความกว้างของหน้า
-                                  Positioned(
-                                    right: 16.0,
-                                    top: 62.0,
-                                    bottom: 16.0,
-                                    child: IgnorePointer(
-                                      ignoring: !_alertsOpen,
-                                      child: AnimatedSlide(
-                                        offset: _alertsOpen
-                                            ? Offset.zero
-                                            : const Offset(0.06, -0.04),
-                                        duration:
-                                            const Duration(milliseconds: 260),
-                                        curve: Curves.easeOutCubic,
-                                        child: AnimatedOpacity(
-                                          opacity: _alertsOpen ? 1.0 : 0.0,
-                                          duration:
-                                              const Duration(milliseconds: 220),
-                                          child: _alertCardOverlay(),
+                      child: _portrait
+                          ? _portraitHome()
+                          : Row(
+                              children: [
+                                // เข้าหน้าผู้ป่วย: แถบเมนู + แผงรายชื่อเลื่อนออกซ้าย
+                                _PagePart(
+                                    dir: const Offset(-1.0, 0.0),
+                                    detail: false,
+                                    child: _sideBar()),
+                                _PagePart(
+                                    dir: const Offset(-1.0, 0.0),
+                                    detail: false,
+                                    child: _leftPanel()),
+                                // ฝั่งขวาเป็นฉากสามมิติเต็มพื้นที่ ชิปด้านบนเปลี่ยนทั้งฉากและแผงซ้าย
+                                Expanded(
+                                  child: Column(
+                                    children: [
+                                      Expanded(
+                                        child: Stack(
+                                          children: [
+                                            Positioned.fill(
+                                                child: _stairScene()),
+                                            // กดที่ว่างรอบ ๆ เพื่อปิดการ์ดแจ้งเตือน
+                                            if (_alertsOpen)
+                                              Positioned.fill(
+                                                child: GestureDetector(
+                                                  behavior:
+                                                      HitTestBehavior.opaque,
+                                                  onTap: () => setState(() =>
+                                                      _alertsOpen = false),
+                                                ),
+                                              ),
+                                            Positioned(
+                                                right: 16.0,
+                                                top: 12.0,
+                                                child: _alertBell()),
+                                            Positioned(
+                                              right: 16.0,
+                                              top: 62.0,
+                                              child: _alertToasts(),
+                                            ),
+                                            // การ์ดแจ้งเตือนลอยทับฉาก ไม่กินความกว้างของหน้า
+                                            Positioned(
+                                              right: 16.0,
+                                              top: 62.0,
+                                              bottom: 16.0,
+                                              child: IgnorePointer(
+                                                ignoring: !_alertsOpen,
+                                                child: AnimatedSlide(
+                                                  offset: _alertsOpen
+                                                      ? Offset.zero
+                                                      : const Offset(
+                                                          0.06, -0.04),
+                                                  duration: const Duration(
+                                                      milliseconds: 260),
+                                                  curve: Curves.easeOutCubic,
+                                                  child: AnimatedOpacity(
+                                                    opacity:
+                                                        _alertsOpen ? 1.0 : 0.0,
+                                                    duration: const Duration(
+                                                        milliseconds: 220),
+                                                    child: _alertCardOverlay(),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                            // คำอธิบายสีมีเฉพาะโหมดภาพรวม เลือกช่วงงานแล้ว
+                                            // การ์ดผู้ป่วยกินพื้นที่ตรงนั้นแทน
+                                            // ตอนซูมก็ซ่อน แผงสรุปมีคำอธิบายสีของตัวเองแล้ว
+                                            if (_open == null)
+                                              Positioned(
+                                                left: 20.0,
+                                                bottom: 12.0,
+                                                child: IgnorePointer(
+                                                  ignoring: _zoom != null,
+                                                  child: AnimatedOpacity(
+                                                    opacity: _zoom == null
+                                                        ? 1.0
+                                                        : 0.0,
+                                                    duration: const Duration(
+                                                        milliseconds: 420),
+                                                    curve:
+                                                        Curves.easeInOutCubic,
+                                                    child: _legend(),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
                                         ),
                                       ),
-                                    ),
+                                      // แถบผู้ป่วยเร่งด่วนมีเฉพาะโหมดภาพรวม
+                                      // เลือกช่วงงานแล้วรายชื่ออยู่ในแผงซ้ายกับการ์ดในฉากอยู่แล้ว
+                                      if (_open == null) _urgentStrip(),
+                                    ],
                                   ),
-                                  // คำอธิบายสีมีเฉพาะโหมดภาพรวม เลือกช่วงงานแล้ว
-                                  // การ์ดผู้ป่วยกินพื้นที่ตรงนั้นแทน
-                                  // ตอนซูมก็ซ่อน แผงสรุปมีคำอธิบายสีของตัวเองแล้ว
-                                  if (_open == null)
-                                    Positioned(
-                                      left: 20.0,
-                                      bottom: 12.0,
-                                      child: IgnorePointer(
-                                        ignoring: _zoom != null,
-                                        child: AnimatedOpacity(
-                                          opacity: _zoom == null ? 1.0 : 0.0,
-                                          duration:
-                                              const Duration(milliseconds: 420),
-                                          curve: Curves.easeInOutCubic,
-                                          child: _legend(),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                            // แถบผู้ป่วยเร่งด่วนมีเฉพาะโหมดภาพรวม
-                            // เลือกช่วงงานแล้วรายชื่ออยู่ในแผงซ้ายกับการ์ดในฉากอยู่แล้ว
-                            if (_open == null) _urgentStrip(),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ))
+                                ),
+                              ],
+                            ))
                 ]),
               ),
             ),
           ),
           // หน้ารายละเอียดผู้ป่วย: ป้ายผู้ใช้บังการ์ดคอลัมน์ซ้าย ซ่อนไว้
-          if (!(_detail && _open != null))
+          // แนวตั้ง: ผู้ใช้อยู่ที่แถบบนแล้ว ไม่มีป้ายลอยมุมซ้ายล่าง
+          if (!(_detail && _open != null) && !_portrait)
             Positioned(left: 12.0, bottom: 10.0, child: _userChip()),
           // หน้าผู้ป่วย: การแจ้งเตือนระดับแอปชุดเดียวกับหน้าภาพรวม (toast + รายการ)
           if (_detail && _open != null) ...[
