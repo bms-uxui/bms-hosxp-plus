@@ -57,11 +57,66 @@ extension _FeaturesPatientFollowTasksPart on _ErFlowHomeWidgetState {
       ..._fastTasks(hn),
       // งานจากคำสั่งแพทย์ = รายการใน standing order ที่บันทึกแล้ว (แหล่งเดียวกับแท็บคำสั่งแพทย์)
       ..._orderTasks(hn),
-      for (final r in _repeatOrders[hn] ?? const <_RepeatOrder>[]) r.task,
-      if (_obsOrders[hn] case final o?) o.task,
+      for (final r in _repeatOf(hn)) r.task,
+      if (_obsOf(hn) case final o?) o.task,
       ...?_taskExtra[hn],
     ];
   }
+
+  /// ชื่อรายการทั้งหมดในใบคำสั่งแพทย์ของเคส (ชุดละครั้งล่าสุด รวมคำสั่งทำเป็นรอบ/Observe ที่ผูกกับรอบ
+  /// ไม่รวมรายการที่ยกเลิก) = แหล่งเดียวกับแท็บคำสั่งแพทย์
+  Set<String> _soOrderNames(String hn) {
+    final rounds = _soRoundsOf(hn);
+    final sets = <String>{};
+    return {
+      for (final r in rounds)
+        if (sets.add(r.set))
+          for (final o in _soSetItems(hn, r, rounds)) o.$1,
+    };
+  }
+
+  /// หมวดของรายการในใบคำสั่งแพทย์ของเคส (ชื่อรายการ → Medication/Lab/X-ray/Procedure/Other)
+  /// = หมวดเดียวกับแท็บคำสั่งแพทย์ (_soRoundCatOf) · ใช้เลือกภาพชนิดงานในตารางงาน/การ์ดงาน
+  Map<String, String> _soCatMap(String hn) {
+    final rounds = _soRoundsOf(hn);
+    final sets = <String>{};
+    final out = <String, String>{};
+    for (final r in rounds) {
+      if (!sets.add(r.set)) continue;
+      for (final o in _soSetItems(hn, r, rounds)) {
+        out[o.$1] ??= _soRoundCatOf(r, o.$1);
+      }
+    }
+    return out;
+  }
+
+  /// ภาพของหมวดในใบคำสั่งแพทย์ (ชุดเดียวกับหัวกลุ่มในแฟ้มคำสั่ง _soCatGroups)
+  String? _soCatArt(String? cat) => switch (cat) {
+        null => null,
+        'Medication' => 'assets/images/er_os_med.png',
+        'Lab' => 'assets/images/er_os_lab.png',
+        'X-ray' => 'assets/images/er_os_xray.png',
+        'Procedure' => 'assets/images/er_os_proc_cap.png',
+        _ => 'assets/images/er_os_other.png',
+      };
+
+  /// คำสั่งทำเป็นรอบของเคส (ข้อมูลจำลอง _repeatOrders) เฉพาะที่อยู่ในใบคำสั่งแพทย์ของเคสนั้นจริง
+  /// เคสยังไม่พบแพทย์ (ไม่มีใบคำสั่ง) / แพทย์ยกเลิกรายการ = ไม่มีงานนี้ (ตารางงาน รอบดูแล การ์ดงาน)
+  List<_RepeatOrder> _repeatOf(String hn) {
+    final all = _repeatOrders[hn] ?? const <_RepeatOrder>[];
+    if (all.isEmpty) return all;
+    final names = _soOrderNames(hn);
+    return [
+      for (final r in all)
+        if (names.contains(r.task.title)) r
+    ];
+  }
+
+  /// คำสั่ง Observe ของเคส เฉพาะที่อยู่ในใบคำสั่งแพทย์ (กฎเดียวกับ _repeatOf)
+  _ObsOrder? _obsOf(String hn) => switch (_obsOrders[hn]) {
+        final o? when _soOrderNames(hn).contains(o.title) => o,
+        _ => null,
+      };
 
   /// งานของเคสใดก็ได้ (การ์ดผู้ป่วยบนฉากเตียง ไม่ใช่เคสที่เปิดอยู่)
   List<_Task> _tasksOfHn(String hn) {
@@ -70,8 +125,8 @@ extension _FeaturesPatientFollowTasksPart on _ErFlowHomeWidgetState {
       ..._fastTasks(hn),
       // งานจากคำสั่งแพทย์ = รายการใน standing order ที่บันทึกแล้ว (แหล่งเดียวกับแท็บคำสั่งแพทย์)
       ..._orderTasks(hn),
-      for (final r in _repeatOrders[hn] ?? const <_RepeatOrder>[]) r.task,
-      if (_obsOrders[hn] case final o?) o.task,
+      for (final r in _repeatOf(hn)) r.task,
+      if (_obsOf(hn) case final o?) o.task,
       ...?_taskExtra[hn],
     ];
   }
@@ -239,7 +294,7 @@ extension _FeaturesPatientFollowTasksPart on _ErFlowHomeWidgetState {
 
   /// ใส่รอบที่ทำไปแล้วของข้อมูลจำลอง (ครั้งแรกที่เปิดเคส) ให้ timeline มีประวัติ
   void _seedRounds(String hn) {
-    for (final r in _repeatOrders[hn] ?? const <_RepeatOrder>[]) {
+    for (final r in _repeatOf(hn)) {
       final key = '$hn|${r.task.title}';
       if (_taskRounds.containsKey(key)) continue;
       final now = DateTime.now();
@@ -494,10 +549,13 @@ extension _FeaturesPatientFollowTasksPart on _ErFlowHomeWidgetState {
 
 /// คำสั่งแพทย์แบบทำซ้ำหลายรอบ (ข้อมูลจำลอง) + รอบที่ทำไปแล้ว (ผู้ทำ, เวลา)
 class _RepeatOrder {
-  const _RepeatOrder(this.task, [this.done = const []]);
+  const _RepeatOrder(this.task, [this.done = const [], this.cat = 'Other']);
 
   final _Task task;
   final List<(String, String)> done;
+
+  /// หมวดในใบคำสั่งแพทย์ (Medication · Lab · X-ray · Procedure · Other) = ภาพชนิดงานทุกที่
+  final String cat;
 }
 
 /// คำสั่งแพทย์ให้สังเกตอาการ (Observe): นานกี่ชั่วโมง ประเมินทุกกี่นาที เฝ้าระวังอะไร
@@ -563,17 +621,20 @@ const Map<String, List<_RepeatOrder>> _repeatOrders = {
         _Task('ตรวจ EKG 12 leads ทุก 15 นาที ×3', 'ดู ST change',
             Icons.monitor_heart_rounded, _blue, '10:10', 0,
             urgent: true),
-        [(_nw, '10:25')]),
+        [(_nw, '10:25')],
+        'Procedure'),
     // ยาแก้ปวดเจ็บหน้าอกซ้ำตามรอบ (ตัวอย่างงานการให้ยาในรอบ "ถึงเวลาดูแล")
     _RepeatOrder(
         _Task('Morphine 2 mg IV ทุก 10 นาที ×3', 'ถ้ายังเจ็บหน้าอก pain > 3',
             Icons.medication_rounded, _redHue, '10:40', 0,
             urgent: true, by: 'นพ. ธีรภัทร อ.'),
-        [(_nw, '10:20'), (_nt, '10:30')]),
+        [(_nw, '10:20'), (_nt, '10:30')],
+        'Medication'),
     _RepeatOrder(
         _Task('เจาะ Troponin I ห่าง 3 ชม. ×2', 'รอบแรกส่งแล้ว',
             Icons.science_rounded, _blue, '10:12', 0),
-        [(_nt, '10:14')]),
+        [(_nt, '10:14')],
+        'Lab'),
   ],
   // Stroke: NIHSS ซ้ำหลังให้ยา
   '670123462': [
@@ -585,9 +646,12 @@ const Map<String, List<_RepeatOrder>> _repeatOrders = {
   ],
   // Sepsis: Lactate ซ้ำ + ปัสสาวะรายชั่วโมง
   '670123463': [
-    _RepeatOrder(_Task('เจาะ Lactate ซ้ำ ×2', 'หลังให้สารน้ำ 30 mL/kg',
-        Icons.science_rounded, _redHue, '09:40', 0,
-        urgent: true)),
+    _RepeatOrder(
+        _Task('เจาะ Lactate ซ้ำ ×2', 'หลังให้สารน้ำ 30 mL/kg',
+            Icons.science_rounded, _redHue, '09:40', 0,
+            urgent: true),
+        const [],
+        'Lab'),
     _RepeatOrder(
         _Task('บันทึกปัสสาวะทุก 1 ชม. ×4', 'เป้าหมาย > 0.5 mL/kg/hr',
             Icons.water_drop_rounded, _blue, '09:45', 0),
@@ -603,7 +667,8 @@ const Map<String, List<_RepeatOrder>> _repeatOrders = {
     _RepeatOrder(
         _Task('เจาะ DTX ก่อนอาหาร ×3', 'เบาหวานคุมไม่ได้',
             Icons.bloodtype_rounded, _blue, '08:30', 0),
-        [(_nt, '08:40')]),
+        [(_nt, '08:40')],
+        'Procedure'),
   ],
   // น้ำตาลสูงมาก: DTX ทุกชั่วโมงระหว่างให้ insulin
   '670123476': [
@@ -611,7 +676,8 @@ const Map<String, List<_RepeatOrder>> _repeatOrders = {
         _Task('เจาะ DTX ทุก 1 ชม. ×4', 'ระหว่างให้ insulin drip',
             Icons.bloodtype_rounded, _redHue, '09:30', 0,
             urgent: true),
-        [(_nw, '09:35'), (_nw, '10:35')]),
+        [(_nw, '09:35'), (_nw, '10:35')],
+        'Procedure'),
   ],
   // ความดันสูง: วัดซ้ำหลังให้ยาลดความดัน
   '670123477': [
@@ -622,6 +688,7 @@ const Map<String, List<_RepeatOrder>> _repeatOrders = {
     _RepeatOrder(
         _Task('Nicardipine 1 mg IV ทุก 15 นาที ×4', 'จน SBP < 180',
             Icons.medication_rounded, _blue, '10:15', 0),
-        [(_nt, '10:00')]),
+        [(_nt, '10:00')],
+        'Medication'),
   ],
 };

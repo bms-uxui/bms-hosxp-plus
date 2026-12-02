@@ -311,6 +311,100 @@ extension _FeaturesWorkflowStepIntroPart on _ErFlowHomeWidgetState {
                   in _stepHowTo[name] ?? const <(IconData, String, String)>[])
                 (t, d)
             ],
+      // สั่งการรักษา: ดูวิธีใช้แบบ walkthrough (สปอตไลต์ทีละจุดบนหน้าจริง) · ปุ่มขอบเต็มกว้างแบบปุ่มรอง
+      // การ์ดวิธีใช้: ภาพตัวอย่างเล่นวนอยู่ (แบบ thumbnail วิดีโอ) · แตะ = เปิดวิธีใช้เต็ม
+      // (ผู้ใช้ 2026-11-30 "อยากให้ทำเป็นการ์ดแล้วมี preview video เล่นอยู่ คล้าย ๆ thumbnail")
+      extra: name == 'สั่งการรักษา'
+          ? _Press(
+              radius: 14.0,
+              child: GestureDetector(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  _wtOrdersFromIntro();
+                },
+                child: Container(
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: _panel,
+                    borderRadius: BorderRadius.circular(14.0),
+                    border:
+                        Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+                  ),
+                  // 2 คอลัมน์: ข้อความซ้าย · ภาพตัวอย่างขวา ขอบภาพฟุ้งจางหาพื้นการ์ด
+                  // (ผู้ใช้ 2026-11-30 "เอาแบบ column layout และเพิ่มฟุ้ง ๆ ที่ video")
+                  child: SizedBox(
+                    height: 112.0,
+                    child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            flex: 5,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                  16.0, 14.0, 4.0, 14.0),
+                              child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.start,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(children: [
+                                      const Icon(Icons.play_circle_rounded,
+                                          size: 18.0, color: _blue),
+                                      const SizedBox(width: 6.0),
+                                      Text('ดูวิธีใช้งาน',
+                                          style: _t(15.0,
+                                              color: _inkTitle,
+                                              weight: FontWeight.w700)),
+                                    ]),
+                                    const SizedBox(height: 4.0),
+                                    Text(
+                                        'ตั้งแต่เลือกชุดคำสั่ง จนพยาบาลรับคำสั่ง 6 ขั้น',
+                                        style: _t(12.5,
+                                            color: _ink2,
+                                            weight: FontWeight.w500)),
+                                  ]),
+                            ),
+                          ),
+                          Expanded(
+                            flex: 6,
+                            child: IgnorePointer(
+                              child: ShaderMask(
+                                blendMode: BlendMode.dstIn,
+                                shaderCallback: (r) => const RadialGradient(
+                                  center: Alignment(0.25, 0.0),
+                                  radius: 0.95,
+                                  colors: [
+                                    Colors.white,
+                                    Colors.white,
+                                    Color(0x00FFFFFF)
+                                  ],
+                                  stops: [0.0, 0.45, 1.0],
+                                ).createShader(r),
+                                child: ShaderMask(
+                                  blendMode: BlendMode.dstIn,
+                                  shaderCallback: (r) => const LinearGradient(
+                                    colors: [
+                                      Color(0x00FFFFFF),
+                                      Colors.white,
+                                      Colors.white
+                                    ],
+                                    stops: [0.0, 0.35, 1.0],
+                                  ).createShader(r),
+                                  child: LayoutBuilder(
+                                    builder: (context, box) => _SoOrderHowTo(
+                                        onDone: () {},
+                                        previewW: box.maxWidth,
+                                        full: true),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ]),
+                  ),
+                ),
+              ),
+            )
+          : null,
     );
   }
 

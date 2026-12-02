@@ -1711,6 +1711,100 @@ class _QNotchNestPaint extends CustomPainter {
       old.bw != bw || old.bh != bh;
 }
 
+/// ส่วนนิ่งของภาพ (ดาว อุโมงค์ เงา) ถ่ายเป็นภาพครั้งเดียวหลัง [readyAfter] แล้ววาดภาพนั้นแทน
+/// (วัดบนเว็บ 2026-11-30: ฟองวน 12-20 fps เทียบหน้าอื่น 60 · CPU 90% อยู่ใน CanvasKit
+/// เพราะเว็บไม่ cache ภาพของ RepaintBoundary ทุกเฟรมวาดผนังอุโมงค์ 28 ชั้นใหม่หมด)
+/// ขนาดเปลี่ยน / hot reload = ถ่ายใหม่ · ใช้ทุกแพลตฟอร์ม
+class _QStaticSnap extends StatefulWidget {
+  const _QStaticSnap({required this.child, required this.readyAfter});
+  final Widget child;
+  final Duration readyAfter;
+  @override
+  State<_QStaticSnap> createState() => _QStaticSnapState();
+}
+
+class _QStaticSnapState extends State<_QStaticSnap> {
+  final _key = GlobalKey();
+  ImageInfo? _snap;
+  Size? _snapSize;
+  Timer? _t;
+  int _gen = 0;
+
+  void _schedule(Duration after) {
+    _t?.cancel();
+    final gen = ++_gen;
+    _t = Timer(after, () async {
+      if (!mounted || gen != _gen) return;
+      final ro = _key.currentContext?.findRenderObject();
+      // (debugNeedsPaint ใช้ไม่ได้ใน release) · ถ่ายหลังขึ้นเสร็จ ภาพนิ่งแล้ว
+      if (ro is! RenderRepaintBoundary || !ro.hasSize) {
+        _schedule(const Duration(milliseconds: 200));
+        return;
+      }
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      final img = await ro.toImage(pixelRatio: dpr);
+      if (!mounted || gen != _gen) {
+        img.dispose();
+        return;
+      }
+      setState(() {
+        _snap?.dispose();
+        _snap = ImageInfo(image: img, scale: dpr);
+        _snapSize = ro.size;
+      });
+    });
+  }
+
+  void _drop() {
+    _gen++;
+    _snap?.dispose();
+    _snap = null;
+    _snapSize = null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _schedule(widget.readyAfter);
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    setState(_drop);
+    _schedule(const Duration(milliseconds: 400));
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    _snap?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        final snap = _snap;
+        if (snap != null && _snapSize == box.biggest) {
+          return RawImage(
+              image: snap.image,
+              scale: snap.scale,
+              width: box.maxWidth,
+              height: box.maxHeight,
+              fit: BoxFit.fill);
+        }
+        if (snap != null) {
+          // ขนาดเปลี่ยน: กลับไปวาดสด แล้วถ่ายใหม่
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            setState(_drop);
+            _schedule(const Duration(milliseconds: 300));
+          });
+        }
+        return RepaintBoundary(key: _key, child: widget.child);
+      });
+}
+
 /// ตัดตามรูป [p] (พิกัดของ widget) · ใช้ตัดเบลอฉากหลังตามรูปหน้าฟอง
 class _QPathClip extends CustomClipper<Path> {
   const _QPathClip(this.p);
@@ -4900,6 +4994,9 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       ..cur = m.events.length - 1
       ..step = 0;
     _regCtl('mciPlace').clear();
+    _regCtl('mciName').clear();
+    _mciSlot = 0;
+    _mciCoinSt.clear();
   }
 
   /// เปิดภาพรวมของกลุ่ม [e] (การ์ดกลุ่มในแผงรายชื่อ)
@@ -4953,6 +5050,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     final m = _mci;
     setState(() {
       m.place = _regCtl('mciPlace').text.trim();
+      m.title = _regCtl('mciName').text.trim();
       m.active = true;
       m.openedAt = DateTime.now();
       m.step = 1;
@@ -5016,7 +5114,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
           _P(c.hn, c.name, lv != null ? _Stage.waitDoctor : _Stage.triage, 0,
               esi: lv == null ? null : _Esi.values[lv - 1],
               type: _Ptype.trauma,
-              note: 'อุบัติเหตุหมู่ ${t.dest}'));
+              note: 'อุบัติเหตุหมู่'));
       m.sent[c.hn] = c;
     }
     m.cases.clear();
@@ -5054,7 +5152,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
   Future<void> _mciRelatives() async {
     final m = _mci;
     await _paperDialog<bool>(context,
-        heading: 'รายชื่อผู้บาดเจ็บ กลุ่ม ${m.ev.group}',
+        heading: 'รายชื่อผู้บาดเจ็บ ${m.ev.label}',
         sub: 'ใช้แจ้งญาติและติดประกาศ',
         icon: Icons.groups_rounded,
         body: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -5068,8 +5166,6 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                         style: _t(14.0,
                             color: _inkTitle, weight: FontWeight.w600)),
                   ),
-                  Text(_mciTags[m.sent[p.hn]!.tag].dest,
-                      style: _t(13.0, color: _ink2, weight: FontWeight.w500)),
                 ]),
               ),
         ]),
@@ -5078,7 +5174,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
 
   Future<void> _mciEnd() async {
     final ok = await _paperDialog<bool>(context,
-        heading: 'จบเหตุการณ์ กลุ่ม ${_mci.ev.group}?',
+        heading: 'จบเหตุการณ์ ${_mci.ev.label}?',
         sub:
             'หยุดรับผู้บาดเจ็บของกลุ่มนี้ ผู้ที่ยังไม่ระบุตัวตนยังอยู่ในรายการรอระบุตัวตน',
         icon: Icons.flag_rounded,
@@ -5241,14 +5337,16 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
         ),
       );
 
+  // ชิปเลือกของโหมดอุบัติเหตุหมู่: สูง 44 (เป้าแตะนิ้วพอดีตอนรีบ ผู้ใช้ 2026-12-01 "ปุ่มเล็กไป")
   Widget _mciChip(String label, bool on, VoidCallback onTap) => _Press(
         radius: 100.0,
         child: GestureDetector(
           onTap: onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
-            height: 36.0,
-            padding: const EdgeInsets.symmetric(horizontal: 14.0),
+            height: 44.0,
+            constraints: const BoxConstraints(minWidth: 72.0),
+            padding: const EdgeInsets.symmetric(horizontal: 20.0),
             decoration: BoxDecoration(
               color: on ? _blue : _panel,
               borderRadius: BorderRadius.circular(100.0),
@@ -5258,7 +5356,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
             child: Center(
               widthFactor: 1.0,
               child: Text(label,
-                  style: _t(13.0,
+                  style: _t(14.5,
                       color: on ? Colors.white : _inkTitle,
                       weight: FontWeight.w600)),
             ),
@@ -5332,398 +5430,1032 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
   String _mciTime(DateTime t) => _clock(
       '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}');
 
+  /// ชื่อเหตุที่แสดง (ป้ายแฟ้ม รายการเหตุ สลับเหตุ) · ชื่อซ้ำกับเหตุอื่น = ต่อท้ายเวลาเปิดให้แยกได้
+  String _mciName(_MciEvent e) {
+    final dup =
+        _mci.events.where((x) => x != e && x.label == e.label).isNotEmpty;
+    return dup && e.openedAt != null
+        ? '${e.label} (${_mciTime(e.openedAt!)})'
+        : e.label;
+  }
+
   Widget _mciLabel(String s) =>
       Text(s, style: _t(13.0, color: _ink2, weight: FontWeight.w600));
 
   // ---------------------------------------------------------------- 1 เริ่มรับเหตุการณ์
+  /// ขั้นเปิดเหตุ (หัวข้อตาม METHANE ของ HOSxP ER · กรอกเท่าที่รู้):
+  /// ซ้าย = การ์ดข้อมูลเหตุ (ชื่อเหตุการณ์ · สถานที่ · แหล่งแจ้ง · สิทธิ) แถวเดียวกันทั้งการ์ด (ป้าย 150 | ค่า)
+  /// ขวา = การ์ดจำนวนผู้บาดเจ็บ (ตัวเลขเด่นสุด ใช้เตรียมคน/เตียง) ปุ่ม − + และปุ่มลัด
   Widget _mciSetupView() {
     final m = _mci;
-    Widget round(IconData ic, VoidCallback? onTap) => Opacity(
+    Widget round(IconData ic, VoidCallback? onTap, {double d = 48.0}) =>
+        Opacity(
           opacity: onTap == null ? 0.35 : 1.0,
           child: _Press(
             radius: 100.0,
             child: GestureDetector(
               onTap: onTap,
               child: Container(
-                width: 44.0,
-                height: 44.0,
+                width: d,
+                height: d,
                 decoration: BoxDecoration(
                   color: _panel,
                   shape: BoxShape.circle,
                   border: Border.all(color: _line),
                 ),
-                child: Icon(ic, size: 22.0, color: _inkTitle),
+                child: Icon(ic, size: 24.0, color: _inkTitle),
               ),
             ),
           ),
         );
-    return Row(
-        key: const ValueKey('mci-setup'),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            width: 320.0,
-            padding: const EdgeInsets.all(20.0),
+    // แถวในการ์ด: ป้าย (+ คำอธิบาย) ซ้าย 150 · ค่าขวา · เส้นคั่นบาง
+    // การ์ดสูงเต็มพื้นที่ (ผู้ใช้ 2026-12-01 "height ยาวสุด") = แถวแบ่งความสูงเท่ากัน เนื้อหากลางแถว
+    Widget row(String label, String? hint, Widget child, {bool last = false}) =>
+        Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 8.0),
+            alignment: Alignment.centerLeft,
             decoration: BoxDecoration(
-              color: _panelSoft,
-              borderRadius: BorderRadius.circular(20.0),
+              border: last
+                  ? null
+                  : const Border(
+                      bottom: BorderSide(color: Color(0xFFEEF0F3), width: 1.0)),
             ),
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // สีคัดแยกที่ใช้ในขั้นถัดไป: แต่ละสีไปจุดรักษาไหน (ไม่มีระดับแผน: แต่ละ รพ. ใช้ชื่อ/เกณฑ์ต่างกัน)
-                  _mciLabel('สีคัดแยก'),
-                  const SizedBox(height: 4.0),
-                  Text(
-                      'แตะสีตามป้ายที่คัดแยกหน้าประตู แต่ละสีไปจุดรักษาของสีนั้น',
-                      style: _t(12.0, color: _ink3, weight: FontWeight.w500)),
-                  const SizedBox(height: 14.0),
-                  for (var t = 0; t < _mciTags.length; t++) ...[
-                    if (t > 0) const SizedBox(height: 8.0),
-                    Container(
-                      padding:
-                          const EdgeInsets.fromLTRB(12.0, 10.0, 12.0, 10.0),
-                      decoration: BoxDecoration(
-                        color: _panel,
-                        borderRadius: BorderRadius.circular(14.0),
-                      ),
-                      child: Row(children: [
-                        Container(
-                            width: 14.0,
-                            height: 14.0,
-                            decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: _mciTags[t].color)),
-                        const SizedBox(width: 10.0),
-                        Expanded(
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                    '${_mciTags[t].name} ${_mciTags[t].meaning}',
-                                    style: _t(14.0,
-                                        color: _inkTitle,
-                                        weight: FontWeight.w600)),
-                                Text(_mciTags[t].dest,
-                                    style: _t(12.0,
-                                        color: _ink3, weight: FontWeight.w500)),
-                              ]),
-                        ),
-                      ]),
-                    ),
-                  ],
-                ]),
-          ),
-          const SizedBox(width: 32.0),
-          Expanded(
             child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('อุบัติเหตุหมู่ กลุ่ม ${m.ev.group}',
-                  style: _t(26.0, color: _inkTitle, weight: FontWeight.w700)),
-              const SizedBox(height: 4.0),
-              Text(
-                  'ผู้บาดเจ็บมาพร้อมกันหลายรายและยังไม่ทราบตัวตน ลงทะเบียนชั่วคราวตามสีที่คัดแยก',
-                  style: _t(14.0, color: _ink2, weight: FontWeight.w500)),
-              const SizedBox(height: 14.0),
-              Expanded(
-                child: SingleChildScrollView(
+                Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+              SizedBox(
+                width: 150.0,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 12.0),
                   child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _mciLabel('จำนวนผู้บาดเจ็บที่แจ้งมา'),
-                        const SizedBox(height: 6.0),
-                        Row(children: [
-                          round(
-                              Icons.remove_rounded,
-                              m.expected > 1
-                                  ? () => _mciSetExpected(m.expected - 1)
-                                  : null),
-                          SizedBox(
-                            width: 64.0,
-                            child: Text('${m.expected}',
-                                textAlign: TextAlign.center,
-                                style: _num(34.0,
-                                    color: _blue, weight: FontWeight.w700)),
-                          ),
-                          Text('ราย',
-                              style: _t(14.0,
+                        Text(label,
+                            style: _t(14.0,
+                                color: _inkTitle, weight: FontWeight.w600)),
+                        if (hint != null) ...[
+                          const SizedBox(height: 2.0),
+                          Text(hint,
+                              style: _t(12.0,
                                   color: _ink3, weight: FontWeight.w500)),
-                          const SizedBox(width: 12.0),
-                          round(
-                              Icons.add_rounded,
-                              m.expected < 99
-                                  ? () => _mciSetExpected(m.expected + 1)
-                                  : null),
-                          const SizedBox(width: 12.0),
-                          Flexible(
-                            child: Text('จาก 1669 หรือหน่วยกู้ภัย',
-                                style: _t(12.0,
-                                    color: _ink3, weight: FontWeight.w500)),
-                          ),
-                        ]),
-                        const SizedBox(height: 14.0),
-                        _mciLabel('สถานที่เกิดเหตุ'),
-                        const SizedBox(height: 6.0),
-                        Container(
-                          height: 46.0,
-                          padding: const EdgeInsets.symmetric(horizontal: 18.0),
-                          alignment: Alignment.centerLeft,
-                          decoration: BoxDecoration(
-                            color: _panel,
-                            borderRadius: BorderRadius.circular(100.0),
-                            border: Border.all(color: _blue, width: 1.4),
-                          ),
-                          child: TextField(
-                            controller: _regCtl('mciPlace'),
-                            style: _t(15.0,
-                                color: _inkTitle, weight: FontWeight.w600),
-                            decoration: InputDecoration(
-                              isCollapsed: true,
-                              border: InputBorder.none,
-                              hintText:
-                                  'เช่น ถนนพหลโยธิน กม. 12 (ใช้เป็นที่อยู่ชั่วคราวของทุกราย)',
-                              hintStyle: _t(14.0,
-                                  color: _ink3, weight: FontWeight.w500),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 14.0),
-                        _mciLabel('ประเภทเหตุ'),
-                        const SizedBox(height: 6.0),
-                        Wrap(spacing: 8.0, runSpacing: 8.0, children: [
-                          for (final k in _mciKinds)
-                            _mciChip(k, m.kind == k, () {
-                              HapticFeedback.selectionClick();
-                              setState(() {
-                                m.kind = k;
-                                // อุบัติเหตุจราจร = ใช้สิทธิ พ.ร.บ. ให้เอง
-                                m.right = k == 'อุบัติเหตุจราจร'
-                                    ? _mciRights.first
-                                    : _mciRights.last;
-                              });
-                            }),
-                        ]),
-                        const SizedBox(height: 14.0),
-                        _mciLabel('สิทธิการรักษาตอนส่งตรวจ'),
-                        const SizedBox(height: 6.0),
-                        Wrap(
-                            spacing: 8.0,
-                            runSpacing: 8.0,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              for (final r in _mciRights)
-                                _mciChip(r, m.right == r, () {
-                                  HapticFeedback.selectionClick();
-                                  setState(() => m.right = r);
-                                }),
-                            ]),
+                        ],
                       ]),
                 ),
               ),
+              Expanded(child: child),
+            ]),
+          ),
+        );
+    Widget field(String key, String hint) => Container(
+          height: 44.0,
+          padding: const EdgeInsets.symmetric(horizontal: 14.0),
+          alignment: Alignment.centerLeft,
+          decoration: BoxDecoration(
+            color: _panelSoft,
+            borderRadius: BorderRadius.circular(12.0),
+          ),
+          child: TextField(
+            controller: _regCtl(key),
+            style: _t(15.0, color: _inkTitle, weight: FontWeight.w600),
+            decoration: InputDecoration(
+              isCollapsed: true,
+              border: InputBorder.none,
+              hintText: hint,
+              hintStyle: _t(14.0, color: _ink3, weight: FontWeight.w500),
+            ),
+          ),
+        );
+    BoxDecoration card() => BoxDecoration(
+          color: _panel,
+          borderRadius: BorderRadius.circular(18.0),
+          border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+        );
+    // การ์ดข้อมูลเหตุ
+    final info = Container(
+      padding: const EdgeInsets.fromLTRB(18.0, 4.0, 18.0, 4.0),
+      decoration: card(),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        row('ชื่อเหตุการณ์', 'ประเภทเหตุ',
+            field('mciName', 'เช่น รถบัสพลิกคว่ำ ไฟไหม้โรงงาน')),
+        row('สถานที่เกิดเหตุ', 'ที่อยู่ชั่วคราวของทุกราย',
+            field('mciPlace', 'เช่น ถนนพหลโยธิน กม. 12')),
+        row(
+          'แหล่งแจ้ง',
+          null,
+          Wrap(spacing: 8.0, runSpacing: 8.0, children: [
+            for (final r in _mciSources)
+              _mciChip(r, m.source == r, () {
+                HapticFeedback.selectionClick();
+                // แตะซ้ำ = ล้าง (ไม่บังคับ)
+                setState(() => m.source = m.source == r ? '' : r);
+              }),
+          ]),
+        ),
+        row(
+          'สิทธิการรักษาหลัก',
+          'แก้รายคนได้ภายหลัง',
+          Wrap(spacing: 8.0, runSpacing: 8.0, children: [
+            // ชื่อสั้นบนชิป (ชิปใหญ่ 44 วางแถวเดียวได้) · ค่าที่เก็บยังเป็นชื่อเต็ม
+            for (final r in _mciRights)
+              _mciChip(r.startsWith('พ.ร.บ.') ? 'พ.ร.บ.' : r, m.right == r, () {
+                HapticFeedback.selectionClick();
+                setState(() => m.right = r);
+              }),
+          ]),
+          last: true,
+        ),
+      ]),
+    );
+    // การ์ดจำนวนผู้บาดเจ็บ: ตัวเลขใหญ่กลางการ์ด · − + ข้างตัวเลข · ปุ่มลัดเรียงล่าง
+    final count = Container(
+      padding: const EdgeInsets.fromLTRB(18.0, 16.0, 18.0, 18.0),
+      decoration: card(),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('จำนวนผู้บาดเจ็บ',
+            style: _t(14.0, color: _inkTitle, weight: FontWeight.w600)),
+        Text('ระบุจำนวนผู้บาดเจ็บ',
+            style: _t(12.0, color: _ink3, weight: FontWeight.w500)),
+        const Spacer(),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          round(Icons.remove_rounded,
+              m.expected > 1 ? () => _mciSetExpected(m.expected - 1) : null),
+          Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('${m.expected}',
+                style: _num(48.0, color: _inkTitle, weight: FontWeight.w700)),
+            Text('ราย', style: _t(13.0, color: _ink3, weight: FontWeight.w500)),
+          ]),
+          round(Icons.add_rounded,
+              m.expected < 99 ? () => _mciSetExpected(m.expected + 1) : null),
+        ]),
+        const Spacer(),
+        // ปุ่มลัดจำนวนที่แจ้งบ่อย (ไม่ต้องกด + ทีละครั้ง) · กว้างเท่ากันเต็มแถว
+        Row(children: [
+          for (final (i, q) in const [5, 10, 20, 30].indexed) ...[
+            if (i > 0) const SizedBox(width: 6.0),
+            Expanded(
+              child: _Press(
+                radius: 100.0,
+                child: GestureDetector(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    _mciSetExpected(q);
+                  },
+                  child: Container(
+                    height: 44.0,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: m.expected == q
+                          ? const Color(0xFFE2EAF8)
+                          : _panelSoft,
+                      borderRadius: BorderRadius.circular(100.0),
+                    ),
+                    child: Text('$q',
+                        style: _num(15.0,
+                            color: m.expected == q ? _blue : _ink2,
+                            weight: FontWeight.w700)),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ]),
+      ]),
+    );
+    return Column(
+        key: const ValueKey('mci-setup'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // หัวข้อ + คำแนะนำใต้หัวข้อ (แบบ HOSxP ER: กรอกเท่าที่รู้ อย่ารอครบก่อนเปิดเหตุ)
+          Text('เปิดเหตุการณ์',
+              style: _t(24.0, color: _inkTitle, weight: FontWeight.w700)),
+          const SizedBox(height: 2.0),
+          Text('กรอกเท่าที่รู้ ใส่ค่าประมาณได้ แก้ได้ภายหลัง',
+              style: _t(13.5, color: _ink2, weight: FontWeight.w500)),
+          const SizedBox(height: 16.0),
+          // การ์ดสองใบสูงเต็มพื้นที่ถึงเส้น footer
+          Expanded(
+            child:
+                Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(child: info),
+              const SizedBox(width: 14.0),
+              SizedBox(width: 236.0, child: count),
             ]),
           ),
         ]);
   }
 
   // ---------------------------------------------------------------- 2 รับผู้บาดเจ็บ
+  /// ขั้นรับผู้บาดเจ็บ = carousel ป้ายผู้บาดเจ็บแนวตั้ง (ผู้ใช้ 2026-12-01: การ์ดแนวตั้ง ใหญ่ ปัดทีละใบ หน้าตาแบบป้ายจริง)
+  /// ป้ายละ 1 ราย ตามจำนวนที่แจ้งในขั้นเหตุการณ์ (รับเกิน = มีป้ายว่างต่อให้เสมอ) · ใบปัจจุบันใหญ่กลาง ใบข้าง ๆ เล็กจาง
+  /// ป้ายว่างถัดไป = เลือกสีตามป้ายคัดแยก → พลิกไปด้านตั้งค่า (เลขป้ายใหญ่ ชื่อชั่วคราว HN บาร์โค้ด เพศ วัย)
+  /// แตะแถบสีบนป้าย = พลิกกลับไปเปลี่ยนสี · ปัด / แตะป้ายข้าง ๆ = ไปรายนั้น
   Widget _mciReceiveView() {
     final m = _mci;
-    Widget colorButton(int t) {
-      final c = _mciTags[t];
-      final fg = _mciOn(t);
-      final n = m.cases.where((x) => x.tag == t).length;
-      return Expanded(
-        child: _Press(
-          radius: 18.0,
-          scale: 0.97,
-          child: GestureDetector(
-            onTap: () => _mciAdd(t),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0),
-              decoration: BoxDecoration(
-                color: c.color,
-                borderRadius: BorderRadius.circular(18.0),
+    final order = [...m.cases]..sort((a, b) => a.at.compareTo(b.at));
+    final n = math.max(m.expected, order.length + 1);
+    final cur = _mciSlot.clamp(0, order.length);
+    void goSlot(int k) {
+      if (k < 0 || k > order.length || k == cur) return;
+      HapticFeedback.selectionClick();
+      setState(() {
+        _mciSlot = k;
+        _mciRetagHn = null;
+      });
+    }
+
+    // การ์ดผู้บาดเจ็บตาม Figma (HOSXP V6 ER 1387:384): การ์ดขาวมุม 40/501 · ภาพประกอบบนสุด (367/698 ของการ์ด)
+    // มุมมนทั้ง 4 มุม พื้น #F5F5F5 · ล่าง = หัวข้อ + ปุ่ม 2×2 · ภาพเปลี่ยนตามเพศ/วัย (Figma 1387:385)
+    Widget shell(double w, Widget child) => Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: _panel,
+            borderRadius: BorderRadius.circular(w * 40.0 / 501.0),
+            boxShadow: const [
+              BoxShadow(
+                  color: Color(0x1A0B1B3F),
+                  blurRadius: 18.0,
+                  offset: Offset(0.0, 6.0)),
+            ],
+          ),
+          child: child,
+        );
+    // ภาพประกอบผู้บาดเจ็บ: ยังไม่ระบุเพศ/วัย = ภาพหลักของการ์ด (ห้อง ER + ชายแขนคล้องผ้า)
+    // ระบุแล้ว = ภาพตามเพศ/วัย (เด็ก ผู้ใหญ่ สูงอายุ × ชาย หญิง)
+    String? variantOf(_MciCase? c) => _mciVariant(c?.sex, c?.age);
+
+    // ยกภาพ (พื้นห้อง + ตัวคน) ขึ้นจากตำแหน่ง Figma เพื่อให้ส่วนล่างของการ์ดขึ้นไปได้โดยไม่ทับข้อมือ
+    const lift = 14.0;
+    // หัวยื่นพ้นขอบบนการ์ด (ทุกแบบเท่ากัน)
+    double popOf(double w) => w * 0.11;
+
+    // ภาพจางลงด้านล่างกลืนกับตัวการ์ด: (ตำแหน่งในภาพ 0..1, ความทึบของภาพ) · เริ่มจางช้าแล้วเร็วขึ้นช่วงท้าย
+    const fade = [
+      (0.3, 1.0),
+      (0.52, 0.62),
+      (0.7, 0.24),
+      (0.84, 0.0),
+      (1.0, 0.0),
+    ];
+    // ตัวคนจางตามพื้นห้องแต่ช้ากว่า (ขาโปร่ง) ช่วงยาวให้นุ่ม · จางหมดก่อนขอบส่วนล่างการ์ด (artOv)
+    // จางหมดก่อนขอบล่าง ไม่ให้เส้นขอบเฝือก/เตียงที่จางครึ่ง ๆ โผล่เป็นเส้น
+    const figFade = [
+      (0.5, 1.0),
+      (0.64, 0.74),
+      (0.76, 0.32),
+      (0.84, 0.0),
+      (1.0, 0.0),
+    ];
+    // พื้นห้องตาม Figma (547×547 ที่ -23, -59 ในกรอบ 501×367) · ทุกเพศ/วัยใช้พื้นเดียวกัน · ตัวคนอยู่ชั้นบน (popFig)
+    // พื้นห้องจางลงด้านล่างด้วย mask ที่ตัวภาพ (ไม่ใช้สีขาวทับ: ทับแล้วขอบล่างที่ตัดมนมีภาพซึมเป็นเส้น)
+    Widget art(double w, double h, _MciCase? c) {
+      final r = w * 40.0 / 501.0;
+      final s = w / 501.0;
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(r),
+        child: SizedBox(
+          width: w,
+          height: h,
+          child: ColoredBox(
+            color: _panel,
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (rect) => LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  for (final f in fade) Colors.black.withValues(alpha: f.$2)
+                ],
+                stops: [for (final f in fade) f.$1],
+              ).createShader(rect),
+              // ภาพจบที่ 90% ความสูง (ช่วงที่จางหมดแล้ว) ขอบ mask ด้านล่างจึงไม่มีภาพซึมเป็นเส้น
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: SizedBox(
+                  width: w,
+                  height: h * 0.9,
+                  child: Stack(clipBehavior: Clip.hardEdge, children: [
+                    Positioned(
+                      left: -23.0 * s,
+                      top: -(59.0 + lift) * s,
+                      width: 547.0 * s,
+                      height: 547.0 * s,
+                      child: Image.asset('assets/images/er_mci_card_bg.png',
+                          fit: BoxFit.cover),
+                    ),
+                  ]),
+                ),
               ),
-              child: Row(children: [
-                Expanded(
-                  child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(c.name,
-                            style:
-                                _t(20.0, color: fg, weight: FontWeight.w700)),
-                        Text(c.meaning,
-                            style:
-                                _t(12.0, color: fg, weight: FontWeight.w500)),
-                      ]),
-                ),
-                Text('$n',
-                    style: _num(26.0, color: fg, weight: FontWeight.w700)),
-                const SizedBox(width: 3.0),
-                Text('ราย',
-                    style: _t(12.0, color: fg, weight: FontWeight.w500)),
-                const SizedBox(width: 12.0),
-                Container(
-                  width: 36.0,
-                  height: 36.0,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: fg.withValues(alpha: t == 1 ? 0.12 : 0.22),
-                  ),
-                  child: Icon(Icons.add_rounded, size: 22.0, color: fg),
-                ),
-              ]),
             ),
           ),
         ),
       );
     }
 
-    Widget row(_MciCase c) {
-      final fresh = c.hn == m.lastHn;
-      return AnimatedContainer(
-        key: ValueKey('mci-row-${c.hn}'),
-        duration: const Duration(milliseconds: 220),
-        padding: const EdgeInsets.fromLTRB(10.0, 8.0, 6.0, 8.0),
-        decoration: BoxDecoration(
-          color: fresh ? const Color(0xFFF5F8FF) : _panel,
-          borderRadius: BorderRadius.circular(14.0),
-          border: Border.all(
-              color: fresh ? _blue : _line, width: fresh ? 1.5 : 1.0),
-        ),
-        child: Row(children: [
-          _mciToken(c.tag, c.no),
-          const SizedBox(width: 12.0),
-          Expanded(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(c.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: _t(15.0, color: _inkTitle, weight: FontWeight.w700)),
-              Text(
-                  'HN ${c.hn} รับเมื่อ ${_mciTime(c.at)}${c.sex == null ? ' ยังไม่ระบุเพศ' : ''}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: _t(12.0, color: _ink3, weight: FontWeight.w500)),
+    // ตัวคนทั้งตัว (ตามเพศ/วัย) ชั้นบนสุด: หัวล้นขอบบนการ์ด ตัดข้างและล่างตามกรอบภาพ (มุมล่างมน)
+    Widget popFig(double w, double imgH, double pop, _MciCase? c) {
+      final s = w / 501.0;
+      final r = w * 40.0 / 501.0;
+      final variant = variantOf(c);
+      final fig = _mciFig(variant);
+      final ext = 80.0 * s, mH = imgH + pop + ext;
+      // ตำแหน่งในภาพ (0..1 ของความสูงภาพในการ์ด) → ตำแหน่งใน mask
+      double at(double t) => (ext + pop + t * imgH) / mH;
+      return IgnorePointer(
+        child: ClipPath(
+          clipper: _MciTopOpenClip(top: pop, radius: r),
+          child: SizedBox(
+            width: w,
+            height: imgH + pop,
+            child: Stack(clipBehavior: Clip.none, children: [
+              // ตัวคนจางลงด้านล่าง (figFade)
+              // mask สูงเกินขอบบน [ext] เพื่อไม่ตัดผมที่ล้นขึ้นไป
+              Positioned(
+                left: 0.0,
+                top: -ext,
+                width: w,
+                height: mH,
+                child: ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (rect) => LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black,
+                      for (final f in figFade)
+                        Colors.black.withValues(alpha: f.$2)
+                    ],
+                    stops: [0.0, for (final f in figFade) at(f.$1)],
+                  ).createShader(rect),
+                  // ตัดตัวคนที่ 90% ของภาพ (จางหมดแล้ว) ข้างในกรอบ mask: ขอบ mask ล่างไม่มีตัวคนซึมเป็นเส้น
+                  child: Align(
+                      alignment: Alignment.topCenter,
+                      child: SizedBox(
+                          width: w,
+                          height: ext + pop + imgH * 0.9,
+                          child: ClipRect(
+                            child: Stack(clipBehavior: Clip.none, children: [
+                              Positioned(
+                                left: -23.0 * s,
+                                top: ext - (59.0 + lift) * s,
+                                width: 547.0 * s,
+                                height: 547.0 * s,
+                                // เพศไม่ทราบ = ตัวคนสีเทา (ค่อย ๆ จางสีออก)
+                                child: TweenAnimationBuilder<double>(
+                                  tween: Tween(
+                                      end: c?.sex == 'ไม่ทราบ' ? 0.0 : 1.0),
+                                  duration: const Duration(milliseconds: 280),
+                                  builder: (context, v, child) => ColorFiltered(
+                                    colorFilter: ColorFilter.matrix(_mciSat(v)),
+                                    child: child,
+                                  ),
+                                  child: AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 260),
+                                    child: Image.asset(fig,
+                                        key: ValueKey(fig),
+                                        fit: BoxFit.fill,
+                                        gaplessPlayback: true),
+                                  ),
+                                ),
+                              ),
+                            ]),
+                          ))),
+                ),
+              ),
             ]),
           ),
-          const SizedBox(width: 8.0),
-          _mciSeg(const ['ชาย', 'หญิง', 'ไม่ทราบ'], c.sex,
-              (v) => setState(() => c.sex = v)),
-          const SizedBox(width: 8.0),
-          _mciSeg(const ['เด็ก', 'ผู้ใหญ่', 'สูงอายุ'], c.age,
-              (v) => setState(() => c.age = v)),
-          PopupMenuButton<int>(
-            tooltip: 'เปลี่ยนสีหรือลบ',
-            icon: const Icon(Icons.more_horiz_rounded, color: _ink2),
-            onSelected: (v) => v < 0 ? _mciRemove(c) : _mciRetag(c, v),
-            itemBuilder: (_) => [
-              for (var t = 0; t < _mciTags.length; t++)
-                if (t != c.tag)
-                  PopupMenuItem(
-                    value: t,
-                    child: Row(children: [
-                      Container(
-                          width: 12.0,
-                          height: 12.0,
-                          decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: _mciTags[t].color)),
-                      const SizedBox(width: 10.0),
-                      Text('เปลี่ยนเป็นสี${_mciTags[t].name}',
-                          style: _t(14.0,
-                              color: _inkTitle, weight: FontWeight.w500)),
-                    ]),
-                  ),
-              PopupMenuItem(
-                value: -1,
-                child: Text('ลบออกจากรายการ',
-                    style: _t(14.0, color: _inkTitle, weight: FontWeight.w500)),
-              ),
-            ],
-          ),
-        ]),
+        ),
       );
     }
+
+    // ส่วนล่างของการ์ดขึ้นไปซ้อนช่วงที่ภาพจางหมดแล้ว (ภาพยังวาดเต็มสูง ปลายภาพอยู่ใต้ส่วนล่าง)
+    const artOv = 0.16;
+    Widget artBox(double imgH, Widget child) => SizedBox(
+          height: imgH * (1.0 - artOv),
+          child: OverflowBox(
+              alignment: Alignment.topCenter,
+              minHeight: imgH,
+              maxHeight: imgH,
+              child: child),
+        );
+
+    // รูปรับหมุด 3 จุดบนสายช่วงหลังป้าย (ซ้อนบน _esiBand ไม่แก้ตัวกลาง) · ขึ้นหลังสายคลี่เสร็จ
+    Widget holed(Widget band, double t) => Stack(children: [
+          band,
+          Positioned(
+            right: 10.0,
+            top: 0.0,
+            bottom: 0.0,
+            child: Opacity(
+              opacity: ((t - 0.8) / 0.2).clamp(0.0, 1.0),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                for (var i = 0; i < 3; i++) ...[
+                  if (i > 0) const SizedBox(width: 5.0),
+                  Container(
+                    width: 4.0,
+                    height: 4.0,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.75),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ],
+              ]),
+            ),
+          ),
+        ]);
+
+    // ปุ่มสีระดับ (แผงขวา): ยังไม่คัดแยก = รับรายใหม่ · คัดแยกแล้ว = เปลี่ยนสี
+    // ยังไม่เลือก = การ์ดขาวขอบเทา (แบบปุ่มเพศ/วัย) · เลือกแล้ว = พื้นสีอ่อน ขอบสีระดับ
+    // + สายรัดข้อมือ _esiBand (ตัวเดียวกับหน้าภาพรวม/คัดกรอง) แนวตั้งทางขวา คลี่ออกตอนเลือก
+    Widget colorPick(int t, _MciCase? c) {
+      final tg = _mciTags[t];
+      final sel = c != null && c.tag == t;
+      final deep = Color.lerp(tg.color, Colors.black, t == 1 ? 0.45 : 0.15)!;
+      return Expanded(
+        child: _Press(
+          radius: 12.0,
+          scale: 0.97,
+          child: GestureDetector(
+            onTap: () {
+              if (c == null) {
+                _mciSlot = cur;
+                _mciAdd(t);
+              } else {
+                _mciRetag(c, t);
+                setState(() => _mciRetagHn = null);
+              }
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: sel ? tg.color.withValues(alpha: 0.12) : Colors.white,
+                borderRadius: BorderRadius.circular(12.0),
+              ),
+              // ขอบวาดทับบนสุด: สายลอดใต้ขอบ มุมมนยังครบ
+              foregroundDecoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12.0),
+                border: Border.all(
+                    color: sel ? tg.color : _line, width: sel ? 1.5 : 1.0),
+              ),
+              child: LayoutBuilder(
+                builder: (context, bc) => Stack(children: [
+                  Positioned.fill(
+                    right: 12.0,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 12.0),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(tg.name,
+                                    style: _t(15.0,
+                                        color: deep, weight: FontWeight.w700)),
+                                Text(tg.meaning,
+                                    style: _t(11.5,
+                                        color: sel ? _ink2 : _ink3,
+                                        weight: FontWeight.w500)),
+                              ]),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (sel)
+                    // สายโผล่จากมุมขวาบน ล้นขอบปุ่ม (ปุ่มตัดส่วนเกิน) · ปลายหมุด/ป้ายชี้เข้าปุ่ม
+                    Positioned(
+                      right: -24.0,
+                      top: -18.0,
+                      width: 96.0,
+                      height: 64.0,
+                      // เลือกสีนี้ = สายม้วนคลี่ออก + กดหมุด (ท่าปรากฏของ _esiBand)
+                      child: TweenAnimationBuilder<double>(
+                        key: ValueKey('mci-pick-band-$t-${c.hn}'),
+                        tween: Tween(begin: 0.0, end: 1.0),
+                        duration: const Duration(milliseconds: 1100),
+                        builder: (context, v, child) => Center(
+                          child: OverflowBox(
+                            maxWidth: 200.0,
+                            maxHeight: 200.0,
+                            child: Builder(builder: (context) {
+                              // isometric 45°: หมุน 135° แล้วบีบแนวตั้งเหลือ 57.7% (สายวางราบ มองเฉียงจากบน)
+                              // หมุดอยู่ปลายขวาบน (มุมปุ่ม) ม้วนคลี่เข้ามาทางซ้ายล่าง
+                              // + ความหนาสาย = เงาสีเข้มเยื้องลงล่าง · สายคือ _esiBand ตัวเดิม (ป้ายว่าง)
+                              final iso = Matrix4.identity()
+                                ..scaleByDouble(1.0, 0.577, 1.0, 1.0)
+                                ..rotateZ(math.pi * 3 / 4);
+                              final strap = holed(
+                                  _esiBand(null, tg.color,
+                                      esi: tg.esi == null
+                                          ? null
+                                          : _Esi.values[tg.esi! - 1],
+                                      t: v,
+                                      label: '',
+                                      width: 80.0,
+                                      strap: true,
+                                      plateW: 32.0),
+                                  v);
+                              return Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    Transform.translate(
+                                      offset: const Offset(0.0, 4.0),
+                                      child: Transform(
+                                        alignment: Alignment.center,
+                                        transform: iso,
+                                        child: ColorFiltered(
+                                          colorFilter: ColorFilter.mode(
+                                              Color.lerp(
+                                                  tg.color, Colors.black, 0.4)!,
+                                              BlendMode.srcIn),
+                                          child: strap,
+                                        ),
+                                      ),
+                                    ),
+                                    Transform(
+                                      alignment: Alignment.center,
+                                      transform: iso,
+                                      child: strap,
+                                    ),
+                                  ]);
+                            }),
+                          ),
+                        ),
+                      ),
+                    ),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // ตัวเลือกเพศ/วัย (แผงขวา): ปุ่มแยก 3 ช่องเต็มกว้าง รูปหน้าคน (ชุดเดียวกับการ์ด) บน ข้อความล่าง (สูง 54 แตะง่าย)
+    // เลือกแล้ว = พื้นฟ้าอ่อน ขอบและตัวกรมท่าหนา (Google style) · แตะซ้ำ = ยกเลิก · ยังไม่คัดแยก = จางกดไม่ได้
+    Widget opts(List<(String, Widget)> items, String? v,
+            ValueChanged<String?>? pick) =>
+        IgnorePointer(
+          ignoring: pick == null,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 200),
+            opacity: pick == null ? 0.4 : 1.0,
+            child: Row(children: [
+              for (final (i, it) in items.indexed) ...[
+                if (i > 0) const SizedBox(width: 8.0),
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      pick?.call(v == it.$1 ? null : it.$1);
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      height: 54.0,
+                      decoration: BoxDecoration(
+                        color: v == it.$1
+                            ? _blue.withValues(alpha: 0.08)
+                            : Colors.white,
+                        borderRadius: BorderRadius.circular(12.0),
+                        border: Border.all(
+                            color: v == it.$1 ? _blue : _line,
+                            width: v == it.$1 ? 1.5 : 1.0),
+                      ),
+                      child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            it.$2,
+                            const SizedBox(height: 3.0),
+                            Text(it.$1,
+                                maxLines: 1,
+                                style: _t(13.0,
+                                    color: v == it.$1 ? _blue : _ink2,
+                                    weight: v == it.$1
+                                        ? FontWeight.w700
+                                        : FontWeight.w600)),
+                          ]),
+                    ),
+                  ),
+                ),
+              ],
+            ]),
+          ),
+        );
+
+    // การ์ดพรีวิว (กองซ้าย): แสดงผลอย่างเดียว ปรับค่าที่แผงขวา
+    // บน = ภาพ (หัวยื่นพ้นการ์ด ป้ายข้อมือสีระดับ) · ล่าง = เลขป้าย ชื่อ HN + เพศ วัย ปลายทาง
+    // [figOn] = แสดงตัวคน (ใบหลังในกองซ่อนตัวคน ไม่ให้หัวโผล่ซ้อนกันเหนือใบหน้า)
+    Widget previewOf(int k, double w, double h, {bool figOn = true}) {
+      final c = k < order.length ? order[k] : null;
+      final s = w / 501.0;
+      final imgH = h * 367.0 / 698.0;
+      final tg = c == null ? null : _mciTags[c.tag];
+      // แถวข้อมูล: ชื่อซ้าย ค่าชิดขวา เส้นคั่นระหว่างแถว (แบบเดียวกันทั้งการ์ด)
+      Widget row(String l, String? v) => SizedBox(
+            height: 36.0,
+            child: Row(children: [
+              Text(l, style: _t(13.0, color: _ink3, weight: FontWeight.w600)),
+              const SizedBox(width: 12.0),
+              Expanded(
+                child: Text(v ?? 'ยังไม่ระบุ',
+                    textAlign: TextAlign.right,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _t(14.0,
+                        color: v == null ? _ink3 : _inkTitle,
+                        weight: v == null ? FontWeight.w500 : FontWeight.w600)),
+              ),
+            ]),
+          );
+      final card = shell(
+          w,
+          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            artBox(
+                imgH,
+                Stack(children: [
+                  art(w, imgH, c),
+                  // มุมขวาบน = สายรัดข้อมือสีระดับ (_esiBand ตัวเดิม ไม่มีข้อความ) คลี่ม้วนเมื่อสีเปลี่ยน
+                  if (tg != null)
+                    Positioned(
+                      right: 16.0 * s + 4.0,
+                      top: 20.0 * s,
+                      child: TweenAnimationBuilder<double>(
+                        key: ValueKey('mci-card-band-${c!.hn}-${c.tag}'),
+                        tween: Tween(begin: figOn ? 0.0 : 1.0, end: 1.0),
+                        duration: const Duration(milliseconds: 1100),
+                        builder: (context, v, _) => holed(
+                            _esiBand(null, tg.color,
+                                esi: tg.esi == null
+                                    ? null
+                                    : _Esi.values[tg.esi! - 1],
+                                t: v,
+                                label: '',
+                                width: 92.0,
+                                strap: true,
+                                plateW: 34.0),
+                            v),
+                      ),
+                    ),
+                ])),
+            // ใบหลังในกอง: ไม่แสดงข้อความ (ขอบใบที่โผล่ไม่รกด้วยชื่อ/แถวข้อมูล)
+            if (!figOn)
+              const Spacer()
+            else
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20.0, 8.0, 20.0, 18.0),
+                  // ชื่อ + HN บน · แถวข้อมูลชิดล่าง · พื้นที่ไม่พอ = ย่อทั้งก้อน (ไม่ล้น)
+                  child: LayoutBuilder(
+                    builder: (context, bc) => FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.topLeft,
+                      child: SizedBox(
+                        width: bc.maxWidth,
+                        height: math.max(bc.maxHeight, 168.0),
+                        child: c == null
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                    const SizedBox(height: 10.0),
+                                    Text('ยังไม่คัดแยก',
+                                        style: _t(17.0,
+                                            color: _inkTitle,
+                                            weight: FontWeight.w700)),
+                                    const SizedBox(height: 4.0),
+                                    Text('เลือกระดับความเร่งด่วนที่แผงด้านขวา',
+                                        style: _t(13.0,
+                                            color: _ink3,
+                                            weight: FontWeight.w500)),
+                                  ])
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                    // ชื่อชั่วคราว (สี + อันดับในสีนั้น) + HN
+                                    Text(c.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: _t(16.0,
+                                            color: _inkTitle,
+                                            weight: FontWeight.w700)),
+                                    const SizedBox(height: 2.0),
+                                    Text('HN ${c.hn}  รับ ${_mciTime(c.at)}',
+                                        style: _num(12.5,
+                                            color: _ink3,
+                                            weight: FontWeight.w500)),
+                                    const Spacer(),
+                                    row('เพศ', c.sex),
+                                    Container(height: 1.0, color: _line),
+                                    row('วัย', c.age),
+                                  ]),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ]));
+      if (!figOn && c == null) return card;
+      return Stack(clipBehavior: Clip.none, children: [
+        card,
+        Positioned(
+          left: 0.0,
+          top: -popOf(w),
+          width: w,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 280),
+            opacity: figOn ? 1.0 : 0.0,
+            child: popFig(w, imgH, popOf(w), c),
+          ),
+        ),
+      ]);
+    }
+
+    // ป้ายที่ยังไม่ถึง (ตามจำนวนที่แจ้ง): ภาพจาง + รอรับ
+    Widget waitOf(int k, double w, double h) => shell(
+        w,
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Opacity(opacity: 0.45, child: art(w, h * 367.0 / 698.0, null)),
+          Expanded(
+            child: Center(
+              child: Text('รายที่ ${k + 1}  รอรับ',
+                  style: _t(14.0, color: _ink3, weight: FontWeight.w600)),
+            ),
+          ),
+        ]));
+
+    // ตำแหน่งในกอง (d = k - ใบปัจจุบัน): 0 = ใบหน้า · 1, 2 = รายถัดไปเยื้องขวา เล็กลง เอียงเป็นพัด
+    // -1 = รายก่อนหน้าเยื้องซ้าย (แตะ = ย้อนกลับ) · ไกลกว่านั้น = ซ่อนหลังกอง
+    (double, double, double, double) slotOf(int d, double cw) => switch (d) {
+          <= -2 => (-cw * 0.24, 0.86, -0.08, 0.0),
+          -1 => (-cw * 0.14, 0.93, -0.04, 1.0),
+          0 => (0.0, 1.0, 0.0, 1.0),
+          1 => (cw * 0.15, 0.93, 0.04, 1.0),
+          2 => (cw * 0.28, 0.86, 0.08, 1.0),
+          _ => (cw * 0.36, 0.8, 0.11, 0.0),
+        };
+
+    final curC = cur < order.length ? order[cur] : null;
+    Widget label(String t) => Padding(
+          padding: const EdgeInsets.only(bottom: 6.0),
+          child:
+              Text(t, style: _t(13.0, color: _ink2, weight: FontWeight.w600)),
+        );
+
+    // แผงขวา: ปรับค่าของรายที่อยู่หน้ากอง · ปุ่มหลักของแผง = รายถัดไป
+    final panel = LayoutBuilder(
+      builder: (context, bc) => SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: bc.maxHeight),
+          child: IntrinsicHeight(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('รายที่ ${cur + 1}',
+                                style: _t(18.0,
+                                    color: _inkTitle, weight: FontWeight.w700)),
+                            Text(curC == null ? 'ยังไม่คัดแยก' : curC.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: _t(12.5,
+                                    color: _ink3, weight: FontWeight.w500)),
+                          ]),
+                    ),
+                    if (curC != null)
+                      IconButton(
+                        tooltip: 'ลบรายนี้',
+                        onPressed: () => _mciRemove(curC),
+                        icon: const Icon(Icons.delete_outline_rounded,
+                            size: 22.0, color: _ink3),
+                      ),
+                  ]),
+                  const SizedBox(height: 10.0),
+                  label('ระดับความเร่งด่วน'),
+                  SizedBox(
+                    height: 140.0,
+                    child: Column(children: [
+                      Expanded(
+                        child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              colorPick(0, curC),
+                              const SizedBox(width: 10.0),
+                              colorPick(1, curC),
+                            ]),
+                      ),
+                      const SizedBox(height: 10.0),
+                      Expanded(
+                        child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              colorPick(2, curC),
+                              const SizedBox(width: 10.0),
+                              colorPick(3, curC),
+                            ]),
+                      ),
+                    ]),
+                  ),
+                  const SizedBox(height: 14.0),
+                  label('เพศ'),
+                  opts(
+                      [
+                        ('ชาย', _mciHead(_mciVariant('ชาย', curC?.age))),
+                        ('หญิง', _mciHead(_mciVariant('หญิง', curC?.age))),
+                        (
+                          'ไม่ทราบ',
+                          _mciHead(_mciVariant(null, curC?.age), grey: true)
+                        ),
+                      ],
+                      curC?.sex,
+                      curC == null
+                          ? null
+                          : (v) => setState(() => curC.sex = v)),
+                  const SizedBox(height: 10.0),
+                  label('วัย'),
+                  opts(
+                      [
+                        for (final ag in const ['เด็ก', 'ผู้ใหญ่', 'สูงอายุ'])
+                          (
+                            ag,
+                            _mciHead(_mciVariant(curC?.sex, ag),
+                                grey: curC?.sex == 'ไม่ทราบ')
+                          ),
+                      ],
+                      curC?.age,
+                      curC == null
+                          ? null
+                          : (v) => setState(() => curC.age = v)),
+                  const Spacer(),
+                  const SizedBox(height: 8.0),
+                  // รายถัดไป: ไปใบถัดไปในกอง (ต้องคัดแยกรายนี้ก่อน)
+                  Opacity(
+                    opacity: curC != null && cur + 1 < n ? 1.0 : 0.4,
+                    child: OutlinedButton(
+                      onPressed: curC != null && cur + 1 < n
+                          ? () => goSlot(cur + 1)
+                          : null,
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(44.0),
+                        shape: const StadiumBorder(),
+                        side: const BorderSide(color: _line),
+                        foregroundColor: _inkTitle,
+                      ),
+                      child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text('รายถัดไป',
+                                style: _t(15.0,
+                                    color: _inkTitle, weight: FontWeight.w700)),
+                            const SizedBox(width: 6.0),
+                            const Icon(Icons.arrow_forward_rounded,
+                                size: 18.0, color: _inkTitle),
+                          ]),
+                    ),
+                  ),
+                ]),
+          ),
+        ),
+      ),
+    );
 
     return Column(
         key: const ValueKey('mci-receive'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('รับผู้บาดเจ็บ',
-                        style: _t(26.0,
-                            color: _inkTitle, weight: FontWeight.w700)),
-                    Text(
-                        'แตะสีตามป้ายคัดแยกที่หน้าประตู ได้ชื่อชั่วคราวและ HN ทันที แล้วติดป้ายข้อมือเลขเดียวกัน',
-                        style: _t(14.0, color: _ink2, weight: FontWeight.w500)),
-                  ]),
-            ),
-            const SizedBox(width: 16.0),
-            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              if (m.place.isNotEmpty)
-                Text(m.place,
-                    style: _t(13.0, color: _ink2, weight: FontWeight.w600)),
-              Text(
-                  'เริ่มรับ ${m.openedAt == null ? '' : _mciTime(m.openedAt!)} ${m.kind}',
-                  style: _t(12.0, color: _ink3, weight: FontWeight.w500)),
-            ]),
-          ]),
-          const SizedBox(height: 14.0),
+          // หัวข้อ + คำแนะนำใต้หัวข้อ (แบบเดียวกับขั้นเปิดเหตุการณ์)
+          Text('รับผู้บาดเจ็บ',
+              style: _t(24.0, color: _inkTitle, weight: FontWeight.w700)),
+          const SizedBox(height: 2.0),
+          Text('ปัดกองการ์ดหรือแตะใบด้านหลังเพื่อเปลี่ยนราย',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: _t(13.5, color: _ink2, weight: FontWeight.w500)),
+          const SizedBox(height: 10.0),
           Expanded(
             child:
                 Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              SizedBox(
-                width: 250.0,
+              // ซ้าย: กองการ์ดพรีวิว + จุดบอกตำแหน่ง
+              Expanded(
                 child: Column(children: [
-                  for (var t = 0; t < _mciTags.length; t++) ...[
-                    if (t > 0) const SizedBox(height: 10.0),
-                    colorButton(t),
-                  ],
+                  Expanded(
+                    child: LayoutBuilder(builder: (context, box) {
+                      final h = box.maxHeight;
+                      final w = box.maxWidth;
+                      // สัดส่วนการ์ดตาม Figma 501 × 698 · เว้นด้านบนให้หัวที่ยื่นพ้นการ์ด · กองกว้าง ~1.35 ใบ
+                      final topRoom = math.min(64.0, h * 0.15);
+                      final cardH =
+                          math.min(h - topRoom - 8.0, w / 1.5 * 698.0 / 501.0);
+                      final cardW = cardH * 501.0 / 698.0;
+                      final x0 = (w - cardW * 1.42) / 2 + cardW * 0.14;
+                      final ks = [
+                        for (var k = cur - 2; k <= cur + 3; k++)
+                          if (k >= 0 && k < n) k
+                      ]..sort((a, b) {
+                          // วาดใบไกลก่อน ใบหน้าสุดท้าย (ขวาอยู่หลังซ้ายในระยะเท่ากัน)
+                          int key(int k) => k == cur
+                              ? 0
+                              : -2 * (k - cur).abs() + (k < cur ? 1 : 0);
+                          return key(a).compareTo(key(b));
+                        });
+                      return GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onHorizontalDragEnd: (dd) {
+                          final v = dd.primaryVelocity ?? 0.0;
+                          if (v < -120.0) goSlot(cur + 1);
+                          if (v > 120.0) goSlot(cur - 1);
+                        },
+                        child: Stack(clipBehavior: Clip.none, children: [
+                          for (final k in ks)
+                            Builder(
+                                key: ValueKey('mci-stack-$k'),
+                                builder: (context) {
+                                  final d = k - cur;
+                                  final (dx, sc, rot, op) = slotOf(d, cardW);
+                                  const dur = Duration(milliseconds: 380);
+                                  const cv = Curves.easeOutCubic;
+                                  final body = k > order.length
+                                      ? waitOf(k, cardW, cardH)
+                                      : previewOf(k, cardW, cardH,
+                                          figOn: d == 0);
+                                  return AnimatedPositioned(
+                                    duration: dur,
+                                    curve: cv,
+                                    left: x0 + dx,
+                                    top: topRoom,
+                                    width: cardW,
+                                    height: cardH,
+                                    child: AnimatedOpacity(
+                                      duration: dur,
+                                      opacity: op,
+                                      child: AnimatedRotation(
+                                        duration: dur,
+                                        curve: cv,
+                                        alignment: Alignment.bottomLeft,
+                                        turns: rot / (2 * math.pi),
+                                        child: AnimatedScale(
+                                          duration: dur,
+                                          curve: cv,
+                                          alignment: Alignment.bottomLeft,
+                                          scale: sc,
+                                          child: d == 0
+                                              ? body
+                                              : GestureDetector(
+                                                  onTap: () => goSlot(k),
+                                                  child: AbsorbPointer(
+                                                      child: body),
+                                                ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }),
+                        ]),
+                      );
+                    }),
+                  ),
+                  const SizedBox(height: 10.0),
+                  // จุดบอกตำแหน่ง: สีตามป้ายที่รับแล้ว · ใบปัจจุบันยาวกว่า
+                  Wrap(children: [
+                    for (var k = 0; k < n; k++)
+                      // พื้นที่แตะกว้างกว่าจุด (แตะง่าย)
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => goSlot(k),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 4.0, vertical: 10.0),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 240),
+                            width: k == cur ? 22.0 : 8.0,
+                            height: 8.0,
+                            decoration: BoxDecoration(
+                              color: k < order.length
+                                  ? _mciTags[order[k].tag].color
+                                  : (k == cur
+                                      ? _blue
+                                      : const Color(0xFFD5D9E0)),
+                              borderRadius: BorderRadius.circular(100.0),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ]),
                 ]),
               ),
-              const SizedBox(width: 22.0),
-              Expanded(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(children: [
-                        _mciLabel('ผู้บาดเจ็บที่รับแล้ว'),
-                        const SizedBox(width: 8.0),
-                        Text('เรียงตามสี แล้วตามอันดับ',
-                            style: _t(12.0,
-                                color: _ink3, weight: FontWeight.w500)),
-                      ]),
-                      const SizedBox(height: 8.0),
-                      Expanded(
-                        child: m.cases.isEmpty
-                            ? Container(
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: _panelSoft,
-                                  borderRadius: BorderRadius.circular(16.0),
-                                ),
-                                child: Text(
-                                    'ยังไม่มีผู้บาดเจ็บ แตะสีทางซ้ายเพื่อรับรายแรก',
-                                    style: _t(13.0,
-                                        color: _ink2, weight: FontWeight.w500)),
-                              )
-                            : ListView.separated(
-                                padding: EdgeInsets.zero,
-                                itemCount: m.cases.length,
-                                separatorBuilder: (_, __) =>
-                                    const SizedBox(height: 8.0),
-                                itemBuilder: (_, i) => row(m.cases[i]),
-                              ),
-                      ),
-                    ]),
-              ),
+              const SizedBox(width: 20.0),
+              Container(width: 1.0, color: _line),
+              const SizedBox(width: 20.0),
+              // ขวา: แผงปรับค่า
+              SizedBox(width: 300.0, child: panel),
             ]),
           ),
         ]);
@@ -5756,11 +6488,15 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(c.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style:
-                          _t(15.0, color: _inkTitle, weight: FontWeight.w700)),
+                  // ชื่อยาวย่อขนาดให้เห็นครบ (ไม่ตัด …)
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(c.name,
+                        maxLines: 1,
+                        style: _t(15.0,
+                            color: _inkTitle, weight: FontWeight.w700)),
+                  ),
                   Text(meta,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -5789,140 +6525,265 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     );
   }
 
+  // ---- ภาพผู้บาดเจ็บ (ใช้ร่วม: การ์ดรับผู้บาดเจ็บ ปุ่มเพศ/วัย หน้าตรวจก่อนส่ง)
+  /// แบบภาพตามเพศ/วัย · null = ชายวัยผู้ใหญ่ / ยังไม่ระบุ (ภาพหลัก Figma 1387:384)
+  String? _mciVariant(String? sex, String? age) {
+    final f = sex == 'หญิง';
+    return switch (age) {
+      'เด็ก' => f ? 'girl' : 'boy',
+      'สูงอายุ' => f ? 'elder_w' : 'elder_m',
+      _ => f ? 'woman' : null,
+    };
+  }
+
+  /// ภาพตัวคน (โปร่งใส) ทุกแบบวาดในกรอบเดียวกับภาพหลัก (Figma 512 → 547 ที่ -23, -59)
+  String _mciFig(String? variant) => variant == null
+      ? 'assets/images/er_mci_card_fig.png'
+      : 'assets/images/er_mci_fig_$variant.png';
+
+  // ไดคัทแบบสติกเกอร์: หัว + ผมครบ ตัดเฉพาะใต้คอเป็นเส้นโค้ง + ขอบขาวรอบเงา · [grey] = เพศไม่ทราบ
+  // [popOut] = กินที่แค่ครึ่งล่าง หัวยื่นพ้นขอบบนของปุ่ม (ปุ่มเพศ/วัย) · false = กินที่เต็มสูง (แถวรายชื่อ)
+  Widget _mciHead(String? variant, {bool grey = false, bool popOut = true}) {
+    const w = 40.0, h = 38.0, box = 20.0, sz = 132.0;
+    final (cx, cy, k) = _mciHeads[variant]!;
+    final z = sz * k;
+    Widget cut(Widget img) => ClipPath(
+          clipper: const _MciBustClip(),
+          child: Stack(clipBehavior: Clip.none, children: [
+            Positioned(
+              left: w / 2 - cx * z,
+              top: h * 0.45 - cy * z,
+              width: z,
+              height: z,
+              child: img,
+            ),
+          ]),
+        );
+    final img = Image.asset(_mciFig(variant), fit: BoxFit.fill);
+    return SizedBox(
+      width: w,
+      height: popOut ? box : h,
+      child: Stack(clipBehavior: Clip.none, children: [
+        Positioned(
+          left: 0.0,
+          right: 0.0,
+          top: popOut ? box - h : 0.0,
+          height: h,
+          child: Stack(clipBehavior: Clip.none, children: [
+            // เงาจาง + ขอบขาว = เงาตัวคนสีเดียวเยื้องรอบทิศ
+            Positioned.fill(
+              child: Transform.translate(
+                offset: const Offset(0.0, 1.5),
+                child: cut(ColorFiltered(
+                  colorFilter: const ColorFilter.mode(
+                      Color(0x260B1B3F), BlendMode.srcIn),
+                  child: img,
+                )),
+              ),
+            ),
+            for (final o in const [
+              Offset(1.6, 0.0),
+              Offset(-1.6, 0.0),
+              Offset(0.0, 1.6),
+              Offset(0.0, -1.6),
+              Offset(1.15, 1.15),
+              Offset(-1.15, 1.15),
+              Offset(1.15, -1.15),
+              Offset(-1.15, -1.15),
+            ])
+              Positioned.fill(
+                child: Transform.translate(
+                  offset: o,
+                  child: cut(ColorFiltered(
+                    colorFilter:
+                        const ColorFilter.mode(Colors.white, BlendMode.srcIn),
+                    child: img,
+                  )),
+                ),
+              ),
+            Positioned.fill(
+              child: cut(ColorFiltered(
+                colorFilter: ColorFilter.matrix(_mciSat(grey ? 0.0 : 1.0)),
+                child: img,
+              )),
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
+
   Widget _mciReviewView() {
     final m = _mci;
     final n = m.cases.length;
-    Widget sumRow(int t) {
-      final c = _mciTags[t];
-      final k = m.cases.where((x) => x.tag == t).length;
+    final order = [...m.cases]..sort((a, b) => a.at.compareTo(b.at));
+    final line = Container(height: 1.0, color: _line);
+
+    // การ์ดต่อสี: หัว = สายรัดสี (_esiBand) ชื่อสี จำนวน จุดรักษา ESI
+    // ล่าง = รายชื่อ (หน้าไดคัทชุดเดียวกับขั้นรับผู้บาดเจ็บ ชื่อ HN เพศ วัย เวลารับ)
+    Widget group(int t) {
+      final tg = _mciTags[t];
+      final list = order.where((c) => c.tag == t).toList();
+      final deep = Color.lerp(tg.color, Colors.black, t == 1 ? 0.45 : 0.15)!;
       return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0),
         decoration: BoxDecoration(
+          color: Colors.white,
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: _line),
         ),
-        child: Row(children: [
-          Container(
-              width: 14.0,
-              height: 14.0,
-              decoration:
-                  BoxDecoration(shape: BoxShape.circle, color: c.color)),
-          const SizedBox(width: 8.0),
-          SizedBox(
-            width: 58.0,
-            child: Text(c.name,
-                style: _t(16.0, color: _inkTitle, weight: FontWeight.w700)),
-          ),
-          Text('$k',
-              style: _num(16.0, color: _inkTitle, weight: FontWeight.w700)),
-          Text(' ราย', style: _t(12.0, color: _ink3, weight: FontWeight.w500)),
-          const SizedBox(width: 16.0),
-          Expanded(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(c.dest,
-                  style: _t(14.0, color: _inkTitle, weight: FontWeight.w600)),
-              Text(
-                  c.esi == null
-                      ? 'แจ้งแพทย์เวร ไม่เข้าคิวรอตรวจ'
-                      : 'เข้าคิวรอตรวจ',
-                  style: _t(12.0, color: _ink3, weight: FontWeight.w500)),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 12.0),
+            child: Row(children: [
+              _esiBand(null, tg.color,
+                  esi: tg.esi == null ? null : _Esi.values[tg.esi! - 1],
+                  label: '',
+                  width: 52.0,
+                  strap: true,
+                  plateW: 18.0),
+              const SizedBox(width: 12.0),
+              Text(tg.name,
+                  style: _t(16.0, color: deep, weight: FontWeight.w700)),
+              const SizedBox(width: 8.0),
+              Text('${list.length}',
+                  style: _num(16.0, color: _inkTitle, weight: FontWeight.w700)),
+              Text(' ราย',
+                  style: _t(12.5, color: _ink3, weight: FontWeight.w500)),
+              const SizedBox(width: 12.0),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                          tg.esi == null
+                              ? 'แจ้งแพทย์เวร ไม่เข้าคิวรอตรวจ'
+                              : 'เข้าคิวรอตรวจ ESI ${tg.esi}',
+                          style:
+                              _t(12.0, color: _ink3, weight: FontWeight.w500)),
+                    ]),
+              ),
             ]),
           ),
-          Text(c.esi == null ? 'ไม่มี ESI' : 'ESI ${c.esi}',
-              style: _t(12.0, color: _ink2, weight: FontWeight.w600)),
+          for (final c in list) ...[
+            line,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 8.0),
+              child: Row(children: [
+                _mciHead(_mciVariant(c.sex, c.age),
+                    grey: c.sex == 'ไม่ทราบ', popOut: false),
+                const SizedBox(width: 12.0),
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(c.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _t(14.5,
+                                color: _inkTitle, weight: FontWeight.w700)),
+                        Text(
+                            'HN ${c.hn}  ${c.sex ?? 'ยังไม่ระบุเพศ'}  ${c.age ?? 'ยังไม่ระบุวัย'}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _num(12.0,
+                                color: _ink3, weight: FontWeight.w500)),
+                      ]),
+                ),
+                const SizedBox(width: 8.0),
+                Text('รับ ${_mciTime(c.at)}',
+                    style: _num(12.0, color: _ink3, weight: FontWeight.w500)),
+              ]),
+            ),
+          ],
         ]),
       );
     }
 
-    return Row(
+    // แถวข้อมูล: ชื่อซ้าย ค่าขวา เส้นคั่น (แบบเดียวกันทั้งแผง)
+    Widget infoRow(String l, String v) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10.0),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(
+              width: 72.0,
+              child: Text(l,
+                  style: _t(13.0, color: _ink3, weight: FontWeight.w600)),
+            ),
+            Expanded(
+              child: Text(v,
+                  style: _t(13.5, color: _inkTitle, weight: FontWeight.w600)),
+            ),
+          ]),
+        );
+
+    // แผงขวา: ข้อมูลที่ใส่ให้ทุกราย + ตัวอย่างป้ายข้อมือที่จะพิมพ์
+    final panel =
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('ข้อมูลที่ใส่ให้ทุกราย',
+          style: _t(15.0, color: _inkTitle, weight: FontWeight.w700)),
+      const SizedBox(height: 4.0),
+      infoRow('ที่อยู่',
+          m.place.isEmpty ? 'โรงพยาบาล (ไม่ทราบที่เกิดเหตุ)' : m.place),
+      line,
+      infoRow('สิทธิ', m.right),
+      line,
+      infoRow('วันเกิด', '1 ม.ค. ปีตามวัยที่ประเมิน'),
+      line,
+      infoRow('เลขบัตร', 'ออกให้ชั่วคราว'),
+      const SizedBox(height: 24.0),
+      Row(children: [
+        Text('ป้ายข้อมือที่จะพิมพ์',
+            style: _t(15.0, color: _inkTitle, weight: FontWeight.w700)),
+        const Spacer(),
+        Text('$n',
+            style: _num(14.0, color: _inkTitle, weight: FontWeight.w700)),
+        Text(' ใบ', style: _t(12.5, color: _ink3, weight: FontWeight.w500)),
+      ]),
+      const SizedBox(height: 10.0),
+      if (order.isNotEmpty) _mciBand(order.first),
+      const SizedBox(height: 8.0),
+      Text(
+          'แถบสีสองข้างตรงกับสีที่คัดแยก ชื่อบนป้ายใช้ตามหาตัวและรวมเวชระเบียนทีหลัง',
+          style: _t(12.0, color: _ink3, weight: FontWeight.w500)),
+    ]);
+
+    return Column(
         key: const ValueKey('mci-review'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // หัวข้อ + คำแนะนำใต้หัวข้อ (แบบเดียวกับขั้นอื่น)
+          Text('ตรวจก่อนส่ง',
+              style: _t(24.0, color: _inkTitle, weight: FontWeight.w700)),
+          const SizedBox(height: 2.0),
+          Text('ตรวจรายชื่อแยกตามสี แล้วส่งเข้ารายชื่อห้องฉุกเฉินพร้อมกัน',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: _t(13.5, color: _ink2, weight: FontWeight.w500)),
+          const SizedBox(height: 14.0),
           Expanded(
-            flex: 11,
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text('ตรวจก่อนส่ง',
-                      style:
-                          _t(26.0, color: _inkTitle, weight: FontWeight.w700)),
-                  Text(
-                      'ผู้บาดเจ็บแต่ละสีไปยังจุดรักษาของสีนั้น เข้ารายชื่อห้องฉุกเฉินพร้อมกัน',
-                      style: _t(14.0, color: _ink2, weight: FontWeight.w500)),
-                  const SizedBox(height: 12.0),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (var t = 0; t < _mciTags.length; t++)
-                              if (m.cases.any((x) => x.tag == t)) ...[
-                                sumRow(t),
-                                const SizedBox(height: 8.0),
-                              ],
-                            const SizedBox(height: 4.0),
-                            Container(
-                              padding: const EdgeInsets.all(14.0),
-                              decoration: BoxDecoration(
-                                color: _panelSoft,
-                                borderRadius: BorderRadius.circular(14.0),
-                              ),
-                              child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text('ข้อมูลที่ใส่ให้ทุกราย',
-                                        style: _t(13.0,
-                                            color: _inkTitle,
-                                            weight: FontWeight.w600)),
-                                    const SizedBox(height: 4.0),
-                                    for (final s in [
-                                      'ที่อยู่ ${m.place.isEmpty ? 'โรงพยาบาล (ไม่ทราบที่เกิดเหตุ)' : m.place}',
-                                      'สิทธิ ${m.right}',
-                                      'วันเกิด 1 ม.ค. ปีตามวัยที่ประเมิน เลขบัตรประชาชนออกให้ชั่วคราว',
-                                    ])
-                                      Text(s,
-                                          style: _t(13.0,
-                                              color: _ink2,
-                                              weight: FontWeight.w500)),
-                                  ]),
-                            ),
-                          ]),
-                    ),
-                  ),
-                ]),
-          ),
-          const SizedBox(width: 24.0),
-          Expanded(
-            flex: 9,
-            child: Container(
-              padding: const EdgeInsets.all(18.0),
-              decoration: BoxDecoration(
-                color: _panelSoft,
-                borderRadius: BorderRadius.circular(20.0),
+            child:
+                Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var t = 0; t < _mciTags.length; t++)
+                          if (order.any((x) => x.tag == t)) ...[
+                            group(t),
+                            const SizedBox(height: 12.0),
+                          ],
+                      ]),
+                ),
               ),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(children: [
-                      Text('ป้ายข้อมือ',
-                          style: _t(14.0,
-                              color: _inkTitle, weight: FontWeight.w700)),
-                      const Spacer(),
-                      Text('ตัวอย่าง ${math.min(3, n)} จาก $n ใบ',
-                          style:
-                              _t(12.0, color: _ink3, weight: FontWeight.w500)),
-                    ]),
-                    const SizedBox(height: 12.0),
-                    for (final c in m.cases.take(3)) ...[
-                      _mciBand(c),
-                      const SizedBox(height: 10.0),
-                    ],
-                    Text(
-                        'แถบสีที่ปลายสองข้างตรงกับสีที่คัดแยก ชื่อบนป้ายใช้ตามหาตัวและรวมเวชระเบียนทีหลัง',
-                        style: _t(12.0, color: _ink3, weight: FontWeight.w500)),
-                  ]),
-            ),
+              const SizedBox(width: 20.0),
+              Container(width: 1.0, color: _line),
+              const SizedBox(width: 20.0),
+              SizedBox(
+                width: 300.0,
+                child: SingleChildScrollView(child: panel),
+              ),
+            ]),
           ),
         ]);
   }
@@ -5935,7 +6796,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     _P? pt(String hn) => _patients.where((p) => p.hn == hn).firstOrNull;
     final total = m.sent.length;
     final sub = [
-      if (m.place.isNotEmpty) m.kind,
+      if (m.title.isNotEmpty && m.place.isNotEmpty) m.place,
       if (m.openedAt != null) 'เริ่มรับ ${_mciTime(m.openedAt!)}',
       if (!m.active) 'จบเหตุการณ์แล้ว',
     ].join(' ');
@@ -5944,8 +6805,8 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
         m.sent.values.where((c) => c.tag == t).length
     ];
     final left = _dxCard(
-      m.place.isEmpty ? m.kind : m.place,
-      sub,
+      m.ev.label,
+      sub.trim(),
       _mcArt('assets/images/er_ov_emergent_fig.png', whole: true, scale: 0.8),
       Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         // ยอดรวม (ใหญ่) + แถบแบ่งช่องตามสี (ชุดเดียวกับการ์ดสรุปขั้นบนฉากภาพรวม) + คำอธิบายสี
@@ -6014,9 +6875,9 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       ]),
       // หลายเหตุการณ์ = สลับกลุ่มที่หัวการ์ด
       trail: m.shown.length > 1
-          ? _tagSwitch([for (final e in m.shown) 'กลุ่ม ${e.group}'],
-              'กลุ่ม ${m.ev.group}', (v) {
-              final e = m.shown.firstWhere((x) => 'กลุ่ม ${x.group}' == v);
+          ? _tagSwitch([for (final e in m.shown) _mciName(e)], _mciName(m.ev),
+              (v) {
+              final e = m.shown.firstWhere((x) => _mciName(x) == v);
               _mciPickGroup(e);
             })
           : null,
@@ -6038,7 +6899,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                   inset: 8.0,
                   lead: _mciAvatar(m.sent[hn]!.tag, m.sent[hn]!.no, 40.0),
                   title: pt(hn)?.name ?? m.sent[hn]!.name,
-                  sub: 'HN $hn ${_mciTags[m.sent[hn]!.tag].dest}',
+                  sub: 'HN $hn',
                   onTap: () => _mciIdentifyOpen(hn),
                 ),
             ]),
@@ -6158,7 +7019,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                             overflow: TextOverflow.ellipsis,
                             style: _t(15.0,
                                 color: _inkTitle, weight: FontWeight.w700)),
-                        Text('HN $hn ${_mciTags[c.tag].dest}',
+                        Text('HN $hn',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: _t(12.0,
@@ -6375,7 +7236,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     // ปิดกลุ่มสุดท้ายแล้ว (ระหว่างการ์ดหดกลับ) = ไม่มีอะไรให้วาด
     if (m.events.isEmpty) return const SizedBox(key: ValueKey('q-mci'));
     final active = m.active;
-    final label = 'อุบัติเหตุหมู่ กลุ่ม ${m.ev.group}';
+    final label = m.active ? _mciName(m.ev) : 'เหตุการณ์ใหม่';
     final tab = 14.0 + _qTagW(label, lead: true) + 12.0 + 6.0;
     final body = switch (m.step) {
       0 => _mciSetupView(),
@@ -6390,7 +7251,8 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       padding: const EdgeInsets.fromLTRB(32.0, 16.0, 32.0, 16.0),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1040.0, maxHeight: 600.0),
+          // สูงเต็มจอ (เว้นขอบ 16) ให้การ์ดผู้บาดเจ็บใหญ่ขึ้น · กว้างไม่เกิน 1040
+          constraints: const BoxConstraints(maxWidth: 1040.0, maxHeight: 720.0),
           child: CustomPaint(
             foregroundPainter: _QFolderTabEdge(tab),
             child: ClipPath(
@@ -6418,19 +7280,24 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          // ขั้นลงทะเบียน (เหตุการณ์ → รับ → ตรวจก่อนส่ง) มี stepper บนสุด
-                          if (m.step <= 2) ...[
-                            Center(
-                              child:
-                                  SizedBox(width: 520.0, child: _mciStepper()),
-                            ),
-                            const SizedBox(height: 6.0),
-                          ],
+                          // ขั้นลงทะเบียน (เหตุการณ์ → รับ → ตรวจก่อนส่ง) = stepper แนวตั้งคอลัมน์ซ้าย · เนื้อหาขวา
                           Expanded(
-                            child: AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 240),
-                              child: body,
-                            ),
+                            child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (m.step <= 2) ...[
+                                    SizedBox(
+                                        width: 232.0, child: _mciStepRail()),
+                                    const SizedBox(width: 24.0),
+                                  ],
+                                  Expanded(
+                                    child: AnimatedSwitcher(
+                                      duration:
+                                          const Duration(milliseconds: 240),
+                                      child: body,
+                                    ),
+                                  ),
+                                ]),
                           ),
                           const SizedBox(height: 12.0),
                           Container(height: 1.0, color: _line),
@@ -6456,7 +7323,6 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       for (final e in m.events)
         if (e.active) e
     ];
-    final g = m.nextGroup();
     final tab = 14.0 + _qTagW(_mciTagLabel) + 12.0 + 6.0;
     Widget stepRow(String title, String sub) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 9.0),
@@ -6556,8 +7422,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                                               lead: const _McGIcon(
                                                   Icons.groups_rounded,
                                                   navy: true),
-                                              title:
-                                                  'กลุ่ม ${e.group} ${e.place.isEmpty ? e.kind : e.place}',
+                                              title: _mciName(e),
                                               sub: [
                                                 if (e.openedAt != null)
                                                   'เริ่มรับ ${_mciTime(e.openedAt!)}',
@@ -6580,9 +7445,8 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                                     children: [
                                       _qPill(
                                           live.isEmpty
-                                              ? 'เปิดเหตุการณ์ กลุ่ม $g'
-                                              : 'เปิดเหตุการณ์ใหม่ กลุ่ม $g',
-                                          () {
+                                              ? 'เปิดเหตุการณ์'
+                                              : 'เปิดเหตุการณ์ใหม่', () {
                                         HapticFeedback.selectionClick();
                                         setState(_mciNewEvent);
                                       }, primary: true, shimmer: true),
@@ -7045,22 +7909,208 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     );
   }
 
-  /// stepper ขั้นลงทะเบียน (ชุดเดียวกับแผง workflow หน้าผู้ป่วย) · แตะกระโดดได้
-  Widget _mciStepper() {
+  /// stepper แนวตั้งคอลัมน์ซ้ายของการ์ดอุบัติเหตุหมู่ (ผู้ใช้ 2026-12-01 "stepper ไปอยู่ซ้าย")
+  /// ไม่มีพื้นกล่อง (เส้นคั่นบางขวาแยกจากเนื้อหา) · เหรียญเลขขั้น 2.5D (ครบ = เขียว ✓ · ขั้นนี้ = ฟ้า · ยังไม่ถึง = เทา)
+  /// เปลี่ยนขั้นแบบต่อเนื่อง (ผู้ใช้ "onchange ไม่ continue"): แถบพื้นฟ้าอ่อนแผ่นเดียวเลื่อนไปขั้นใหม่
+  /// เส้นต่อค่อย ๆ เติมเขียวจากบนลงล่าง แล้วเหรียญขั้นถัดไปเด้งเปลี่ยน (ตามลำดับเวลา ไม่กระโดดพร้อมกัน)
+  /// แตะกระโดดได้ (ยังไม่เริ่ม = ไปขั้นรับได้ด้วยการเริ่ม · ไม่มีผู้บาดเจ็บ = ข้ามไปตรวจไม่ได้)
+  Widget _mciStepRail() {
     final m = _mci;
-    return _hxStepper([
-      ('เหตุการณ์', m.active),
-      ('รับผู้บาดเจ็บ', m.cases.isNotEmpty),
-      ('ตรวจก่อนส่ง', false),
-    ], m.step, onTap: (i) {
+    final steps = [
+      ('เหตุการณ์', 'ชื่อเหตุ จำนวน สถานที่', m.active),
+      ('รับผู้บาดเจ็บ', 'ลงทะเบียนตามสีคัดแยก', m.cases.isNotEmpty),
+      ('ตรวจก่อนส่ง', 'ทวนรายชื่อแล้วส่งเข้า ER', false),
+    ];
+    const itemH = 64.0, gapH = 22.0;
+    const move = Duration(milliseconds: 420);
+    void go(int i) {
       if (i == m.step) return;
+      HapticFeedback.selectionClick();
       if (i >= 1 && !m.active) {
         _mciStart();
         return;
       }
       if (i == 2 && m.cases.isEmpty) return;
       _mciGo(i);
-    });
+    }
+
+    // เหรียญขั้นพลิก (ผู้ใช้ "เอาหมุน แต่ไม่กระตุก"): หมุนรอบแกนตั้งรวดเดียว 0→180° โค้งนุ่ม
+    // ครึ่งแรก = หน้าเดิม · เลย 90° = หน้าใหม่ (หมุนต่อจากมุมเดิม ไม่มีช่วงหายวูบ) · ยกขึ้นเล็กน้อยกลางการพลิก
+    // ผ่านขั้น (ฟ้า → เขียว ✓) เล่นทันที · เริ่มขั้น (เทา → ฟ้า) รอเส้นเติมถึงก่อน · ลงหน้าใหม่ = วงกระจายแบบแผง workflow
+    // เล่นเฉพาะตอนสถานะเปลี่ยน (เปิดการ์ดครั้งแรก / ย้อนขั้น = ไม่เล่น)
+    Widget face(String st, int i) => switch (st) {
+          'd' => const _SoStatusCoin.done(),
+          'c' => _SoStatusCoin.label('${i + 1}',
+              face: const [Color(0xFF8DB4FF), Color(0xFF3E73E6)],
+              side: const [Color(0xFF2F5CC4), Color(0xFF1E3F94)]),
+          _ => _SoStatusCoin.label('${i + 1}',
+              face: const [Color(0xFFF4F6FA), Color(0xFFD6DCE6)],
+              side: const [Color(0xFFBCC4D0), Color(0xFF9EA8B7)],
+              ink: const Color(0xFF5F6B7D)),
+        };
+    Widget coin(int i, bool done) {
+      final st = i == m.step
+          ? 'c'
+          : (done || i < m.step)
+              ? 'd'
+              : 'w';
+      final prev = _mciCoinSt[i];
+      _mciCoinSt[i] = st;
+      final play = prev != null &&
+          ((prev == 'c' && st == 'd') || (prev == 'w' && st == 'c'));
+      const d = 30.0;
+      // หน้าเหรียญวาดครั้งเดียวต่อสถานะ (RepaintBoundary) แอนิเมชันแค่หมุนภาพ = ลื่น
+      Widget sized(Widget w) => RepaintBoundary(
+          child: SizedBox.square(dimension: d, child: FittedBox(child: w)));
+      final front = sized(face(prev ?? 'w', i));
+      final back = sized(face(st, i));
+      return TweenAnimationBuilder<double>(
+        key: ValueKey('coin-$i-$st'),
+        tween: Tween(begin: play ? 0.0 : 1.0, end: 1.0),
+        duration: const Duration(milliseconds: 900),
+        builder: (context, t, _) {
+          if (t >= 1.0) return back;
+          final from = st == 'd' ? 0.0 : 0.42;
+          double seg(double a, double b) => ((t - a) / (b - a)).clamp(0.0, 1.0);
+          final p = Curves.easeInOutCubic.transform(seg(from, from + 0.5));
+          final angle = p * math.pi;
+          final showBack = angle > math.pi / 2;
+          final lift = 1.0 + 0.14 * math.sin(p * math.pi);
+          final ring = Curves.easeOutCubic.transform(seg(from + 0.45, 1.0));
+          final ringC = st == 'd' ? _green : const Color(0xFF3E73E6);
+          return SizedBox.square(
+            dimension: d,
+            child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: [
+                  Transform(
+                    alignment: Alignment.center,
+                    transform: Matrix4.identity()
+                      ..setEntry(3, 2, 0.002)
+                      ..rotateY(showBack ? angle - math.pi : angle)
+                      ..scaleByDouble(lift, lift, 1.0, 1.0),
+                    child: showBack ? back : front,
+                  ),
+                  if (ring > 0.0 && ring < 1.0)
+                    IgnorePointer(
+                      child: OverflowBox(
+                        maxWidth: d * 2.2,
+                        maxHeight: d * 2.2,
+                        child: Container(
+                          width: d * (1.0 + 0.9 * ring),
+                          height: d * (1.0 + 0.9 * ring),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                                color: ringC.withValues(
+                                    alpha: (st == 'd' ? 0.6 : 0.35) *
+                                        (1.0 - ring)),
+                                width: 2.0),
+                          ),
+                        ),
+                      ),
+                    ),
+                ]),
+          );
+        },
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.only(right: 18.0, top: 4.0),
+      decoration: const BoxDecoration(
+        border: Border(right: BorderSide(color: Color(0xFFEEF0F3), width: 1.0)),
+      ),
+      alignment: Alignment.topLeft,
+      child: SizedBox(
+        height: steps.length * itemH + (steps.length - 1) * gapH,
+        child: Stack(children: [
+          // แถบขั้นปัจจุบัน: แผ่นเดียวเลื่อนตามขั้น
+          AnimatedPositioned(
+            duration: move,
+            curve: Curves.easeInOutCubic,
+            left: 0.0,
+            right: 0.0,
+            top: m.step.clamp(0, steps.length - 1) * (itemH + gapH),
+            height: itemH,
+            child: Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFFEEF3FC),
+                borderRadius: BorderRadius.circular(14.0),
+              ),
+            ),
+          ),
+          // เส้นต่อระหว่างขั้น: รางเทา + เติมเขียวจากบนลงล่าง (ผ่านขั้นแล้ว)
+          for (var i = 0; i < steps.length - 1; i++)
+            Positioned(
+              left: 24.0,
+              top: i * (itemH + gapH) + itemH / 2 + 17.0,
+              width: 2.0,
+              height: itemH / 2 - 17.0 + gapH + itemH / 2 - 17.0,
+              child: Stack(children: [
+                const Positioned.fill(
+                    child: ColoredBox(color: Color(0xFFD5D9E0))),
+                TweenAnimationBuilder<double>(
+                  tween: Tween(end: i < m.step ? 1.0 : 0.0),
+                  duration: move,
+                  curve: Curves.easeInOutCubic,
+                  builder: (context, v, _) => Align(
+                    alignment: Alignment.topCenter,
+                    heightFactor: 1.0,
+                    child: FractionallySizedBox(
+                      heightFactor: v,
+                      widthFactor: 1.0,
+                      alignment: Alignment.topCenter,
+                      child: ColoredBox(color: _green),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          for (final (i, (title, sub, done)) in steps.indexed)
+            Positioned(
+              left: 0.0,
+              right: 0.0,
+              top: i * (itemH + gapH),
+              height: itemH,
+              child: _Press(
+                radius: 14.0,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => go(i),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10.0),
+                    child: Row(children: [
+                      coin(i, done),
+                      const SizedBox(width: 12.0),
+                      Expanded(
+                        child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              AnimatedDefaultTextStyle(
+                                duration: move,
+                                style: _t(15.0,
+                                    color: i == m.step ? _blue : _inkTitle,
+                                    weight: FontWeight.w700),
+                                child: Text(title),
+                              ),
+                              Text(sub,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _t(12.0,
+                                      color: _ink3, weight: FontWeight.w500)),
+                            ]),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+        ]),
+      ),
+    );
   }
 
   /// footer เดียวกันทุกหน้า: ซ้าย = ข้อมูล/ลิงก์รอง · ขวาสุด = ปุ่มรอง แล้วปุ่มหลัก (ตำแหน่งเดิมทุกหน้า)
@@ -7169,8 +8219,8 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                       Expanded(
                         child: Text(
                             m.active
-                                ? 'อุบัติเหตุหมู่ กลุ่ม ${m.group}'
-                                : 'กลุ่ม ${m.group} จบเหตุการณ์แล้ว',
+                                ? _mciName(m)
+                                : '${_mciName(m)} จบเหตุการณ์แล้ว',
                             style: _t(14.0,
                                 color: _lpInk, weight: FontWeight.w700)),
                       ),
@@ -8332,7 +9382,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
         // ชั้น 1 ฉากหลังไล่เทาอ่อน + เฟืองโผล่ขึ้นจากหลังแผง · ชั้น 2 ป้าย + หัวข้อซ้าย
         // ชั้น 3 แผงขาวยกลอยทับขอบล่างฉาก (คำเล่าจริง สติกเกอร์ ปุ่มพูด/พิมพ์)
         // ชั้น 4 ฟองเสียงลอยอยู่หน้าแผง (ฟองล่างล้ำขอบแผงลงมา = มีความลึก)
-        const stageH = 180.0, panelTop = stageH - 34.0, gearD = 150.0;
+        const stageH = 180.0, panelTop = stageH - 34.0;
         // วนตลอด รวมตอนมีคำเล่าแล้ว (ผู้ใช้ 2026-11-27 "motion loop ของรูป hero มันหายไปตอนเป็น state นี้")
         // กำลังฟังจริง = ฟองขยับตามเสียงไมค์แทน (listening)
         final play = !live;
@@ -8342,6 +9392,10 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
           onTap: rec ? _qCcMic : null,
           child: LayoutBuilder(builder: (context, box) {
             final w = box.maxWidth;
+            // การ์ดแคบ (แผงขวาของ workflow ~350): ภาพเล็กลง หัวข้อเล็กลงอยู่ซ้ายภาพไม่ทับกัน
+            // ซ่อนคำอธิบาย (ไม่งั้นตัดลงไปทับปุ่มในรอยเว้า) · การ์ดกว้าง = เหมือนเดิม
+            final narrow = w < 460.0;
+            final gearD = narrow ? 112.0 : 150.0;
             // ชิดขวา ใหญ่ขึ้น ล้นขอบบน (ผู้ใช้ "make it bigger" "move right")
             final gx = w - gearD - 24.0, gy = 62.0 - gearD / 2;
             return Stack(clipBehavior: Clip.none, children: [
@@ -8372,41 +9426,43 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                   ),
                 ),
               ),
+              // ดาว อุโมงค์ เงา = ส่วนนิ่ง: ขึ้นเสร็จแล้วถ่ายเป็นภาพครั้งเดียว (_QStaticSnap) เผื่อขอบ 40
               Positioned(
-                left: gx,
-                top: gy,
-                width: gearD,
-                height: gearD,
-                child: _QVoiceGear(layer: 0, play: play, listening: rec),
-              ),
-              Positioned(
-                left: gx,
-                top: gy,
-                width: gearD,
-                height: gearD,
-                child: _QVoiceGear(layer: 1, play: play, listening: rec),
-              ),
-              Positioned(
-                left: gx,
-                top: gy,
-                width: gearD,
-                height: gearD,
-                child: _QVoiceGear(layer: 3, play: play, listening: rec),
+                left: gx - 40.0,
+                top: gy - 40.0,
+                width: gearD + 80.0,
+                height: gearD + 80.0,
+                child: _QStaticSnap(
+                  readyAfter: const Duration(
+                      milliseconds: _qAppearDelayMs + 1100 + 150),
+                  child: Padding(
+                    padding: const EdgeInsets.all(40.0),
+                    child: Stack(fit: StackFit.expand, children: [
+                      _QVoiceGear(layer: 0, play: play, listening: rec),
+                      _QVoiceGear(layer: 1, play: play, listening: rec),
+                      _QVoiceGear(layer: 3, play: play, listening: rec),
+                    ]),
+                  ),
+                ),
               ),
               // ป้ายอยู่ในแท็บแฟ้ม (18, 12) · หัวข้อชิดบนใต้แท็บ (28, 56) แบบการ์ดแฟ้มอื่นของหน้า
               Positioned(left: 18.0, top: 12.0, child: tag),
               Positioned(
                 left: 28.0,
                 top: 56.0,
-                width: w * 0.46,
+                width: narrow ? math.max(120.0, gx - 32.0) : w * 0.46,
                 child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(children: [
                         Flexible(
-                          child: Text('ลงบันทึกอาการสำคัญ',
-                              style: _t(26.0,
+                          // แคบ = ตัดบรรทัดตามวลี (ไม่ให้ตัดกลางคำ "อาการ|สำคัญ")
+                          child: Text(
+                              narrow
+                                  ? 'ลงบันทึก\nอาการสำคัญ'
+                                  : 'ลงบันทึกอาการสำคัญ',
+                              style: _t(narrow ? 22.0 : 26.0,
                                   color: Colors.black,
                                   weight: FontWeight.w700,
                                   height: 1.2)),
@@ -8416,10 +9472,12 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                           critBadge,
                         ],
                       ]),
-                      const SizedBox(height: 8.0),
-                      Text('พูดหรือพิมพ์ตามที่ผู้ป่วยเล่า AI เลือกอาการให้',
-                          style:
-                              _t(14.0, color: _ink2, weight: FontWeight.w500)),
+                      if (!narrow) ...[
+                        const SizedBox(height: 8.0),
+                        Text('พูดหรือพิมพ์ตามที่ผู้ป่วยเล่า AI เลือกอาการให้',
+                            style: _t(14.0,
+                                color: _ink2, weight: FontWeight.w500)),
+                      ],
                     ]),
               ),
               // แผงขาวยกลอยแบบช่องพิมพ์แชท (ผู้ใช้ 2026-11-27 "card height is too much"):
@@ -8526,6 +9584,238 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
           }),
         );
       },
+    );
+  }
+
+  /// การ์ดอาการสำคัญแบบเดิม (ก่อนออกแบบ hero ใหม่ 2026-11-27) สำหรับแผง workflow ที่แคบ
+  /// ผู้ใช้ 2026-12-01: "ในแผง workflow ใช้ design เก่า แยกได้" · หน้าคัดกรองส่งตรวจใช้ _qCcCard (hero)
+  /// บนสุด = อาการจากจุดส่งตรวจ แล้วช่องพิมพ์อาการเพิ่มเติม
+  /// ชิปข้อความแยกกลุ่ม วิกฤต (จุดแดงที่หัวกลุ่ม) กับ ทั่วไป · [fromTriage] = อาการจากจุดส่งตรวจ
+  Widget _qCcCardClassic({String? fromTriage}) {
+    final crit = _qCcOpts.where((o) => o.$2 && _qCc.contains(o.$1)).length;
+    final typed = _regCtl('cc').text.trim();
+    final tri = (fromTriage ?? '').isEmpty ? null : fromTriage!;
+    Widget group(String title, List<Widget> chips, {bool dot = false}) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 16.0),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            if (dot) ...[
+              Container(
+                  width: 8.0,
+                  height: 8.0,
+                  decoration:
+                      BoxDecoration(color: _red, shape: BoxShape.circle)),
+              const SizedBox(width: 6.0),
+            ],
+            Text(title, style: _t(12.5, color: _ink2, weight: FontWeight.w600)),
+          ]),
+          const SizedBox(height: 8.0),
+          Wrap(spacing: 8.0, runSpacing: 8.0, children: chips),
+        ]),
+      );
+    }
+
+    return _qCard(
+      'อาการสำคัญ',
+      sum: [..._qCc, typed].where((x) => x.isNotEmpty).join(', '),
+      done: _qCc.isNotEmpty || typed.isNotEmpty,
+      // คำอธิบายบอกว่าต้องทำอะไรในการ์ดนี้ (ไม่แทนด้วยจำนวนที่เลือก ชิปบอกอยู่แล้ว)
+      count: tri != null ? 'ทบทวนอาการจากจุดส่งตรวจ' : null,
+      // ซักประวัติ: ปุ่มเปิดแท็บการส่งตรวจ ขวามือหัวการ์ด
+      action: tri == null
+          ? null
+          : TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: _blue,
+                // ปุ่มรองแบบ tonal: พื้นฟ้าอ่อน สูง 40 มุม 10
+                backgroundColor: const Color(0xFFE2EAF8),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10.0)),
+                visualDensity: VisualDensity.compact,
+                minimumSize: const Size(0.0, 40.0),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: const EdgeInsets.symmetric(horizontal: 14.0),
+              ),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                final i = _detailTabs.indexOf('การส่งตรวจ');
+                setState(() {
+                  FocusManager.instance.primaryFocus?.unfocus();
+                  _tabDir = _tabOrder(i) >= _tabOrder(_detailTab) ? 1 : -1;
+                  _detailTab = i;
+                  _markSeen(_caseP().hn, i);
+                });
+              },
+              icon: const Icon(Icons.open_in_new_rounded, size: 16.0),
+              label: Text('ดูการส่งตรวจ',
+                  style: _t(12.5, color: _blue, weight: FontWeight.w600)),
+            ),
+      trailing: crit > 0
+          ? Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 8.0, vertical: 2.0),
+              decoration: BoxDecoration(
+                color: _red,
+                borderRadius: BorderRadius.circular(100.0),
+              ),
+              child: Text('วิกฤต $crit',
+                  style:
+                      _t(10.5, color: Colors.white, weight: FontWeight.w700)),
+            )
+          : null,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // อาการจากจุดส่งตรวจ: ข้อความอ้างอิงให้ทวน (มักเป็นประโยคยาว ไม่ใช่ชิป)
+          if (tri != null)
+            Container(
+              margin: EdgeInsets.zero,
+              padding: const EdgeInsets.fromLTRB(14.0, 10.0, 14.0, 12.0),
+              decoration: BoxDecoration(
+                color: _panelSoft,
+                borderRadius: BorderRadius.circular(8.0),
+              ),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('จากจุดส่งตรวจ',
+                        style: _t(12.0, color: _ink2, weight: FontWeight.w600)),
+                    const SizedBox(height: 4.0),
+                    Text(tri,
+                        style: _t(13.0,
+                            color: _inkTitle,
+                            weight: FontWeight.w500,
+                            height: 1.45)),
+                  ]),
+            ),
+          // เส้นคั่นระหว่างอาการจากจุดส่งตรวจกับช่องพิมพ์ ปุ่ม "คัดลอกมาแก้ไข" วางทับกลางเส้น
+          // กดแล้วคัดข้อความจากจุดส่งตรวจลงช่องอาการเพิ่มเติม (แก้ต่อได้)
+          if (tri != null)
+            SizedBox(
+              height: 56.0,
+              child: Stack(alignment: Alignment.center, children: [
+                Container(height: 1.0, color: const Color(0xFFE3E8F2)),
+                Container(
+                  color: _panel,
+                  padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _blue,
+                      backgroundColor: _panel,
+                      side: const BorderSide(
+                          color: Color(0xFFDADCE0), width: 0.5),
+                      shape: const StadiumBorder(),
+                      minimumSize: const Size(0.0, 36.0),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.symmetric(horizontal: 14.0),
+                    ),
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _regCtl('cc').text = tri);
+                    },
+                    icon: const Icon(Icons.arrow_downward_rounded, size: 16.0),
+                    label: Text('คัดลอกมาแก้ไข',
+                        style: _t(12.5, color: _blue, weight: FontWeight.w600)),
+                  ),
+                ),
+              ]),
+            ),
+          // พิมพ์อาการที่ไม่มีในรายการ (ช่องข้อความธรรมดา ไม่กรองชิป)
+          TextField(
+            controller: _regCtl('cc'),
+            readOnly: true,
+            showCursor: false,
+            onTap: () => _ftEditCtl(context, _regCtl('cc'),
+                title: 'อาการเพิ่มเติม',
+                hint: 'พิมพ์อาการที่ไม่มีในรายการ',
+                then: (_) => setState(() {})),
+            // ข้อความยาว (เติมจากจุดส่งตรวจ) ขยายได้ถึง 5 บรรทัด
+            minLines: 1,
+            maxLines: 5,
+            maxLength: 200,
+            onChanged: (_) => setState(() {}),
+            style: _t(15.0, color: _inkTitle, weight: FontWeight.w500),
+            decoration: _qFloat('อาการเพิ่มเติม (ถ้ามี)').copyWith(
+              counterText: '',
+              // ไอคอนดินสอเล็กกว่าไอคอนช่องทั่วไป (16) ชิดข้อความ ห่าง 8
+              prefixIcon: const Padding(
+                padding: EdgeInsets.only(left: 14.0, right: 8.0),
+                child: Icon(Icons.edit_outlined, size: 16.0, color: _ink3),
+              ),
+              prefixIconConstraints:
+                  const BoxConstraints(minWidth: 0.0, minHeight: 0.0),
+              contentPadding: const EdgeInsets.fromLTRB(0.0, 18.0, 16.0, 18.0),
+            ),
+          ),
+          group(
+              'วิกฤต',
+              [
+                for (final o in _qCcOpts)
+                  if (o.$2) _qCcTile(o.$1, true)
+              ],
+              dot: true),
+          group('ทั่วไป', [
+            for (final o in _qCcOpts)
+              if (!o.$2) _qCcTile(o.$1, false)
+          ]),
+          const SizedBox(height: 12.0),
+          // อุบัติเหตุ: ถามต่อว่าเป็นอุบัติเหตุหมู่ไหม (MCI ใช้ขั้นตอนต่างออกไป)
+          if (_qCc.contains('อุบัติเหตุรุนแรง')) ...[
+            Container(
+              padding: const EdgeInsets.fromLTRB(12.0, 10.0, 10.0, 10.0),
+              margin: const EdgeInsets.only(bottom: 10.0),
+              decoration: BoxDecoration(
+                color:
+                    _qMci == true ? _red.withValues(alpha: 0.06) : _panelSoft,
+                borderRadius: BorderRadius.circular(12.0),
+                border: Border.all(
+                    color: _qMci == true
+                        ? _red.withValues(alpha: 0.4)
+                        : _red.withValues(alpha: 0.0)),
+              ),
+              child: Row(children: [
+                Icon(Icons.groups_rounded,
+                    size: 18.0, color: _qMci == true ? _red : _ink2),
+                const SizedBox(width: 8.0),
+                Expanded(
+                  child: Text('เป็นอุบัติเหตุหมู่ (MCI) ไหม',
+                      style:
+                          _t(12.5, color: _inkTitle, weight: FontWeight.w600)),
+                ),
+                for (final (l, v) in const [('ไม่ใช่', false), ('ใช่', true)])
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6.0),
+                    child: _Press(
+                        radius: 100.0,
+                        child: GestureDetector(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _qMci = v);
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 160),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14.0, vertical: 6.0),
+                            decoration: BoxDecoration(
+                              color: _qMci == v ? (v ? _red : _blue) : _panel,
+                              borderRadius: BorderRadius.circular(100.0),
+                              border: Border.all(
+                                  color:
+                                      _qMci == v ? (v ? _red : _blue) : _line),
+                            ),
+                            child: Text(l,
+                                style: _t(12.0,
+                                    color: _qMci == v ? Colors.white : _ink2,
+                                    weight: FontWeight.w600)),
+                          ),
+                        )),
+                  ),
+              ]),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -11900,6 +13190,15 @@ class _MciCase {
   String get name => '${prefix}สี${_mciTags[tag].name} อันดับ$no กลุ่ม $group';
 }
 
+/// ขั้นรับผู้บาดเจ็บ: ป้ายที่กำลังพลิกกลับไปเปลี่ยนสี (HN) · null = ไม่มี
+String? _mciRetagHn;
+
+/// ขั้นรับผู้บาดเจ็บ: ช่องที่กำลังดู (ลำดับที่รับ 0..รับแล้ว · = จำนวนที่รับ = รายใหม่)
+int _mciSlot = 0;
+
+/// สถานะเหรียญขั้นล่าสุดที่วาด (stepper อุบัติเหตุหมู่): เล่นแอนิเมชันเฉพาะตอนเปลี่ยน
+final Map<int, String> _mciCoinSt = {};
+
 /// เหตุการณ์อุบัติเหตุหมู่ 1 กลุ่ม: ผู้บาดเจ็บ เลขอันดับ และสถานะแยกกันต่อกลุ่ม
 /// (เกิดหลายเหตุพร้อมกันได้ เช่น รถชนบนถนน = กลุ่ม A · ไฟไหม้โรงงาน = กลุ่ม B)
 class _MciEvent {
@@ -11907,8 +13206,29 @@ class _MciEvent {
   final String group;
   int expected = 8;
   String place = '';
-  String kind = 'อุบัติเหตุจราจร';
+
+  /// ไม่มีช่องเลือกชนิด (เมนูนี้คืออุบัติเหตุหมู่อยู่แล้ว ผู้ใช้ 2026-12-01) · ใช้เป็นชื่อสำรองของเหตุ
+  /// ประเภทเหตุ / ชื่อเหตุการณ์ (พิมพ์เอง แบบ T ของ METHANE ใน HOSxP ER) · แหล่งแจ้ง
+  String kind = 'อุบัติเหตุหมู่';
+  String title = '';
+
+  /// แหล่งแจ้ง: เลือก 1669 ไว้ก่อน (ส่วนใหญ่แจ้งผ่านสายด่วน 1669 · ผู้ใช้ 2026-12-01)
+  String source = '1669';
   String right = 'พ.ร.บ. ผู้ประสบภัยจากรถ';
+
+  /// ชื่อที่แสดงของเหตุ: ชื่อเหตุการณ์ → สถานที่ → ชนิด
+  /// ชื่อที่แสดงของเหตุ = ชื่อที่ผู้ใช้ตั้ง (ผู้ใช้ 2026-12-01 "ต้องตามชื่อที่เค้าตั้ง" ไม่ใช่กลุ่ม A B C)
+  /// ยังไม่ตั้งชื่อ = สถานที่ → "อุบัติเหตุหมู่ hh:mm น." (เวลาเปิด) → "เหตุการณ์ใหม่"
+  /// ตัวอักษรกลุ่ม (group) ใช้ภายในเท่านั้น: ต่อท้ายชื่อชั่วคราวผู้บาดเจ็บกันชื่อซ้ำข้ามเหตุ (แบบ Group A ของ HOSxP)
+  String get label {
+    if (title.isNotEmpty) return title;
+    if (place.isNotEmpty) return place;
+    final t = openedAt;
+    if (t == null) return 'เหตุการณ์ใหม่';
+    final hm =
+        '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    return '$kind ${_clock(hm)}';
+  }
 
   /// เหตุการณ์ยังดำเนินอยู่ (ยังไม่กดจบเหตุการณ์)
   bool active = false;
@@ -11969,6 +13289,10 @@ class _MciForm {
   set place(String v) => ev.place = v;
   String get kind => ev.kind;
   set kind(String v) => ev.kind = v;
+  String get title => ev.title;
+  set title(String v) => ev.title = v;
+  String get source => ev.source;
+  set source(String v) => ev.source = v;
   String get right => ev.right;
   set right(String v) => ev.right = v;
   bool get active => ev.active;
@@ -12019,35 +13343,37 @@ class _MciForm {
 
 final _mci = _MciForm();
 
-/// สีคัดแยก: สี ชื่อ ความหมาย ระดับ ESI ที่ส่งต่อ (null = ไม่เข้าคิวรอตรวจ) จุดรักษา (แผน รพ.ระนอง)
-/// ESI ต่อสียังรอทีมคลินิกยืนยัน
+/// สีคัดแยก: สี ชื่อ ความหมาย ระดับ ESI ที่ส่งต่อ (null = ไม่เข้าคิวรอตรวจ) จุดรักษา
+/// ความหมาย = หลัก START · จุดรักษาแดง/เหลือง/เขียว = แผน รพ.ระนอง (โซน C/B/A)
+/// ดำ "พื้นที่แยก" ยังไม่มีแหล่งอ้างอิง (แผน รพ.ระนองใช้ป้ายขาว โซน D)
+/// ความหมาย ESI และจุดรักษา ยังรอทีมคลินิกยืนยัน (knowledge ข้อ 50)
 const List<({Color color, String name, String meaning, int? esi, String dest})>
     _mciTags = [
   (
     color: Color(0xFFBE1E2D),
     name: 'แดง',
-    meaning: 'ต้องช่วยทันที',
+    meaning: 'ต้องรักษาทันที',
     esi: 1,
     dest: 'ห้องกู้ชีพ'
   ),
   (
     color: Color(0xFFE8B10C),
     name: 'เหลือง',
-    meaning: 'รอได้ไม่นาน',
+    meaning: 'รอได้ ต้องเฝ้าดู',
     esi: 3,
     dest: 'ห้องสังเกตอาการ'
   ),
   (
     color: Color(0xFF006838),
     name: 'เขียว',
-    meaning: 'เดินได้ บาดเจ็บน้อย',
+    meaning: 'เดินได้ บาดเจ็บเล็กน้อย',
     esi: 4,
     dest: 'ที่นั่งรอตรวจหน้า ER'
   ),
   (
     color: Color(0xFF2B2F36),
     name: 'ดำ',
-    meaning: 'ไม่มีสัญญาณชีพ',
+    meaning: 'เสียชีวิตหรือเกินเยียวยา',
     esi: null,
     dest: 'พื้นที่แยก'
   ),
@@ -12064,13 +13390,8 @@ Color _mciOn(int tag) => tag == 1 ? _inkTitle : Colors.white;
   return t < 0 ? null : (t, int.parse(m.group(2)!));
 }
 
-const List<String> _mciKinds = [
-  'อุบัติเหตุจราจร',
-  'ไฟไหม้ ระเบิด',
-  'อาคารถล่ม',
-  'สารเคมี',
-  'อื่น ๆ',
-];
+/// แหล่งแจ้งเหตุ (HOSxP ER หน้าเปิดเหตุ)
+const List<String> _mciSources = ['1669', 'กู้ภัย', 'ตำรวจ'];
 
 const List<String> _mciRights = ['พ.ร.บ. ผู้ประสบภัยจากรถ', 'ชำระเงินเอง'];
 
@@ -13085,4 +14406,63 @@ class _QShimmerState extends State<_QShimmer>
       child: widget.child,
     );
   }
+}
+
+/// กรอบตัดตัวคนบนการ์ดผู้บาดเจ็บ: เปิดด้านบน [top] พิกเซล (หัวยื่นพ้นขอบการ์ด) · ข้างและล่างตามกรอบภาพ มุมล่างมน [radius]
+/// จุดกลางหน้าในกรอบภาพตัวคน (x, y, ย่อ) · เด็กหัวใหญ่กว่า (สัดส่วนการ์ตูน) ย่อให้เท่าผู้ใหญ่และยกให้คางพ้นเส้นตัด
+const _mciHeads = <String?, (double, double, double)>{
+  null: (0.45, 0.19, 1.0),
+  'woman': (0.44, 0.195, 1.0),
+  'boy': (0.44, 0.255, 0.85),
+  'girl': (0.43, 0.28, 0.83),
+  'elder_m': (0.44, 0.19, 1.0),
+  'elder_w': (0.435, 0.195, 1.0),
+};
+
+/// เมทริกซ์ความอิ่มสี: 1 = สีเดิม · 0 = เทา (น้ำหนักความสว่าง Rec. 709)
+List<double> _mciSat(double s) {
+  const r = 0.2126, g = 0.7152, b = 0.0722;
+  final i = 1.0 - s;
+  return [
+    r * i + s, g * i, b * i, 0.0, 0.0, //
+    r * i, g * i + s, b * i, 0.0, 0.0, //
+    r * i, g * i, b * i + s, 0.0, 0.0, //
+    0.0, 0.0, 0.0, 1.0, 0.0, //
+  ];
+}
+
+/// รูปหน้าไดคัทในปุ่มเพศ/วัย: บนและข้างเปิด (ผมไม่โดนตัด) · ล่างตัดใต้คอเป็นเส้นโค้งลง
+class _MciBustClip extends CustomClipper<Path> {
+  const _MciBustClip();
+
+  @override
+  Path getClip(Size s) => Path()
+    ..moveTo(-s.width * 0.6, -s.height)
+    ..lineTo(s.width * 1.6, -s.height)
+    ..lineTo(s.width * 1.6, s.height * 0.7)
+    ..quadraticBezierTo(
+        s.width * 0.5, s.height * 1.08, -s.width * 0.6, s.height * 0.7)
+    ..close();
+
+  @override
+  bool shouldReclip(_MciBustClip oldClipper) => false;
+}
+
+class _MciTopOpenClip extends CustomClipper<Path> {
+  const _MciTopOpenClip({required this.top, required this.radius});
+  final double top;
+  final double radius;
+
+  // ด้านบนเปิดสูงพอให้ผมทั้งหัวพ้นขอบ (ไม่ตัดผม) · ตัดเฉพาะข้างและล่าง
+  @override
+  Path getClip(Size size) => Path()
+    ..addRRect(RRect.fromRectAndCorners(
+      Rect.fromLTWH(0.0, -size.height, size.width, size.height * 2.0),
+      bottomLeft: Radius.circular(radius),
+      bottomRight: Radius.circular(radius),
+    ));
+
+  @override
+  bool shouldReclip(_MciTopOpenClip old) =>
+      old.top != top || old.radius != radius;
 }

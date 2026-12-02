@@ -31,8 +31,14 @@ extension _FeaturesWorkflowWorkflowBlocksPart on _ErFlowHomeWidgetState {
         return _pePickCard();
       case ErUiType.brief when b.data['esi_ai'] == true:
         return _esiAiCard();
+      case ErUiType.brief when b.data['appt_intro'] == true:
+        return _apptIntro();
       case ErUiType.brief when b.data['appt'] == true:
         return _apptWfPage();
+      case ErUiType.brief when b.data['appt_advice'] == true:
+        return _apptAdvicePage();
+      case ErUiType.brief when b.data['appt_review'] == true:
+        return _apptReviewPage();
       case ErUiType.brief:
         return _uiCard(b,
             icon: Icons.person_search_rounded,

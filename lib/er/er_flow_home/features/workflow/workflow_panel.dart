@@ -13,7 +13,10 @@ bool _pinnedBlock(ErUiBlock b) =>
     b.data['esi_ai'] == true ||
     b.data['hpi_pick'] == true ||
     b.data['pe_pick'] == true ||
-    b.data['appt'] == true;
+    b.data['appt'] == true ||
+    b.data['appt_intro'] == true ||
+    b.data['appt_advice'] == true ||
+    b.data['appt_review'] == true;
 
 /// ลำดับการนำเสนอการ์ด: ภาพรวม → อันตราย → ข้อมูลประกอบ → สิ่งที่ต้องทำ → ไปต่อ
 const Map<ErUiType, int> _uiOrder = {
@@ -931,6 +934,8 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
         var q = '';
         // ตัวกรองหมวด (ชิปใต้ช่องค้นหา) · null = ทั้งหมด · เปลี่ยนขั้น = ล้าง
         String? cat;
+        // ขั้นที่มีตัวเลือกแนะนำ: กาง "ดู…อื่น" แล้ว · เปลี่ยนขั้น = หุบ
+        var more = false;
         var k = 0;
         var fwd = true;
         // รายการแบบแถว: เปิดขั้นแล้วเลื่อนให้ตัวที่เลือกอยู่ในจอ (หนึ่ง controller ต่อขั้น)
@@ -968,6 +973,7 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
               k = j;
               cat = null;
               q = '';
+              more = false;
             });
           }
 
@@ -1057,6 +1063,165 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
                   ),
                 ),
               );
+          // การ์ดในตาราง 2 คอลัมน์ (ใช้ทั้งตารางปกติและหัวข้อแนะนำ)
+          Widget gridTile(String o, {bool isNew = false, bool badge = false}) {
+            final del = o.startsWith('ลบ');
+            final on = isOn(o);
+            // "รหัส · ชื่อ" = รหัสตัวหนาบน · "ไทย (English)" = ไทยบรรทัดหลัก English บรรทัดรอง
+            final codeM =
+                RegExp(r'^([A-Z0-9][A-Z0-9.\-]*) · (.*)$').firstMatch(o);
+            final code = codeM?.group(1) ?? codes?[o];
+            final rest = codeM?.group(2) ?? o;
+            final enM = RegExp(r'^(.*?)\s*\(([^()]*)\)\s*$').firstMatch(rest);
+            final title = isNew ? 'เพิ่ม "$o"' : enM?.group(1) ?? rest;
+            final sub = isNew ? null : enM?.group(2);
+            final fg = del ? _red : (on ? _blue : _inkTitle);
+            return _Press(
+              child: Material(
+                color: on ? _blue.withValues(alpha: 0.04) : _panel,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14.0),
+                  side: BorderSide(
+                      color: on ? _blue : const Color(0xFFDADCE0),
+                      width: on ? 1.0 : 0.5),
+                ),
+                child: InkWell(
+                  customBorder: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14.0)),
+                  onTap: () => pick(o),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14.0, 10.0, 10.0, 10.0),
+                    child: Row(children: [
+                      if (del) ...[
+                        Icon(Icons.delete_outline_rounded,
+                            color: _red, size: 22.0),
+                        const SizedBox(width: 10.0),
+                      ],
+                      Expanded(
+                        child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (code != null)
+                                Text(code,
+                                    style: _num(12.5,
+                                        color: on ? _blue : _ink3,
+                                        weight: FontWeight.w500)),
+                              Row(children: [
+                                Flexible(
+                                  child: Text(title,
+                                      maxLines: sub != null ? 1 : 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: _t(15.0,
+                                          color: fg,
+                                          weight: on || del
+                                              ? FontWeight.w600
+                                              : FontWeight.w500)),
+                                ),
+                                // ตัวแนะนำในผลค้นหา (ไม่มีหัวข้อแยก) = ป้ายเล็ก
+                                if (badge) ...[
+                                  const SizedBox(width: 6.0),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 6.0, vertical: 1.0),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFE2EAF8),
+                                      borderRadius: BorderRadius.circular(6.0),
+                                    ),
+                                    child: Text('แนะนำ',
+                                        style: _t(11.0,
+                                            color: _blue,
+                                            weight: FontWeight.w600)),
+                                  ),
+                                ],
+                              ]),
+                              if (sub != null && sub.isNotEmpty)
+                                Text(sub,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: _t(12.5,
+                                        color: _ink3, weight: FontWeight.w500)),
+                            ]),
+                      ),
+                      if (on)
+                        const Icon(Icons.check_rounded,
+                            color: _blue, size: 20.0),
+                    ]),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          const gridDel = SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            mainAxisSpacing: 10.0,
+            crossAxisSpacing: 10.0,
+            mainAxisExtent: 88.0,
+          );
+          // มีตัวแนะนำและยังไม่ค้นหา: หัวข้อ "แนะนำ" + ตัวแนะนำ · ที่เหลือหลังปุ่ม "ดู…อื่น ⌄"
+          Widget featuredView() {
+            final feat = [
+              for (final o in list)
+                if (st.featured.contains(o)) o
+            ];
+            final rest = [
+              for (final o in list)
+                if (!st.featured.contains(o)) o
+            ];
+            Widget grid(List<String> xs) => GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  padding: EdgeInsets.zero,
+                  gridDelegate: gridDel,
+                  itemCount: xs.length,
+                  itemBuilder: (_, i) => gridTile(xs[i]),
+                );
+            Widget head(String t) => Padding(
+                  padding: const EdgeInsets.fromLTRB(4.0, 4.0, 4.0, 8.0),
+                  child: Text(t,
+                      style: _t(13.0, color: _ink2, weight: FontWeight.w600)),
+                );
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(20.0, 4.0, 20.0, 24.0),
+              children: [
+                head('แนะนำ'),
+                grid(feat),
+                const SizedBox(height: 12.0),
+                if (!more)
+                  _Press(
+                    child: GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        set(() => more = true);
+                      },
+                      child: Container(
+                        height: 40.0,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: _panel,
+                          borderRadius: BorderRadius.circular(100.0),
+                          border: Border.all(color: const Color(0xFFC4C7CC)),
+                        ),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Text('ดู${st.short}อื่น',
+                              style: _t(13.0,
+                                  color: _inkTitle, weight: FontWeight.w600)),
+                          const SizedBox(width: 6.0),
+                          const Icon(Icons.keyboard_arrow_down_rounded,
+                              size: 18.0, color: _inkTitle),
+                        ]),
+                      ),
+                    ),
+                  )
+                else ...[
+                  head('${st.short}อื่น'),
+                  grid(rest),
+                ],
+              ],
+            );
+          }
+
           Widget listArea() => Expanded(
                 child: list.isEmpty
                     ? Center(
@@ -1112,227 +1277,147 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
                                 ),
                             ],
                           )
-                        // มีหมวดซ้าย = แถวเสมอ (กรองเหลือน้อยไม่สลับเป็นการ์ดครึ่งกว้าง)
-                        : cats.isNotEmpty ||
-                                list.any((o) =>
-                                    o
-                                        .replaceFirst(
-                                            RegExp(r'\s*\([^()]*\)\s*$'), '')
-                                        .length >
-                                    32)
-                            ? ListView.separated(
-                                controller: rowCtl.putIfAbsent(k, () {
-                                  // แถวละ ~57 (บรรทัดเดียว + เส้นคั่น) · เว้นแถวก่อนหน้าไว้ 1 แถว
-                                  final at = current == null
-                                      ? -1
-                                      : list.indexOf(current);
-                                  return ScrollController(
-                                      initialScrollOffset:
-                                          at <= 1 ? 0.0 : (at - 1) * 57.0);
-                                }),
-                                padding: const EdgeInsets.fromLTRB(
-                                    12.0, 4.0, 12.0, 24.0),
-                                itemCount: list.length,
-                                separatorBuilder: (_, __) => const Padding(
-                                  padding:
-                                      EdgeInsets.symmetric(horizontal: 12.0),
-                                  child: Divider(
-                                      height: 1.0,
-                                      thickness: 0.5,
-                                      color: Color(0xFFDADCE0)),
-                                ),
-                                itemBuilder: (_, i) {
-                                  final o = list[i];
-                                  final on = isOn(o);
-                                  final isNew = addNew && i == 0;
-                                  final codeM =
-                                      RegExp(r'^([A-Z0-9][A-Z0-9.\-]*) · (.*)$')
-                                          .firstMatch(o);
-                                  final code = codeM?.group(1) ?? codes?[o];
-                                  // ช่วงรหัสท้ายชื่อ "(V01-V89)" = ป้ายเล็กหลังชื่อ (ไม่ใช่วงเล็บในข้อความ)
-                                  final tagM = RegExp(
-                                          r'^(.*?)\s*\(([A-Z]\d{2}(?:-[A-Z]\d{2})?)\)\s*$')
-                                      .firstMatch(codeM?.group(2) ?? o);
-                                  final title = isNew
-                                      ? 'เพิ่ม "$o"'
-                                      : tagM?.group(1) ?? codeM?.group(2) ?? o;
-                                  final tag = tagM?.group(2);
-                                  return _Press(
-                                    child: Material(
-                                      color: on
-                                          ? _blue.withValues(alpha: 0.06)
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(12.0),
-                                      child: InkWell(
-                                        borderRadius:
-                                            BorderRadius.circular(12.0),
-                                        onTap: () => pick(o),
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 12.0, vertical: 16.0),
-                                          child: Row(children: [
-                                            if (code != null)
-                                              SizedBox(
-                                                width: 64.0,
-                                                child: Text(code,
-                                                    style: _num(15.0,
-                                                        color: on
-                                                            ? _blue
-                                                            : _inkTitle,
-                                                        weight:
-                                                            FontWeight.w700)),
-                                              ),
-                                            Expanded(
-                                                child: Row(children: [
-                                              Flexible(
-                                                child: Text(title,
-                                                    style: _t(16.0,
-                                                        color: on
-                                                            ? _blue
-                                                            : _inkTitle,
-                                                        weight: on
-                                                            ? FontWeight.w600
-                                                            : FontWeight.w500)),
-                                              ),
-                                              if (tag != null) ...[
-                                                const SizedBox(width: 8.0),
-                                                Container(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                      horizontal: 6.0,
-                                                      vertical: 1.0),
-                                                  decoration: BoxDecoration(
-                                                    color: _panelSoft,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            6.0),
-                                                  ),
-                                                  child: Text(tag,
-                                                      style: _num(11.5,
-                                                          color: _ink2,
-                                                          weight:
-                                                              FontWeight.w600)),
-                                                ),
-                                              ],
-                                            ])),
-                                            if (on)
-                                              const Icon(Icons.check_rounded,
-                                                  color: _blue, size: 22.0),
-                                          ]),
-                                        ),
-                                      ),
+                        // มีตัวแนะนำ (ยังไม่ค้นหา): หัวข้อแนะนำ + ดู…อื่น
+                        : st.featured.isNotEmpty && q.isEmpty && cats.isEmpty
+                            ? featuredView()
+                            // มีหมวดซ้าย = แถวเสมอ (กรองเหลือน้อยไม่สลับเป็นการ์ดครึ่งกว้าง)
+                            : cats.isNotEmpty ||
+                                    list.any((o) =>
+                                        o
+                                            .replaceFirst(
+                                                RegExp(r'\s*\([^()]*\)\s*$'),
+                                                '')
+                                            .length >
+                                        32)
+                                ? ListView.separated(
+                                    controller: rowCtl.putIfAbsent(k, () {
+                                      // แถวละ ~57 (บรรทัดเดียว + เส้นคั่น) · เว้นแถวก่อนหน้าไว้ 1 แถว
+                                      final at = current == null
+                                          ? -1
+                                          : list.indexOf(current);
+                                      return ScrollController(
+                                          initialScrollOffset:
+                                              at <= 1 ? 0.0 : (at - 1) * 57.0);
+                                    }),
+                                    padding: const EdgeInsets.fromLTRB(
+                                        12.0, 4.0, 12.0, 24.0),
+                                    itemCount: list.length,
+                                    separatorBuilder: (_, __) => const Padding(
+                                      padding: EdgeInsets.symmetric(
+                                          horizontal: 12.0),
+                                      child: Divider(
+                                          height: 1.0,
+                                          thickness: 0.5,
+                                          color: Color(0xFFDADCE0)),
                                     ),
-                                  );
-                                },
-                              )
-                            : GridView.builder(
-                                padding: const EdgeInsets.fromLTRB(
-                                    20.0, 4.0, 20.0, 24.0),
-                                gridDelegate:
-                                    const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 2,
-                                  mainAxisSpacing: 10.0,
-                                  crossAxisSpacing: 10.0,
-                                  mainAxisExtent: 88.0,
-                                ),
-                                itemCount: list.length,
-                                itemBuilder: (_, i) {
-                                  final o = list[i];
-                                  final del = o.startsWith('ลบ');
-                                  final on = isOn(o);
-                                  final isNew = addNew && i == 0;
-                                  // "รหัส · ชื่อ" = รหัสตัวหนาบน · "ไทย (English)" = ไทยบรรทัดหลัก English บรรทัดรอง
-                                  final codeM =
-                                      RegExp(r'^([A-Z0-9][A-Z0-9.\-]*) · (.*)$')
+                                    itemBuilder: (_, i) {
+                                      final o = list[i];
+                                      final on = isOn(o);
+                                      final isNew = addNew && i == 0;
+                                      final codeM = RegExp(
+                                              r'^([A-Z0-9][A-Z0-9.\-]*) · (.*)$')
                                           .firstMatch(o);
-                                  final code = codeM?.group(1) ?? codes?[o];
-                                  final rest = codeM?.group(2) ?? o;
-                                  final enM =
-                                      RegExp(r'^(.*?)\s*\(([^()]*)\)\s*$')
-                                          .firstMatch(rest);
-                                  final title = isNew
-                                      ? 'เพิ่ม "$o"'
-                                      : enM?.group(1) ?? rest;
-                                  final sub = isNew ? null : enM?.group(2);
-                                  final fg =
-                                      del ? _red : (on ? _blue : _inkTitle);
-                                  return _Press(
-                                    child: Material(
-                                      color: on
-                                          ? _blue.withValues(alpha: 0.04)
-                                          : _panel,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius:
-                                            BorderRadius.circular(14.0),
-                                        side: BorderSide(
-                                            color: on
-                                                ? _blue
-                                                : const Color(0xFFDADCE0),
-                                            width: on ? 1.0 : 0.5),
-                                      ),
-                                      child: InkWell(
-                                        customBorder: RoundedRectangleBorder(
+                                      final code = codeM?.group(1) ?? codes?[o];
+                                      // ช่วงรหัสท้ายชื่อ "(V01-V89)" = ป้ายเล็กหลังชื่อ (ไม่ใช่วงเล็บในข้อความ)
+                                      final tagM = RegExp(
+                                              r'^(.*?)\s*\(([A-Z]\d{2}(?:-[A-Z]\d{2})?)\)\s*$')
+                                          .firstMatch(codeM?.group(2) ?? o);
+                                      final title = isNew
+                                          ? 'เพิ่ม "$o"'
+                                          : tagM?.group(1) ??
+                                              codeM?.group(2) ??
+                                              o;
+                                      final tag = tagM?.group(2);
+                                      return _Press(
+                                        child: Material(
+                                          color: on
+                                              ? _blue.withValues(alpha: 0.06)
+                                              : Colors.transparent,
+                                          borderRadius:
+                                              BorderRadius.circular(12.0),
+                                          child: InkWell(
                                             borderRadius:
-                                                BorderRadius.circular(14.0)),
-                                        onTap: () => pick(o),
-                                        child: Padding(
-                                          padding: const EdgeInsets.fromLTRB(
-                                              14.0, 10.0, 10.0, 10.0),
-                                          child: Row(children: [
-                                            if (del) ...[
-                                              Icon(Icons.delete_outline_rounded,
-                                                  color: _red, size: 22.0),
-                                              const SizedBox(width: 10.0),
-                                            ],
-                                            Expanded(
-                                              child: Column(
-                                                  mainAxisAlignment:
-                                                      MainAxisAlignment.center,
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    if (code != null)
-                                                      Text(code,
-                                                          style: _num(12.5,
-                                                              color: on
-                                                                  ? _blue
-                                                                  : _ink3,
-                                                              weight: FontWeight
-                                                                  .w500)),
-                                                    Text(title,
-                                                        maxLines:
-                                                            sub != null ? 1 : 2,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: _t(15.0,
-                                                            color: fg,
-                                                            weight: on || del
+                                                BorderRadius.circular(12.0),
+                                            onTap: () => pick(o),
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 12.0,
+                                                      vertical: 16.0),
+                                              child: Row(children: [
+                                                if (code != null)
+                                                  SizedBox(
+                                                    width: 64.0,
+                                                    child: Text(code,
+                                                        style: _num(15.0,
+                                                            color: on
+                                                                ? _blue
+                                                                : _inkTitle,
+                                                            weight: FontWeight
+                                                                .w700)),
+                                                  ),
+                                                Expanded(
+                                                    child: Row(children: [
+                                                  Flexible(
+                                                    child: Text(title,
+                                                        style: _t(16.0,
+                                                            color: on
+                                                                ? _blue
+                                                                : _inkTitle,
+                                                            weight: on
                                                                 ? FontWeight
                                                                     .w600
                                                                 : FontWeight
                                                                     .w500)),
-                                                    if (sub != null &&
-                                                        sub.isNotEmpty)
-                                                      Text(sub,
-                                                          maxLines: 1,
-                                                          overflow: TextOverflow
-                                                              .ellipsis,
-                                                          style: _t(12.5,
-                                                              color: _ink3,
+                                                  ),
+                                                  if (tag != null) ...[
+                                                    const SizedBox(width: 8.0),
+                                                    Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 6.0,
+                                                          vertical: 1.0),
+                                                      decoration: BoxDecoration(
+                                                        color: _panelSoft,
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(6.0),
+                                                      ),
+                                                      child: Text(tag,
+                                                          style: _num(11.5,
+                                                              color: _ink2,
                                                               weight: FontWeight
-                                                                  .w500)),
-                                                  ]),
+                                                                  .w600)),
+                                                    ),
+                                                  ],
+                                                ])),
+                                                if (on)
+                                                  const Icon(
+                                                      Icons.check_rounded,
+                                                      color: _blue,
+                                                      size: 22.0),
+                                              ]),
                                             ),
-                                            if (on)
-                                              const Icon(Icons.check_rounded,
-                                                  color: _blue, size: 20.0),
-                                          ]),
+                                          ),
                                         ),
-                                      ),
+                                      );
+                                    },
+                                  )
+                                : GridView.builder(
+                                    padding: const EdgeInsets.fromLTRB(
+                                        20.0, 4.0, 20.0, 24.0),
+                                    gridDelegate:
+                                        const SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: 2,
+                                      mainAxisSpacing: 10.0,
+                                      crossAxisSpacing: 10.0,
+                                      mainAxisExtent: 88.0,
                                     ),
-                                  );
-                                },
-                              ),
+                                    itemCount: list.length,
+                                    itemBuilder: (_, i) => gridTile(list[i],
+                                        isNew: addNew && i == 0,
+                                        badge: st.featured.contains(list[i])),
+                                  ),
               );
           return SizedBox(
             height: MediaQuery.sizeOf(ctx).height * 0.7,
@@ -1912,7 +1997,13 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
       // ออกจาก ER (แสดงเป็น "จำหน่าย"): หน้าลงนัดติดตามต่อจากฟอร์ม
       // (ขั้นจำหน่ายของแพทย์ถูกเอาออก 2026-10-19 หน้าลงนัดเลยมาอยู่ที่พยาบาล 2026-11-27)
       if (_steps[step].$2 == 'ออกจาก ER') {
+        // เมนูย่อยนัดหมาย: หน้าแนะนำก่อนเสมอ (P4) แล้วค่อยหน้ารายการนัด
+        out.add(b('brief', {'title': 'นัดหมาย', 'appt_intro': true}));
         out.add(b('brief', {'title': 'นัดหมาย', 'appt': true}));
+        // หน้าที่ 2 ของเมนูย่อยนัดหมาย (stepper: นัดติดตาม | คำแนะนำ)
+        out.add(b('brief', {'title': 'คำแนะนำผู้ป่วย', 'appt_advice': true}));
+        // หน้าสรุปของเมนูย่อยนัดหมาย (ตรวจทานก่อนบันทึกนัด)
+        out.add(b('brief', {'title': 'สรุปนัดหมาย', 'appt_review': true}));
       }
       return _withReview(out, step, b);
     }
@@ -1945,7 +2036,13 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
       default:
         // จำหน่าย: หน้าลงนัดติดตาม ต่อจากฟอร์ม (แผงขวาลงข้อมูล · แท็บนัดหมายซ้ายแสดงผล)
         if (_steps[step].$2 == 'จำหน่าย') {
+          // เมนูย่อยนัดหมาย: หน้าแนะนำก่อนเสมอ (P4) แล้วค่อยหน้ารายการนัด
+          out.add(b('brief', {'title': 'นัดหมาย', 'appt_intro': true}));
           out.add(b('brief', {'title': 'นัดหมาย', 'appt': true}));
+          // หน้าที่ 2 ของเมนูย่อยนัดหมาย (stepper: นัดติดตาม | คำแนะนำ)
+          out.add(b('brief', {'title': 'คำแนะนำผู้ป่วย', 'appt_advice': true}));
+          // หน้าสรุปของเมนูย่อยนัดหมาย (ตรวจทานก่อนบันทึกนัด)
+          out.add(b('brief', {'title': 'สรุปนัดหมาย', 'appt_review': true}));
         }
         out.add(b('brief', {
           'title': 'สรุปก่อนจำหน่าย',
@@ -2016,7 +2113,10 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
         : (b.type == ErUiType.alert && b.str('level') == 'critical')
             ? -1
             // นัดหมาย: หลังฟอร์มจำหน่าย ก่อนสรุป
-            : b.data['appt'] == true
+            : b.data['appt'] == true ||
+                    b.data['appt_intro'] == true ||
+                    b.data['appt_advice'] == true ||
+                    b.data['appt_review'] == true
                 ? _uiOrder[ErUiType.orderSet]!
                 : _uiOrder[b.type]!;
     // stable sort
@@ -2454,8 +2554,16 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
           )
         else if (b.data['esi_ai'] == true)
           ('ESI แนะนำ', true)
+        // ✓ เมื่อมีนัดที่จะถึง หรือเลือกว่าไม่ต้องนัดติดตามแล้ว
+        else if (b.data['appt_intro'] == true)
+          ('แนะนำนัดหมาย', true)
         else if (b.data['appt'] == true)
-          ('นัดหมาย', true)
+          ('นัดติดตาม', _apptDecided(_caseP().hn))
+        else if (b.data['appt_advice'] == true)
+          ('คำแนะนำ', true)
+        // ชื่อ "สรุป" = กระดาษปลาย stepper (หน้าสรุปของเมนูย่อยนัดหมาย)
+        else if (b.data['appt_review'] == true)
+          ('สรุป', _apptDecided(_caseP().hn))
         else if (b.type == ErUiType.nextStep)
           ('สรุป', all)
         else
@@ -2498,18 +2606,73 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
 
   /// ขั้นนี้มี stepper ไหม (มากกว่า 1 หน้าไม่นับหน้าสรุป) · ใช้ทั้งตัว stepper และระยะบนของเนื้อหา
   bool _wfHasStepper(List<ErUiBlock> seq) =>
-      _pageMeta(seq).skip(1).where((m) => m.$1 != 'สรุป').length > 1;
+      _wfStepperMeta(seq).where((m) => m.$2.$1 != 'สรุป').length > 1;
+
+  /// หน้ารายการนัดของขั้นจำหน่าย (พยาบาล) · null = ขั้นนี้ไม่มี
+  int? _apptPageOf(List<ErUiBlock> seq) => _blockPageOf(seq, 'appt');
+
+  /// เมนูย่อย "นัดหมาย" บนราง = หน้าแนะนำนัดหมาย ถึงหน้ารายการนัด (แตะเมนูย่อย = หน้าแนะนำ)
+  int? _apptIntroPageOf(List<ErUiBlock> seq) =>
+      _blockPageOf(seq, 'appt_intro') ?? _apptPageOf(seq);
+
+  /// หน้าแรกของการ์ดที่มี data[key] == true
+  int? _blockPageOf(List<ErUiBlock> seq, String key) {
+    var p = 0;
+    for (final b in seq) {
+      if (b.data[key] == true) return p;
+      p += _pagesOf(b);
+    }
+    return null;
+  }
+
+  /// หน้าสุดท้ายของเมนูย่อยนัดหมาย (หน้าคำแนะนำ · ไม่มี = หน้านัดติดตาม)
+  int? _apptEndPageOf(List<ErUiBlock> seq) =>
+      _blockPageOf(seq, 'appt_review') ??
+      _blockPageOf(seq, 'appt_advice') ??
+      _apptPageOf(seq);
+
+  /// อยู่ในเมนูย่อยนัดหมาย (หน้าแนะนำ · นัดติดตาม · คำแนะนำ)
+  bool _inApptSub(List<ErUiBlock> seq, int page) {
+    final a = _apptIntroPageOf(seq), b = _apptEndPageOf(seq);
+    return a != null && b != null && page >= a && page <= b;
+  }
+
+  /// หน้าที่แสดงบน stepper: (หน้าที่, (ชื่อ, ครบ)) ไม่นับหน้าแนะนำ
+  /// ขั้นจำหน่าย: นัดหมายเป็นเมนูย่อยแยกบนราง (แบบเมนูย่อยอุบัติเหตุ) จึงไม่อยู่ใน stepper ของออกจาก ER
+  /// และหน้านัดหมาย (หน้าเดียว) ไม่มี stepper
+  List<(int, (String, bool))> _wfStepperMeta(List<ErUiBlock> seq) {
+    final all = [
+      for (final (k, m) in _pageMeta(seq).indexed)
+        if (k > 0) (k, m)
+    ];
+    if (_apptPageOf(seq) == null) return all;
+    final cur = _pageAt(seq);
+    if (_inApptSub(seq, cur)) {
+      // เมนูย่อยนัดหมาย: stepper ของตัวเอง (นัดติดตาม | คำแนะนำ) · หน้าแนะนำไม่มี stepper
+      final a = _apptIntroPageOf(seq)!;
+      if (cur == a) return const [];
+      return [
+        for (final e in all)
+          if (e.$1 > a && _inApptSub(seq, e.$1)) e
+      ];
+    }
+    return [
+      for (final e in all)
+        if (!_inApptSub(seq, e.$1)) e
+    ];
+  }
 
   Widget _pageStepper(List<ErUiBlock> seq, int page) {
-    // ตัดหน้าคำแนะนำออก: ช่องที่ k ของ stepper = หน้าที่ k+1
-    final meta = _pageMeta(seq).skip(1).toList();
-    final at = page - 1;
+    // ตัดหน้าคำแนะนำออก · ช่องที่ k ของ stepper = หน้าที่ shown[k].$1
+    final shown = _wfStepperMeta(seq);
+    final meta = [for (final e in shown) e.$2];
+    final at = shown.indexWhere((e) => e.$1 == page);
     // มีหน้าเดียว (ไม่นับหน้าสรุป) = ไม่ต้องมี stepper
     if (!_wfHasStepper(seq)) return const SizedBox.shrink();
     // ทุกขั้น (2026-10-20): stepper วงเลขอย่างเดียวแบบซักประวัติ ไม่มีชื่อหน้า
     // หน้าเยอะเกิน (> 8) ค่อยใช้แถบเลื่อนแบบเดิม
     if (meta.length <= 8) {
-      return _hxStepper(meta, at, onTap: (i) => _pageGo(seq, i + 1));
+      return _hxStepper(meta, at, onTap: (i) => _pageGo(seq, shown[i].$1));
     }
     return LayoutBuilder(builder: (context, box) {
       final avail = box.maxWidth - 32.0;
@@ -2538,7 +2701,7 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
                 cur ? _blue : (done ? _green.withValues(alpha: 0.7) : _line);
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => _pageGo(seq, i + 1),
+              onTap: () => _pageGo(seq, shown[i].$1),
               child: SizedBox(
                 width: w,
                 child: Padding(
@@ -2631,14 +2794,23 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
         seq.last.type == ErUiType.nextStep &&
         seq.last.data['review'] == true;
     final blocked = _wfNextBlocked(seq);
+    final subReview = _inApptSub(seq, page) ? _apptEndPageOf(seq) : null;
     return Row(children: [
       Expanded(child: _nextMain(seq, page, total)),
       _wfFootSide(
-          show: hasReview && page >= 1 && page < total - 1,
+          // หน้าแนะนำของเมนูย่อย (นัดหมาย) = หน้าแรกของเมนูย่อย ไม่มีปุ่มไปหน้าสรุป
+          show: hasReview &&
+              page >= 1 &&
+              page < total - 1 &&
+              !(_uiIdx < seq.length &&
+                  seq[_uiIdx].data['appt_intro'] == true) &&
+              // เมนูย่อยนัดหมาย: อยู่หน้าสรุปของเมนูย่อยแล้ว = ไม่มีปุ่ม
+              !(subReview != null && page == subReview),
           left: false,
           mainOn: !blocked,
+          // เมนูย่อยนัดหมาย = ไปหน้าสรุปของเมนูย่อย · อื่น ๆ = สรุปของทั้งขั้น
           child: _wfIconBtn(Icons.fact_check_outlined, 'ไปหน้าสรุป',
-              blocked ? null : () => _pageGo(seq, total - 1))),
+              blocked ? null : () => _pageGo(seq, subReview ?? total - 1))),
     ]);
   }
 
@@ -2652,12 +2824,52 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
         if (mounted) _pageGo(seq, 1);
       }, trailing: true);
     }
+    // หน้าคำแนะนำ: ตรวจทาน = หน้าสรุปของเมนูย่อยนัดหมาย (ไม่ข้ามไปสรุปของทั้งขั้น)
+    if (_uiIdx < seq.length && seq[_uiIdx].data['appt_advice'] == true) {
+      return _navBtn(
+          'ตรวจทาน', Icons.chevron_right_rounded, () => _pageGo(seq, page + 1),
+          trailing: true);
+    }
+    // หน้าสรุปนัดหมาย: ลงนัดอยู่ = บันทึก (ยังขาด = ไปช่องที่ขาด) · บันทึกแล้ว/ไม่มีการนัด = เสร็จ (ไปสรุปทั้งขั้น)
+    if (_uiIdx < seq.length && seq[_uiIdx].data['appt_review'] == true) {
+      if (_apptInline || _apptEditing) {
+        final n =
+            (_apptInline ? _apptInlineDraft() : _apptDraft!).missing.length;
+        final btn = _navBtn(
+            n == 0 ? 'บันทึกนัด' : 'ไปช่องที่ขาด ($n)',
+            n == 0 ? Icons.check_rounded : Icons.chevron_right_rounded,
+            _apptSave,
+            trailing: n != 0);
+        // ปุ่มบันทึก = จุดเริ่มพื้นเขียวของหน้าบันทึกสำเร็จ (_wfSaveBurst)
+        return n == 0 ? KeyedSubtree(key: _wfSaveBtnKey, child: btn) : btn;
+      }
+      // ไม่ได้ลงนัดอยู่: ตัดสินใจแล้ว (มีนัด/ไม่มีการนัด) = บันทึก + หน้าสำเร็จ · ยังไม่ตัดสินใจ = ไปหน้านัดติดตาม
+      if (!_apptDecided(_caseP().hn)) {
+        return _navBtn('ไปช่องที่ขาด (1)', Icons.chevron_right_rounded, () {
+          if (_apptPageOf(seq) case final pg?) _pageGo(seq, pg);
+        }, trailing: true);
+      }
+      return KeyedSubtree(
+          key: _wfSaveBtnKey,
+          child: _navBtn('บันทึก', Icons.check_rounded, _apptConfirm));
+    }
+    // หน้าแนะนำของเมนูย่อยนัดหมาย: เริ่มกรอก (แบบหน้าแนะนำของขั้น)
+    if (_uiIdx < seq.length && seq[_uiIdx].data['appt_intro'] == true) {
+      return _navBtn('เริ่มกรอก', Icons.chevron_right_rounded,
+          () => _pageGo(seq, page + 1),
+          trailing: true);
+    }
     if (page < total - 1) {
-      // หน้าถัดไปเป็นหน้าสรุป: บอกให้ชัดว่าไปตรวจทาน (แบบซักประวัติพยาบาล)
-      final toReview = page == total - 2 &&
-          seq.isNotEmpty &&
+      final hasReview = seq.isNotEmpty &&
           seq.last.type == ErUiType.nextStep &&
           seq.last.data['review'] == true;
+      // หน้าสุดท้ายของเมนูย่อย "ออกจาก ER" (ถัดไปเป็นหน้าแนะนำนัดหมาย) = ตรวจทาน
+      // ไม่ข้ามไปเมนูย่อยถัดไป (กฎเดียวกับเมนูย่อยอุบัติเหตุ) · นัดหมายเข้าจากเมนูย่อยบนราง
+      final subEnd = hasReview &&
+          _apptPageOf(seq) != null &&
+          _apptIntroPageOf(seq) == page + 1;
+      // หน้าถัดไปเป็นหน้าสรุป: บอกให้ชัดว่าไปตรวจทาน (แบบซักประวัติพยาบาล)
+      final toReview = subEnd || page == total - 2 && hasReview;
       // หัตถการ: ยังไม่มีรายการ = ปุ่มไปต่อกดไม่ได้ (ตรงกับ _wfNextBlocked)
       final noProc =
           (_steps[_speechStep].$2 == 'หัตถการ' && _procItems().isEmpty) ||
@@ -2669,7 +2881,9 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
       final next = _navBtn(
           toReview ? 'ตรวจทาน' : 'ถัดไป',
           Icons.chevron_right_rounded,
-          noProc || noSet ? null : () => _pageGo(seq, page + 1),
+          noProc || noSet
+              ? null
+              : () => _pageGo(seq, subEnd ? total - 1 : page + 1),
           trailing: true);
       // ปุ่มกลมไปหน้าสรุปอยู่ใน _nextBtn (งอกออก/หดกลับเข้าปุ่มหลัก)
       return next;
@@ -2919,10 +3133,15 @@ class _ListStep {
       this.tags,
       this.tagOf,
       this.setTag,
+      this.featured = const [],
       required this.current,
       required this.apply,
       this.page})
       : short = short ?? label;
+
+  /// ตัวเลือกแนะนำ (เช่น คลินิกตามโรคประจำตัว): ยังไม่ค้นหา = หัวข้อ "แนะนำ" + ตัวเลือกเหล่านี้
+  /// ที่เหลือซ่อนหลังปุ่ม "ดู…อื่น ⌄" · ค้นหา = ตารางเดียวทุกตัว ตัวแนะนำมีป้าย "แนะนำ"
+  final List<String> featured;
 
   /// หน้าเฉพาะของขั้นนี้แทนรายการตัวเลือก (เช่น แผ่นวันเวลา) · done = ไปขั้นถัดไป / ปิด
   final Widget Function(VoidCallback done)? page;

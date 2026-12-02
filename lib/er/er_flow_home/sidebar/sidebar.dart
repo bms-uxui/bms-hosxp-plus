@@ -1545,6 +1545,8 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                 _kpiOpen = kpi;
                 _detail = false;
                 _zoom = null;
+                // สลับเมนูซ้าย = ปิดการ์ดงานที่กางในตารางงานภาพรวม (กลับมาแล้วไม่ค้าง)
+                _tlReset();
               });
               _simulateLoad(const Duration(milliseconds: 500));
             }
