@@ -19,7 +19,16 @@ class WebIpadFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!enabled) return child;
+    // เว็บ: ไม่แสดงแถบเลื่อน (scrollbar) ทั้งแอป ให้เหมือนบนเครื่องจริง (ผู้ใช้ 2026-12-03)
+    // ยังเลื่อนด้วยล้อเมาส์/แทร็กแพดได้ตามปกติ
+    final body = kIsWeb
+        ? ScrollConfiguration(
+            behavior:
+                ScrollConfiguration.of(context).copyWith(scrollbars: false),
+            child: child,
+          )
+        : child;
+    if (!enabled) return body;
     final mq = MediaQuery.of(context);
     final device = Size(screen.width + bezel * 2, screen.height + bezel * 2);
     return ColoredBox(
@@ -53,7 +62,7 @@ class WebIpadFrame extends StatelessWidget {
                     viewPadding: EdgeInsets.zero,
                     viewInsets: EdgeInsets.zero,
                   ),
-                  child: SizedBox.fromSize(size: screen, child: child),
+                  child: SizedBox.fromSize(size: screen, child: body),
                 ),
               ),
             ),

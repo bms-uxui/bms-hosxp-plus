@@ -182,13 +182,12 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
       );
 
   /// มือถือ (หน้าค้นหาเต็มจอ): ช่องพิมพ์พื้นเทาอ่อนมุมมน + ไอคอนค้นหาข้างใน · อื่น ๆ = คืนตามเดิม
-  /// [onScan] = ไอคอนสแกนหน้าท้ายช่อง
   /// ขนาด/ตำแหน่งตรงกับช่องที่บินมาใน transition (_ptSearchFly) จะได้ต่อกันไม่กระโดด
-  Widget _searchPill(bool on, Widget child, {VoidCallback? onScan}) => !on
+  Widget _searchPill(bool on, Widget child) => !on
       ? child
       : Container(
           height: 44.0,
-          padding: const EdgeInsets.only(left: 14.0, right: 4.0),
+          padding: const EdgeInsets.only(left: 14.0, right: 14.0),
           decoration: BoxDecoration(
             color: _panelSoft,
             borderRadius: BorderRadius.circular(100.0),
@@ -197,20 +196,6 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
             const Icon(Icons.search_rounded, size: 20.0, color: _ink2),
             const SizedBox(width: 8.0),
             Expanded(child: child),
-            if (onScan != null)
-              Tooltip(
-                message: 'ค้นหาด้วยการสแกนหน้า',
-                child: InkResponse(
-                  onTap: onScan,
-                  radius: 20.0,
-                  child: const SizedBox(
-                    width: 36.0,
-                    height: 36.0,
-                    child: Icon(Icons.face_retouching_natural_rounded,
-                        size: 20.0, color: _blue),
-                  ),
-                ),
-              ),
           ]),
         );
 
@@ -220,25 +205,29 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
     final fs = 14.0 + 1.0 * t;
     return Positioned.fromRect(
       rect: r,
+      // ชั้น transition ไม่มี Material ครอบ: ไม่ครอบ = ตัวหนังสือขีดเส้นใต้เหลือง (ผู้ใช้ 2026-12-03)
       child: IgnorePointer(
-        child: Container(
-          padding: const EdgeInsets.only(left: 14.0, right: 14.0),
-          decoration: BoxDecoration(
-            color: _panelSoft,
-            borderRadius: BorderRadius.circular(r.height / 2),
-          ),
-          child: Row(children: [
-            const Icon(Icons.search_rounded, size: 20.0, color: _ink2),
-            const SizedBox(width: 8.0),
-            Expanded(
-              child: Text(text.isEmpty ? 'ค้นหาผู้ป่วย' : text,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: _t(fs,
-                      color: text.isEmpty ? _ink3 : _inkTitle,
-                      weight: FontWeight.w500)),
+        child: Material(
+          type: MaterialType.transparency,
+          child: Container(
+            padding: const EdgeInsets.only(left: 14.0, right: 14.0),
+            decoration: BoxDecoration(
+              color: _panelSoft,
+              borderRadius: BorderRadius.circular(r.height / 2),
             ),
-          ]),
+            child: Row(children: [
+              const Icon(Icons.search_rounded, size: 20.0, color: _ink2),
+              const SizedBox(width: 8.0),
+              Expanded(
+                child: Text(text.isEmpty ? 'ค้นหาผู้ป่วย' : text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _t(fs,
+                        color: text.isEmpty ? _ink3 : _inkTitle,
+                        weight: FontWeight.w500)),
+              ),
+            ]),
+          ),
         ),
       ),
     );
@@ -250,6 +239,8 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
   /// ลูกศรขึ้นลงเลือกแถว · Enter / แตะแถว = เปิดผู้ป่วย · ไม่พบ = ลงทะเบียนผู้ป่วยใหม่
   void _openPatientSearch() {
     final ctl = TextEditingController();
+    // มือถือ: คีย์บอร์ดขึ้นหลังท่าเปิดจบ (ไม่ให้ตารางข้างหลังหดและช่องค้นหากระตุกระหว่างลอย)
+    final focus = FocusNode();
     var q = '';
     // แถวที่เลือก (ลูกศรขึ้นลง) · -1 = ยังไม่เลือก ไม่มีแถวไฮไลต์ตั้งต้น
     var sel = -1;
@@ -272,33 +263,62 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
       barrierLabel: 'ปิดค้นหา',
       barrierColor: src != null ? Colors.transparent : const Color(0x590B1B3F),
       // ปรากฏนุ่ม: จาง + ขยายจาก 0.97 + ลอยขึ้น 8 px
-      transitionDuration: Duration(milliseconds: src != null ? 360 : 220),
+      transitionDuration: Duration(milliseconds: src != null ? 380 : 220),
       transitionBuilder: (ctx, a, _, child) {
         if (src != null) {
           final from = src!;
-          final m = Curves.easeInOutCubic.transform(a.value);
+          // ช่องค้นหาลอย: ออกตัวเร็วแล้วชะลอตอนถึงที่หมาย ทั้งเปิดและปิด (ปิด = ใช้ curve กลับด้าน ไม่ใช่เล่นย้อน)
+          // พื้นขาว: เปิด = ทับเสร็จครึ่งทาง · ปิด = ทับจนเกือบจบ (คีย์บอร์ดหุบ ตารางยืดกลับใต้พื้นขาว)
+          final rev = a.status == AnimationStatus.reverse;
+          final m = rev
+              ? 1.0 - Curves.fastOutSlowIn.transform(1.0 - a.value)
+              : Curves.fastOutSlowIn.transform(a.value);
+          final bg = Curves.easeOut
+              .transform((a.value / (rev ? 0.35 : 0.5)).clamp(0.0, 1.0));
           final size = MediaQuery.sizeOf(ctx);
           final pad = MediaQuery.paddingOf(ctx);
-          // ช่องค้นหาในหน้า: ขอบซ้าย 4 + ปุ่มย้อนกลับ 48 + 2 · ขวา 12 · บน safe + 8 + (48 − 44) / 2
+          // ช่องค้นหาในหน้า: ขอบซ้าย 4 + ปุ่มย้อนกลับ 48 + 2 · ขวา 12 + ปุ่มสแกนหน้า 44 + 8 · บน safe + 8 + (48 − 44) / 2
           final to = Rect.fromLTRB(
-              54.0, pad.top + 10.0, size.width - 12.0, pad.top + 54.0);
-          // เนื้อหาหน้า (ปุ่มย้อนกลับ ชิป รายชื่อ) จางขึ้นช่วงท้าย · ช่องที่บินมาซ่อนเมื่อของจริงขึ้นครบ
-          final fade = ((a.value - 0.6) / 0.4).clamp(0.0, 1.0);
+              54.0, pad.top + 10.0, size.width - 64.0, pad.top + 54.0);
+          // เนื้อหาหน้า (ปุ่มย้อนกลับ ชิป รายชื่อ) จางขึ้น + เลื่อนขึ้น 12 ช่วงครึ่งหลัง
+          // ช่องที่ลอยอยู่ชั้นบนสุดจนจบท่า แล้วสลับเป็นช่องจริงที่ตำแหน่งเดียวกันพอดี (ไม่ซ้อนจางสองชั้น)
+          // ปิด: เนื้อหาหายเร็วช่วงแรก (ก่อนช่องลอยออกห่างจากที่เดิม)
+          final fade = rev
+              ? ((a.value - 0.75) / 0.25).clamp(0.0, 1.0)
+              : Curves.easeOut
+                  .transform(((a.value - 0.45) / 0.55).clamp(0.0, 1.0));
           return Stack(children: [
-            // พื้นขาวเต็มจอจางขึ้น (ตารางข้างหลังค่อย ๆ หายไป)
             Positioned.fill(
               child: IgnorePointer(
-                child: ColoredBox(
-                    color: _panel.withValues(alpha: m.clamp(0.0, 1.0))),
+                child: ColoredBox(color: _panel.withValues(alpha: bg)),
               ),
             ),
-            if (a.value < 1.0) _ptSearchFly(from, to, m, q),
+            // ซ่อนช่องค้นหาต้นทางบนตารางตลอดท่า (ช่องที่ลอยคือตัวมันเอง) · จบท่าปิด = ช่องที่ลอยลงทับพอดีแล้วสลับคืน
+            // ไม่ซ่อน = ตอนเปิด/ปิดเห็นสองช่อง (ผู้ใช้ 2026-12-03) · พื้นรอบช่องบนตารางเป็นแผ่นขาว (_panel)
+            if (a.value > 0.0 && a.value < 1.0)
+              Positioned.fromRect(
+                rect: from.inflate(2.0),
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: _panel,
+                      borderRadius:
+                          BorderRadius.circular(from.height / 2 + 2.0),
+                    ),
+                  ),
+                ),
+              ),
             Positioned.fill(
               child: IgnorePointer(
                 ignoring: a.value < 0.9,
-                child: Opacity(opacity: fade, child: child),
+                child: Opacity(
+                  opacity: fade,
+                  child: Transform.translate(
+                      offset: Offset(0.0, 12.0 * (1.0 - fade)), child: child),
+                ),
               ),
             ),
+            if (a.value < 1.0) _ptSearchFly(from, to, m, q),
           ]);
         }
         final t = Curves.easeOutCubic.transform(a.value);
@@ -310,7 +330,7 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
           ),
         );
       },
-      pageBuilder: (ctx, _, __) => StatefulBuilder(builder: (ctx, set) {
+      pageBuilder: (ctx, anim, __) => StatefulBuilder(builder: (ctx, set) {
         final raw = q.trim();
         final key = raw.replaceAll(' ', '').toLowerCase();
         // คะแนนความตรง (น้อย = ตรงกว่า) + เหตุผลที่ตรง (ข้อมูลที่ไม่ได้โชว์อยู่แล้ว)
@@ -336,7 +356,9 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
           ];
           for (final t in clin) {
             if (t.replaceAll(' ', '').toLowerCase().contains(key)) {
-              return (3, t.length > 46 ? '${t.substring(0, 46)}…' : t);
+              // ตัดหน้าให้คำที่ตรงอยู่ต้น ๆ (ข้อความยาว คำที่ตรงอยู่ท้าย ๆ ไม่โดนตัดหาย) · ความยาวให้แถวตัด … เอง
+              final j = t.toLowerCase().indexOf(raw.toLowerCase());
+              return (3, j > 16 ? '…${t.substring(j - 12)}' : t);
             }
           }
           return null;
@@ -412,6 +434,28 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                 style: st.copyWith(backgroundColor: const Color(0xFFE3E6EC))),
             TextSpan(text: p.name.substring(i + raw.length)),
           ]));
+        }
+
+        // ข้อความที่ค้นเจอ (มือถือ): ไฮไลต์ส่วนที่ตรงคำค้น (ไม่สนตัวพิมพ์เล็กใหญ่) · ไม่เจอตรง ๆ = แสดงทั้งข้อความ
+        Widget hit(String t) {
+          final st = _t(13.0, color: _ink2, weight: FontWeight.w500);
+          final i =
+              raw.isEmpty ? -1 : t.toLowerCase().indexOf(raw.toLowerCase());
+          return Text.rich(
+              i < 0
+                  ? TextSpan(text: t)
+                  : TextSpan(children: [
+                      TextSpan(text: t.substring(0, i)),
+                      TextSpan(
+                          text: t.substring(i, i + raw.length),
+                          style: st.copyWith(
+                              color: _inkTitle,
+                              backgroundColor: const Color(0xFFE3E6EC))),
+                      TextSpan(text: t.substring(i + raw.length)),
+                    ]),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: st);
         }
 
         Widget tag(String t, Color c, Color bg) => Container(
@@ -496,6 +540,69 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                   ]),
                 ),
               ),
+            ),
+          );
+        }
+
+        // มือถือ (หน้าค้นหาเต็มจอ): แถวโล่ง ไม่มีกล่องป้าย (ผู้ใช้ 2026-12-03 "แถวรายชื่อรก")
+        // บรรทัด 1 = ชื่อ (บรรทัดเดียว) · เวลาที่อยู่ ER ชิดขวา
+        // บรรทัด 2 = HN + เตียง หรือ QN (ยังไม่มีเตียง) · ค้นเจอจากอาการ = "ตรงกับ …" สีน้ำเงิน
+        // สถานะไม่ซ้ำกับหัวกลุ่มช่วงงาน (ผู้ใช้ 2026-12-03) · แสดงเฉพาะกลุ่มที่ไม่ได้แยกตามช่วงงาน ([stage]: เปิดล่าสุด / ผลการค้นหา)
+        Widget rowPhone(_P p, {bool stage = false}) {
+          final w = p.waitMin >= 60
+              ? '${p.waitMin ~/ 60} ชม. ${p.waitMin % 60} นาที'
+              : '${p.waitMin} นาที';
+          final reason = why[p.hn];
+          return InkWell(
+            onTap: () => open(p),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16.0, 10.0, 16.0, 10.0),
+              child: Row(children: [
+                SizedBox(
+                    width: 44.0,
+                    height: 44.0,
+                    child: FittedBox(child: _rowAvatar(p))),
+                const SizedBox(width: 12.0),
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          Expanded(
+                            child: DefaultTextStyle.merge(
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                child: name(p)),
+                          ),
+                          const SizedBox(width: 8.0),
+                          Text(w,
+                              style: _t(12.5,
+                                  color: _ink3, weight: FontWeight.w500)),
+                        ]),
+                        const SizedBox(height: 3.0),
+                        Text.rich(
+                            TextSpan(children: [
+                              if (stage)
+                                TextSpan(
+                                    text: '${p.stage.label}   ',
+                                    style: _t(13.0,
+                                        color: _ink2, weight: FontWeight.w600)),
+                              TextSpan(
+                                  text: 'HN ${p.hn}   '
+                                      '${p.bed != null ? 'เตียง ${p.bed}' : 'QN ${_qn(p)}'}'),
+                            ]),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _t(13.0,
+                                color: _ink3, weight: FontWeight.w500)),
+                        // ค้นเจอจากอาการ/หมายเหตุ/วินิจฉัย: บรรทัดของตัวเอง (ไม่อัดท้าย HN จนโดนตัด ผู้ใช้ 2026-12-03)
+                        if (reason != null) ...[
+                          const SizedBox(height: 4.0),
+                          hit(reason),
+                        ],
+                      ]),
+                ),
+              ]),
             ),
           );
         }
@@ -596,7 +703,11 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                               if (full) ...[
                                 IconButton(
                                   tooltip: 'ย้อนกลับ',
-                                  onPressed: () => Navigator.of(ctx).pop(),
+                                  // หุบคีย์บอร์ดก่อน: ตารางยืดกลับระหว่างพื้นขาวยังทับอยู่
+                                  onPressed: () {
+                                    focus.unfocus();
+                                    Navigator.of(ctx).pop();
+                                  },
                                   icon: const Icon(Icons.arrow_back_rounded,
                                       size: 24.0, color: _inkTitle),
                                 ),
@@ -610,62 +721,72 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                               Expanded(
                                 // ลูกศรขึ้นลง (คีย์บอร์ด iPad) เลื่อนแถวที่เลือก
                                 // มือถือ: ช่องพื้นเทาอ่อนมุมมน ไอคอนค้นหาข้างใน
-                                child: _searchPill(full, onScan: () {
-                                  HapticFeedback.selectionClick();
-                                  Navigator.of(ctx).pop();
-                                  _startFaceScan();
-                                },
-                                    Focus(
-                                      onKeyEvent: (_, e) {
-                                        if (e is KeyUpEvent)
-                                          return KeyEventResult.ignored;
-                                        if (e.logicalKey ==
-                                                LogicalKeyboardKey.arrowDown &&
-                                            flat.isNotEmpty) {
-                                          set(() =>
-                                              sel = (sel + 1) % flat.length);
-                                          return KeyEventResult.handled;
-                                        }
-                                        if (e.logicalKey ==
-                                                LogicalKeyboardKey.arrowUp &&
-                                            flat.isNotEmpty) {
-                                          set(() => sel = sel <= 0
-                                              ? flat.length - 1
-                                              : sel - 1);
-                                          return KeyEventResult.handled;
-                                        }
-                                        return KeyEventResult.ignored;
-                                      },
-                                      child: TextField(
-                                        controller: ctl,
-                                        autofocus: true,
-                                        onChanged: (v) => set(() {
-                                          q = v;
-                                          sel = -1;
-                                        }),
-                                        onSubmitted: (_) {
-                                          // Enter: แถวที่เลือก หรือผลแรกเมื่อพิมพ์ค้นหา
-                                          final t = cur ??
-                                              (key.isNotEmpty && flat.isNotEmpty
-                                                  ? flat.first
-                                                  : null);
-                                          if (t != null) open(t);
-                                        },
-                                        style: _t(15.0,
-                                            color: _inkTitle,
-                                            weight: FontWeight.w500),
-                                        decoration: InputDecoration(
-                                          isDense: true,
-                                          border: InputBorder.none,
-                                          hintText: full
-                                              ? 'ค้นหาผู้ป่วย'
-                                              : 'ค้นหาชื่อ HN QN เตียง หรืออาการ',
-                                          hintStyle: _t(15.0,
-                                              color: _ink3,
-                                              weight: FontWeight.w500),
-                                        ),
-                                      ),
-                                    )),
+                                child: AnimatedBuilder(
+                                    // มือถือ: ช่องจริงขึ้นเมื่อท่าเปิดจบเท่านั้น ระหว่างเปิด/ปิดเห็นแค่ช่องที่ลอย (_ptSearchFly)
+                                    // ไม่งั้นตอนกดย้อนกลับเห็นสองช่อง (ผู้ใช้ 2026-12-03)
+                                    animation: anim,
+                                    builder: (_, w) => Opacity(
+                                        opacity: src == null || anim.isCompleted
+                                            ? 1.0
+                                            : 0.0,
+                                        child: w),
+                                    child: _searchPill(
+                                        full,
+                                        Focus(
+                                          onKeyEvent: (_, e) {
+                                            if (e is KeyUpEvent)
+                                              return KeyEventResult.ignored;
+                                            if (e.logicalKey ==
+                                                    LogicalKeyboardKey
+                                                        .arrowDown &&
+                                                flat.isNotEmpty) {
+                                              set(() => sel =
+                                                  (sel + 1) % flat.length);
+                                              return KeyEventResult.handled;
+                                            }
+                                            if (e.logicalKey ==
+                                                    LogicalKeyboardKey
+                                                        .arrowUp &&
+                                                flat.isNotEmpty) {
+                                              set(() => sel = sel <= 0
+                                                  ? flat.length - 1
+                                                  : sel - 1);
+                                              return KeyEventResult.handled;
+                                            }
+                                            return KeyEventResult.ignored;
+                                          },
+                                          child: TextField(
+                                            controller: ctl,
+                                            focusNode: focus,
+                                            autofocus: src == null,
+                                            onChanged: (v) => set(() {
+                                              q = v;
+                                              sel = -1;
+                                            }),
+                                            onSubmitted: (_) {
+                                              // Enter: แถวที่เลือก หรือผลแรกเมื่อพิมพ์ค้นหา
+                                              final t = cur ??
+                                                  (key.isNotEmpty &&
+                                                          flat.isNotEmpty
+                                                      ? flat.first
+                                                      : null);
+                                              if (t != null) open(t);
+                                            },
+                                            style: _t(15.0,
+                                                color: _inkTitle,
+                                                weight: FontWeight.w500),
+                                            decoration: InputDecoration(
+                                              isDense: true,
+                                              border: InputBorder.none,
+                                              hintText: full
+                                                  ? 'ค้นหาผู้ป่วย'
+                                                  : 'ค้นหาชื่อ HN QN เตียง หรืออาการ',
+                                              hintStyle: _t(15.0,
+                                                  color: _ink3,
+                                                  weight: FontWeight.w500),
+                                            ),
+                                          ),
+                                        ))),
                               ),
                               // ค้นหาด้วยการสแกนหน้า: ปิดหน้าค้นหาแล้วเปิดกล้องหน้า (ขั้นตอนเดียวกับปุ่ม "สแกนหน้า" หน้าแรก)
                               // ผลแสดงผู้ป่วยที่หน้าคล้ายให้ยืนยันก่อนเปิดเสมอ
@@ -704,6 +825,24 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                                     ),
                                   ),
                                 ),
+                              // มือถือ: ปุ่มสแกนหน้าแยกจากช่องค้นหา วงไอคอนเดียวกับหน้าภาพรวม (ผู้ใช้ 2026-12-03)
+                              if (full) ...[
+                                const SizedBox(width: 8.0),
+                                Tooltip(
+                                  message: 'ค้นหาด้วยการสแกนหน้า',
+                                  child: _Press(
+                                    radius: 100.0,
+                                    child: GestureDetector(
+                                      onTap: () {
+                                        HapticFeedback.selectionClick();
+                                        Navigator.of(ctx).pop();
+                                        _startFaceScan();
+                                      },
+                                      child: const _FaceScanIcon(size: 44.0),
+                                    ),
+                                  ),
+                                ),
+                              ],
                               if (!full)
                                 IconButton(
                                   tooltip: 'ปิด',
@@ -878,7 +1017,13 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                                                             identical(p, cur),
                                                         // ชุดแรกตอนเปิดไม่เล่น (genie จับภาพแถวครบ)
                                                         animate: gen > 1,
-                                                        child: row(p),
+                                                        child: full
+                                                            ? rowPhone(p,
+                                                                stage: title ==
+                                                                        'เปิดล่าสุด' ||
+                                                                    title ==
+                                                                        'ผลการค้นหา')
+                                                            : row(p),
                                                       ),
                                                   ],
                                                 ],
@@ -896,8 +1041,15 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
           ),
         );
       }),
-    ).whenComplete(
-        () => Future.delayed(const Duration(milliseconds: 600), ctl.dispose));
+    ).whenComplete(() => Future.delayed(const Duration(milliseconds: 600), () {
+          ctl.dispose();
+          focus.dispose();
+        }));
+    if (src != null) {
+      Future.delayed(const Duration(milliseconds: 400), () {
+        if (focus.context != null) focus.requestFocus();
+      });
+    }
   }
 
   /// อ่านขนาดตัวอักษรที่ตั้งไว้ (เรียกตอนเปิดหน้า พร้อมโหลดหมุด)

@@ -30,8 +30,9 @@ jobs:
 
       - run: flutter pub get
 
-      # --no-wasm-dry-run: ไม่ลองคอมไพล์ WebAssembly ซ้ำ (เว็บใช้ JavaScript อยู่ ผลเหมือนเดิม build เร็วขึ้น)
-      - run: flutter build web --release --base-href /bms-hosxp-plus/ --no-wasm-dry-run
+      # --no-wasm-dry-run: ไม่ลองคอมไพล์ WebAssembly ซ้ำ (เว็บใช้ JavaScript อยู่ ผลเหมือนเดิม)
+      # -t lib/main_er_web.dart: เว็บมีแค่ ER (erLogin, erFlowHome) คอมไพล์โค้ดน้อยลง build เร็วขึ้น ไฟล์เว็บเล็กลง
+      - run: flutter build web --release --base-href /bms-hosxp-plus/ --no-wasm-dry-run -t lib/main_er_web.dart
 
       # PostHog บนเว็บ: แทนรหัสใน index.html จาก Secrets (ไม่ได้ตั้ง = ไม่โหลด PostHog)
       - name: Inject PostHog keys
