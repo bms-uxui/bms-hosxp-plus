@@ -78,6 +78,8 @@ class _ErLoginWidgetState extends State<ErLoginWidget> {
   @override
   Widget build(BuildContext context) {
     final people = erStaff.where((u) => u.role == _role).toList();
+    final size = MediaQuery.sizeOf(context);
+    if (size.width < 600.0) return _phone(size, people);
     return Scaffold(
       backgroundColor: _panel,
       body: Stack(children: [
@@ -137,115 +139,10 @@ class _ErLoginWidgetState extends State<ErLoginWidget> {
                                   color: _ink3, weight: FontWeight.w500))),
                       const SizedBox(height: 22.0),
                       // บทบาท: pill เลือกได้ทีละอัน (เลือก = พื้นฟ้าอ่อน ตัวกรมท่าหนา)
-                      _Rise(
-                          index: 2,
-                          child: Wrap(spacing: 8.0, runSpacing: 8.0, children: [
-                            _rolePill(ErRole.doctor,
-                                Icons.medical_services_rounded, 'แพทย์ ER'),
-                            _rolePill(ErRole.nurse,
-                                Icons.health_and_safety_rounded, 'พยาบาล ER'),
-                            _rolePill(ErRole.triage, Icons.how_to_reg_rounded,
-                                'พยาบาลคัดกรอง'),
-                          ])),
+                      _Rise(index: 2, child: _roles(wrap: true)),
                       const SizedBox(height: 16.0),
                       // การ์ดเจ้าหน้าที่ของบทบาทที่เลือก: หัวการ์ด (ชื่อ + คำอธิบายบทบาท) · แถวละคน
-                      _Rise(
-                        index: 3,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: _panel,
-                            borderRadius: BorderRadius.circular(16.0),
-                            border: Border.all(
-                                color: const Color(0xFFDADCE0), width: 0.5),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                      16.0, 14.0, 16.0, 6.0),
-                                  child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text('เจ้าหน้าที่เวรเช้า',
-                                            style: _t(16.0,
-                                                weight: FontWeight.w700)),
-                                        const SizedBox(height: 2.0),
-                                        Text(_roleDesc[_role]!,
-                                            style: _t(12.0,
-                                                color: _ink3,
-                                                weight: FontWeight.w500)),
-                                      ]),
-                                ),
-                                // เปลี่ยนบทบาท = แถวรายชื่อเล่นเข้าใหม่ไล่ทีละแถว
-                                for (final (i, u) in people.indexed) ...[
-                                  if (i > 0)
-                                    const Divider(
-                                        height: 1.0,
-                                        indent: 72.0,
-                                        color: Color(0xFFEDEFF2)),
-                                  _Rise(
-                                    key: ValueKey('${_role.name}-${u.id}'),
-                                    index: 4 + i,
-                                    child: InkWell(
-                                      onTap: () => _enter(u),
-                                      child: Padding(
-                                        padding: const EdgeInsets.fromLTRB(
-                                            16.0, 12.0, 14.0, 12.0),
-                                        child: Row(children: [
-                                          CircleAvatar(
-                                              radius: 22.0,
-                                              backgroundImage:
-                                                  AssetImage(u.face)),
-                                          const SizedBox(width: 12.0),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(u.name,
-                                                    style: _t(14.5,
-                                                        weight:
-                                                            FontWeight.w700)),
-                                                Text(
-                                                    '${u.position.replaceAll(' · ', ' ')}  ${u.shift} น.',
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: _t(11.5,
-                                                        color: _ink3,
-                                                        weight:
-                                                            FontWeight.w500)),
-                                              ],
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8.0),
-                                          SizedBox(
-                                            width: 34.0,
-                                            height: 34.0,
-                                            child: DecoratedBox(
-                                              decoration: BoxDecoration(
-                                                color: _blue.withValues(
-                                                    alpha: 0.08),
-                                                shape: BoxShape.circle,
-                                              ),
-                                              child: const Icon(
-                                                  Icons.arrow_forward_rounded,
-                                                  size: 18.0,
-                                                  color: _blue),
-                                            ),
-                                          ),
-                                        ]),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                                const SizedBox(height: 4.0),
-                              ]),
-                        ),
-                      ),
+                      _staffCard(people),
                     ],
                   ),
                 ),
@@ -268,6 +165,203 @@ class _ErLoginWidgetState extends State<ErLoginWidget> {
                 ),
               ),
             ]),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  /// ปุ่มบทบาท: แท็บเล็ต = Wrap · มือถือ = แถวเลื่อนข้าง (ล้นขอบจอ ไม่ตกบรรทัด)
+  Widget _roles({required bool wrap}) {
+    final pills = [
+      _rolePill(ErRole.doctor, Icons.medical_services_rounded, 'แพทย์ ER'),
+      _rolePill(ErRole.nurse, Icons.health_and_safety_rounded, 'พยาบาล ER'),
+      _rolePill(ErRole.triage, Icons.how_to_reg_rounded, 'พยาบาลคัดกรอง'),
+    ];
+    if (wrap) return Wrap(spacing: 8.0, runSpacing: 8.0, children: pills);
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      clipBehavior: Clip.none,
+      child: Row(children: [
+        for (final (i, w) in pills.indexed) ...[
+          if (i > 0) const SizedBox(width: 8.0),
+          w,
+        ],
+      ]),
+    );
+  }
+
+  /// การ์ดเจ้าหน้าที่ของบทบาทที่เลือก: หัวการ์ด (ชื่อ + คำอธิบายบทบาท) · แถวละคน
+  Widget _staffCard(List<ErUser> people) => _Rise(
+        index: 3,
+        child: Container(
+          decoration: BoxDecoration(
+            color: _panel,
+            borderRadius: BorderRadius.circular(16.0),
+            border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 6.0),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('เจ้าหน้าที่เวรเช้า',
+                        style: _t(16.0, weight: FontWeight.w700)),
+                    const SizedBox(height: 2.0),
+                    Text(_roleDesc[_role]!,
+                        style: _t(12.0, color: _ink3, weight: FontWeight.w500)),
+                  ]),
+            ),
+            // เปลี่ยนบทบาท = แถวรายชื่อเล่นเข้าใหม่ไล่ทีละแถว
+            for (final (i, u) in people.indexed) ...[
+              if (i > 0)
+                const Divider(
+                    height: 1.0, indent: 72.0, color: Color(0xFFEDEFF2)),
+              _Rise(
+                key: ValueKey('${_role.name}-${u.id}'),
+                index: 4 + i,
+                child: InkWell(
+                  onTap: () => _enter(u),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16.0, 12.0, 14.0, 12.0),
+                    child: Row(children: [
+                      CircleAvatar(
+                          radius: 22.0, backgroundImage: AssetImage(u.face)),
+                      const SizedBox(width: 12.0),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(u.name,
+                                style: _t(14.5, weight: FontWeight.w700)),
+                            Text(
+                                '${u.position.replaceAll(' · ', ' ')}  ${u.shift} น.',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: _t(11.5,
+                                    color: _ink3, weight: FontWeight.w500)),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8.0),
+                      SizedBox(
+                        width: 34.0,
+                        height: 34.0,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: _blue.withValues(alpha: 0.08),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.arrow_forward_rounded,
+                              size: 18.0, color: _blue),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 4.0),
+          ]),
+        ),
+      );
+
+  /// มือถือ (กว้าง < 600): หัว = ป้ายแขวน + ดาว/แพทย์ย่อ (ErLoginShowcase เดิม ย่อ erLoginPhoneK)
+  /// แผ่นขาวมุมบนโค้งทับครึ่งล่างของภาพ: หัวข้อ · บทบาท (เลื่อนข้าง) · การ์ดเจ้าหน้าที่ · หมายเหตุ
+  /// (ผู้ใช้ 2026-12-03 "mobile responsive": แพทย์เคยทับหัวข้อ การ์ดล้นขวา)
+  Widget _phone(Size size, List<ErUser> people) {
+    const k = erLoginPhoneK;
+    final heroH = erLoginPhoneHeroH(size);
+    final boxH = erLoginPhoneBoxH(size);
+    final pad = MediaQuery.paddingOf(context);
+    return Scaffold(
+      backgroundColor: _panel,
+      body: Stack(children: [
+        // ดาว + แพทย์ + จุด halftone: กรอบเสมือนขนาด จอ/k ชิดขวาล่าง แล้วย่อรอบมุมขวาล่าง
+        Positioned(
+          left: 0.0,
+          top: 0.0,
+          width: size.width,
+          height: boxH,
+          child: Transform.scale(
+            scale: k,
+            alignment: Alignment.bottomRight,
+            child: OverflowBox(
+              alignment: Alignment.bottomRight,
+              minWidth: size.width / k,
+              maxWidth: size.width / k,
+              minHeight: boxH / k,
+              maxHeight: boxH / k,
+              child: const ErLoginShowcase(key: ValueKey('er-login-showcase')),
+            ),
+          ),
+        ),
+        Positioned(
+          right: 16.0,
+          top: pad.top + 8.0,
+          child: _Rise(
+            index: 0,
+            child: Image.asset('assets/images/app_launcher_icon.png',
+                width: 40.0, height: 40.0, filterQuality: FilterQuality.medium),
+          ),
+        ),
+        // ป้ายแขวนจากขอบบน (ใต้แถบสถานะ)
+        Positioned(
+          left: 20.0,
+          top: pad.top - 8.0,
+          child: const ErLoginSign(
+              key: ValueKey('er-login-sign'), cable: 36.0, rowH: 50.0),
+        ),
+        // แผ่นเนื้อหา: มุมบนโค้ง 28 · เงาบางขึ้นด้านบน แยกจากภาพ
+        Positioned(
+          left: 0.0,
+          right: 0.0,
+          top: heroH,
+          bottom: 0.0,
+          child: Container(
+            decoration: const BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28.0)),
+              boxShadow: [
+                BoxShadow(
+                    color: Color(0x1A0B1B3F),
+                    blurRadius: 24.0,
+                    offset: Offset(0.0, -6.0)),
+              ],
+            ),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(20.0, 24.0, 20.0, 16.0 + pad.bottom),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _Rise(
+                        index: 0,
+                        child: Text('เข้าสู่ระบบ',
+                            style: _t(26.0, weight: FontWeight.w700))),
+                    const SizedBox(height: 2.0),
+                    _Rise(
+                        index: 1,
+                        child: Text(
+                            'เลือกบทบาทและเจ้าหน้าที่เพื่อเริ่มงานในเวร',
+                            style: _t(13.5,
+                                color: _ink3, weight: FontWeight.w500))),
+                    const SizedBox(height: 18.0),
+                    _Rise(index: 2, child: _roles(wrap: false)),
+                    const SizedBox(height: 14.0),
+                    _staffCard(people),
+                    const SizedBox(height: 16.0),
+                    _Rise(
+                      index: 7,
+                      child: Text(
+                          'หน้าจำลองสำหรับออกแบบ ไม่ใช้ Provider ID หรือ PIN จริง',
+                          style:
+                              _t(11.0, color: _ink3, weight: FontWeight.w500)),
+                    ),
+                  ]),
+            ),
           ),
         ),
       ]),

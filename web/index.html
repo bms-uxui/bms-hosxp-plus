@@ -95,11 +95,12 @@
       if (!window.__erDeviceShell) return;
       // ขนาดจอ (px) · มือถือ = iPhone 16e · แท็บเล็ต = iPad mini
       var DEV = {
-        mobile:    { w: 390,  h: 844,  bez: 12, r: 52, label: 'มือถือ',
+        // top/bottom = safe area ของเครื่องจริง (แถบสถานะ / แถบโฮม) · แอปเว้นตามนี้ (?shell=1 → lib/web_ipad_frame.dart)
+        mobile:    { w: 390,  h: 844,  bez: 12, r: 52, top: 47, bottom: 34, notch: true, label: 'มือถือ',
                      icon: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>' },
-        portrait:  { w: 744,  h: 1133, bez: 14, r: 36, label: 'แท็บเล็ตแนวตั้ง',
+        portrait:  { w: 744,  h: 1133, bez: 14, r: 36, top: 24, bottom: 20, label: 'แท็บเล็ตแนวตั้ง',
                      icon: '<rect x="4.5" y="2.5" width="15" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>' },
-        landscape: { w: 1133, h: 744,  bez: 14, r: 36, label: 'แท็บเล็ตแนวนอน',
+        landscape: { w: 1133, h: 744,  bez: 14, r: 36, top: 24, bottom: 20, label: 'แท็บเล็ตแนวนอน',
                      icon: '<rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M18.5 10.5v3"/>' }
       };
       var cur = 'landscape';
@@ -122,7 +123,16 @@
         '#erFrame{position:absolute;left:0;top:0;transform-origin:0 0;background:#1C1F26;',
         'box-shadow:0 24px 60px rgba(11,27,63,.18),inset 0 0 0 1.5px #3A3F4A;transition:border-radius .2s}',
         '#erScreen{position:absolute;overflow:hidden;background:#F0F4F9}',
-        '#erScreen iframe{display:block;width:100%;height:100%;border:0}'
+        '#erScreen iframe{display:block;width:100%;height:100%;border:0}',
+        // แถบสถานะจำลอง (ทับบนแอป แตะทะลุได้) · รอยบากมือถือ · แถบโฮม
+        '#erStatus{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;justify-content:space-between;',
+        'pointer-events:none;color:#0B0B0C;font-family:-apple-system,"SF Pro Text",system-ui,sans-serif;font-weight:600;z-index:2}',
+        '#erStatus .ic{display:flex;align-items:center;gap:6px}',
+        '#erStatus svg{display:block}',
+        '#erNotch{position:absolute;top:0;left:50%;transform:translateX(-50%);width:162px;height:32px;background:#000;',
+        'border-radius:0 0 20px 20px;pointer-events:none;z-index:3}',
+        '#erHome{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);height:5px;border-radius:100px;',
+        'background:rgba(0,0,0,.85);pointer-events:none;z-index:3}'
       ].join('');
       document.head.appendChild(css);
 
@@ -151,8 +161,46 @@
       // ?frame=0 = ปิดกรอบ iPad ในแอป (lib/web_ipad_frame.dart) เพราะกรอบอุปกรณ์อยู่ที่หน้านี้แล้ว
       var src = new URL(location.href);
       src.searchParams.set('frame', '0');
+      // ?shell=1 = แอปเว้นขอบบน/ล่างเท่าแถบสถานะ/แถบโฮมของเครื่องที่จำลอง
+      src.searchParams.set('shell', '1');
       ifr.src = src.pathname + src.search + src.hash;
-      screenEl.appendChild(ifr); frame.appendChild(screenEl); box.appendChild(frame); stage.appendChild(box);
+      var status = document.createElement('div'); status.id = 'erStatus';
+      var notch = document.createElement('div'); notch.id = 'erNotch';
+      var home = document.createElement('div'); home.id = 'erHome';
+      screenEl.appendChild(ifr); screenEl.appendChild(status); screenEl.appendChild(notch); screenEl.appendChild(home);
+      frame.appendChild(screenEl); box.appendChild(frame); stage.appendChild(box);
+
+      // ไอคอนแถบสถานะ (สัญญาณ · Wi-Fi · แบตเตอรี่)
+      var SIG = '<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/>' +
+        '<rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>';
+      var WIFI = '<svg width="17" height="12" viewBox="0 0 17 12" fill="currentColor"><path d="M8.5 2.3c2.4 0 4.6.9 6.2 2.5l1.1-1.1A10.3 10.3 0 0 0 8.5.7 10.3 10.3 0 0 0 1.2 3.7l1.1 1.1A8.7 8.7 0 0 1 8.5 2.3z"/>' +
+        '<path d="M8.5 5.6c1.5 0 2.9.6 3.9 1.6l1.1-1.1a7.1 7.1 0 0 0-10 0l1.1 1.1c1-1 2.4-1.6 3.9-1.6z"/><path d="M8.5 8.9c.6 0 1.2.2 1.6.7l-1.6 1.7-1.6-1.7c.4-.5 1-.7 1.6-.7z"/></svg>';
+      var BAT = '<svg width="27" height="13" viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.5" fill="none" stroke="currentColor" stroke-opacity=".4"/>' +
+        '<rect x="2" y="2" width="20" height="9" rx="2" fill="currentColor"/><path d="M25 4.5v4c.8-.3 1.3-1.1 1.3-2s-.5-1.7-1.3-2z" fill="currentColor" fill-opacity=".4"/></svg>';
+      function hhmm() {
+        var d = new Date();
+        return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      }
+      function paintStatus() {
+        var d = DEV[cur];
+        status.style.height = d.top + 'px';
+        if (d.notch) {
+          // มือถือ: เวลาซ้าย ไอคอนขวา อยู่ใน "หู" สองข้างของรอยบาก
+          status.style.padding = '0 26px 0 40px';
+          status.style.fontSize = '16px';
+          status.innerHTML = '<span>' + hhmm() + '</span><span class="ic">' + SIG + WIFI + BAT + '</span>';
+        } else {
+          // แท็บเล็ต: เวลา + วันที่ซ้าย · Wi-Fi + แบตเตอรี่ขวา
+          var day = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+          status.style.padding = '0 20px';
+          status.style.fontSize = '12px';
+          status.innerHTML = '<span>' + hhmm() + '&nbsp;&nbsp;' + day + '</span><span class="ic">' + WIFI +
+            '<span>100%</span>' + BAT + '</span>';
+        }
+        notch.style.display = d.notch ? 'block' : 'none';
+        home.style.width = (d.notch ? 134 : 200) + 'px';
+      }
+      setInterval(paintStatus, 15000);
 
       function fit() {
         var d = DEV[cur], fw = d.w + d.bez * 2, fh = d.h + d.bez * 2;
@@ -169,6 +217,7 @@
         cur = k;
         try { localStorage.setItem('erDevice', k); } catch (e) {}
         [].forEach.call(seg.children, function (b) { b.setAttribute('aria-pressed', b.dataset.k === k); });
+        paintStatus();
         fit();
       }
       // ที่อยู่หน้าในแอปเปลี่ยน = อัปเดต URL หน้านอก (รีเฟรชแล้วกลับหน้าเดิม)
@@ -176,6 +225,7 @@
         try {
           var l = new URL(ifr.contentWindow.location.href);
           l.searchParams.delete('frame');
+          l.searchParams.delete('shell');
           var u = l.pathname + l.search + l.hash;
           if (u !== location.pathname + location.search + location.hash) history.replaceState(null, '', u);
         } catch (e) {}

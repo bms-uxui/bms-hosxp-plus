@@ -1053,7 +1053,7 @@ class _ErLoginShowcaseState extends State<ErLoginShowcase>
               final ks = seg(0.0, 0.45, Curves.easeOutBack),
                   ka = seg(0.0, 0.25),
                   kd = seg(0.35, 0.9);
-              final starRect = erLoginStarRect(box.biggest);
+              final starRect = _erLoginStarRaw(box.biggest);
               if (_dotsFor != box.biggest) {
                 _dotsFor = box.biggest;
                 _dots = _buildDots(box.biggest, starRect);
@@ -1243,7 +1243,24 @@ class _HalftoneEcho extends CustomPainter {
 }
 
 /// ตำแหน่งดาว Star of Life บนหน้าแรก ER (กรอบ 720 ล้นขอบขวา/ล่าง 140 · ขอบ vector ตาม Figma)
+/// มือถือ (กว้าง < 600): ภาพดาว + แพทย์เป็นหัวหน้า ย่อ [erLoginPhoneK] ชิดขวาล่างของกรอบสูง [erLoginPhoneBoxH]
+/// แผ่นเนื้อหาเริ่มที่ [erLoginPhoneHeroH] ทับครึ่งล่างของภาพ (แพทย์โผล่จากหลังแผ่น) ผู้ใช้ 2026-12-03 "mobile responsive"
+const double erLoginPhoneK = 0.5;
+double erLoginPhoneHeroH(Size size) =>
+    (size.height * 0.42).clamp(300.0, 420.0).toDouble();
+double erLoginPhoneBoxH(Size size) => erLoginPhoneHeroH(size) + 140.0;
+
+/// กรอบดาวบนจอ (ใช้กับ transition เข้าแอป) · มือถือ = ตำแหน่งหลังย่อ (จุดบนจอ = k × จุดในกรอบเสมือน)
 Rect erLoginStarRect(Size size) {
+  if (size.width < 600.0) {
+    const k = erLoginPhoneK;
+    final r = _erLoginStarRaw(Size(size.width / k, erLoginPhoneBoxH(size) / k));
+    return Rect.fromLTRB(r.left * k, r.top * k, r.right * k, r.bottom * k);
+  }
+  return _erLoginStarRaw(size);
+}
+
+Rect _erLoginStarRaw(Size size) {
   final ox = size.width - 580.0, oy = size.height - 580.0;
   return Rect.fromLTWH(ox + 720.0 * 0.0069, oy + 720.0 * 0.004,
       720.0 * (1 - 0.0069 - 0.0017), 720.0 * (1 - 0.004 - 0.0048));

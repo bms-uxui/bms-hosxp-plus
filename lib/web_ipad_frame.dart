@@ -17,6 +17,11 @@ class WebIpadFrame extends StatelessWidget {
   static final bool enabled =
       kIsWeb && Uri.base.queryParameters['frame'] != '0';
 
+  /// อยู่ในหน้าเลือกอุปกรณ์ (web/index.html เปิดด้วย ?shell=1): จำลอง safe area ของเครื่องจริง
+  /// มือถือ (ด้านสั้น < 600) = บน 47 ล่าง 34 แบบ iPhone 16e · แท็บเล็ต = บน 24 ล่าง 20 แบบ iPad mini
+  /// หน้าเว็บวาดแถบสถานะ/รอยบาก/แถบโฮมทับไว้ แอปจึงเว้นที่เหมือนบนเครื่อง (ผู้ใช้ 2026-12-03)
+  static final bool _shell = kIsWeb && Uri.base.queryParameters['shell'] == '1';
+
   @override
   Widget build(BuildContext context) {
     // เว็บ: ไม่แสดงแถบเลื่อน (scrollbar) ทั้งแอป ให้เหมือนบนเครื่องจริง (ผู้ใช้ 2026-12-03)
@@ -28,6 +33,16 @@ class WebIpadFrame extends StatelessWidget {
             child: child,
           )
         : child;
+    if (_shell) {
+      final mq = MediaQuery.of(context);
+      final phone = mq.size.shortestSide < 600.0;
+      final safe = EdgeInsets.only(
+          top: phone ? 47.0 : 24.0, bottom: phone ? 34.0 : 20.0);
+      return MediaQuery(
+        data: mq.copyWith(padding: safe, viewPadding: safe),
+        child: body,
+      );
+    }
     if (!enabled) return body;
     final mq = MediaQuery.of(context);
     final device = Size(screen.width + bezel * 2, screen.height + bezel * 2);
