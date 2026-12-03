@@ -51,12 +51,26 @@
 
   <link rel="manifest" href="manifest.json">
 
+  <!-- ตัวเลือกอุปกรณ์ (เว็บบนจอคอม): หน้านอกสุด = กรอบอุปกรณ์ + ปุ่มเลือก มือถือ/แท็บเล็ตแนวตั้ง/แนวนอน
+       แอปจริงรันใน iframe ขนาดเท่าอุปกรณ์ (URL เดียวกัน) · ใน iframe, จอเล็ก/จอสัมผัส หรือ ?device=off = รันแอปเต็มหน้าตามเดิม -->
+  <script>
+    (function () {
+      var inFrame = false;
+      try { inFrame = window.self !== window.top; } catch (e) { inFrame = true; }
+      var off = new URLSearchParams(location.search).get('device') === 'off';
+      var coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      var wide = window.innerWidth >= 900;
+      window.__erDeviceShell = !inFrame && !off && wide && !coarse;
+    })();
+  </script>
+
   <!-- PostHog (เว็บ): posthog_flutter บนเว็บใช้ posthog-js ตัวนี้ (setup ใน Dart ไม่ทำงานบนเว็บ)
        รหัสถูกแทนที่ตอน deploy จาก GitHub Secrets · ไม่มีรหัส (รันในเครื่อง) = ไม่โหลด PostHog
        Flutter วาดทั้งหน้าลง canvas: heatmap = พิกัดคลิก · replay ต้องอัด canvas
        ข้อมูลบนเว็บเป็นข้อมูลจำลอง = ไม่ซ่อนข้อความใน replay -->
   <script>
     (function () {
+      if (window.__erDeviceShell) return; // หน้ากรอบอุปกรณ์ไม่นับ: แอปใน iframe นับเอง
       var token = '__POSTHOG_TOKEN__';
       var host = '__POSTHOG_HOST__';
       if (token.indexOf('phc_') !== 0) return;
@@ -76,6 +90,100 @@
   
 </head>
 <body>
+  <script>
+    (function () {
+      if (!window.__erDeviceShell) return;
+      // ขนาดจอ (px) · มือถือ = iPhone 16e · แท็บเล็ต = iPad mini
+      var DEV = {
+        mobile:    { w: 390,  h: 844,  bez: 12, r: 52, label: 'มือถือ',
+                     icon: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>' },
+        portrait:  { w: 744,  h: 1133, bez: 14, r: 36, label: 'แท็บเล็ตแนวตั้ง',
+                     icon: '<rect x="4.5" y="2.5" width="15" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>' },
+        landscape: { w: 1133, h: 744,  bez: 14, r: 36, label: 'แท็บเล็ตแนวนอน',
+                     icon: '<rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M18.5 10.5v3"/>' }
+      };
+      var cur = 'landscape';
+      try { var saved = localStorage.getItem('erDevice'); if (DEV[saved]) cur = saved; } catch (e) {}
+
+      var css = document.createElement('style');
+      css.textContent = [
+        'html,body{margin:0;height:100%;overflow:hidden;background:#F0F4F9;',
+        'font-family:"Noto Sans Thai","IBM Plex Sans Thai",system-ui,-apple-system,"Segoe UI",sans-serif;}',
+        '#erBar{position:fixed;top:16px;left:0;right:0;display:flex;justify-content:center;z-index:2}',
+        '#erSeg{display:flex;gap:2px;padding:4px;background:#fff;border:0.5px solid #DADCE0;border-radius:100px;',
+        'box-shadow:0 6px 20px rgba(11,27,63,.08)}',
+        '#erSeg button{display:flex;align-items:center;gap:6px;height:36px;padding:0 16px;border:0;border-radius:100px;',
+        'background:transparent;color:#474C52;font-family:inherit;font-size:14px;font-weight:500;line-height:1;cursor:pointer;transition:background .2s,color .2s}',
+        '#erSeg button:hover{background:#F0F4F9}',
+        '#erSeg button[aria-pressed="true"]{background:rgba(0,27,124,.10);color:#001B7C;font-weight:700}',
+        '#erSeg svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}',
+        '#erStage{position:fixed;left:0;right:0;top:72px;bottom:0;display:flex;align-items:center;justify-content:center}',
+        '#erBox{position:relative}',
+        '#erFrame{position:absolute;left:0;top:0;transform-origin:0 0;background:#1C1F26;',
+        'box-shadow:0 24px 60px rgba(11,27,63,.18),inset 0 0 0 1.5px #3A3F4A;transition:border-radius .2s}',
+        '#erScreen{position:absolute;overflow:hidden;background:#F0F4F9}',
+        '#erScreen iframe{display:block;width:100%;height:100%;border:0}'
+      ].join('');
+      document.head.appendChild(css);
+
+      var bar = document.createElement('div');
+      bar.id = 'erBar';
+      var seg = document.createElement('div');
+      seg.id = 'erSeg';
+      seg.setAttribute('role', 'group');
+      seg.setAttribute('aria-label', 'เลือกอุปกรณ์');
+      Object.keys(DEV).forEach(function (k) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.k = k;
+        b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + DEV[k].icon + '</svg>' + DEV[k].label;
+        b.onclick = function () { set(k); };
+        seg.appendChild(b);
+      });
+      bar.appendChild(seg);
+
+      var stage = document.createElement('div'); stage.id = 'erStage';
+      var box = document.createElement('div'); box.id = 'erBox';
+      var frame = document.createElement('div'); frame.id = 'erFrame';
+      var screenEl = document.createElement('div'); screenEl.id = 'erScreen';
+      var ifr = document.createElement('iframe');
+      ifr.title = 'HOSxP Plus';
+      ifr.src = location.pathname + location.search + location.hash;
+      screenEl.appendChild(ifr); frame.appendChild(screenEl); box.appendChild(frame); stage.appendChild(box);
+
+      function fit() {
+        var d = DEV[cur], fw = d.w + d.bez * 2, fh = d.h + d.bez * 2;
+        var s = Math.min(1, (window.innerWidth - 48) / fw, (window.innerHeight - 72 - 24) / fh);
+        frame.style.width = fw + 'px'; frame.style.height = fh + 'px';
+        frame.style.borderRadius = d.r + 'px';
+        frame.style.transform = 'scale(' + s + ')';
+        screenEl.style.left = screenEl.style.top = d.bez + 'px';
+        screenEl.style.width = d.w + 'px'; screenEl.style.height = d.h + 'px';
+        screenEl.style.borderRadius = (d.r - d.bez) + 'px';
+        box.style.width = fw * s + 'px'; box.style.height = fh * s + 'px';
+      }
+      function set(k) {
+        cur = k;
+        try { localStorage.setItem('erDevice', k); } catch (e) {}
+        [].forEach.call(seg.children, function (b) { b.setAttribute('aria-pressed', b.dataset.k === k); });
+        fit();
+      }
+      // ที่อยู่หน้าในแอปเปลี่ยน = อัปเดต URL หน้านอก (รีเฟรชแล้วกลับหน้าเดิม)
+      setInterval(function () {
+        try {
+          var l = ifr.contentWindow.location, u = l.pathname + l.search + l.hash;
+          if (u !== location.pathname + location.search + location.hash) history.replaceState(null, '', u);
+        } catch (e) {}
+      }, 800);
+      window.addEventListener('resize', fit);
+
+      document.addEventListener('DOMContentLoaded', function () {
+        document.body.appendChild(bar);
+        document.body.appendChild(stage);
+        set(cur);
+      });
+    })();
+  </script>
   
   
   
