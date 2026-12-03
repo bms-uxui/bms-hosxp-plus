@@ -19,6 +19,13 @@ DateTime _ptFabAt = DateTime(2000);
 /// ภาพรวมแนวตั้ง: แท็บ "สถิติ" เลือกอยู่ (false = ผู้ป่วย)
 bool _ptStatsTab = false;
 
+/// เมนูลัดใต้ hero กางอยู่ (ลูกศร ⌄ หุบ/กาง)
+bool _ptMenuOpen = true;
+
+/// เมนูลัดกางแค่ไหน (0 หุบ · 1 กาง) ไล่ค่าตอนกดหุบ/กาง (ผู้ใช้ 2026-12-03 "ตอนหุบเมนูลัดไม่มี motion")
+double _ptMenuK = 1.0;
+int _ptMenuSeq = 0;
+
 extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
   bool get _portrait => MediaQuery.sizeOf(context).width < _ptBreak;
 
@@ -29,7 +36,17 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
   bool get _ptPhone => MediaQuery.sizeOf(context).width < 600.0;
 
   /// ความสูงหัว story ภาพรวม: มือถือ (ฉากขวาซ่อน เนื้อหาชิดบน) = 270 (คำอธิบาย 2 บรรทัด + แถวการ์ดเต็มจอพร้อมเงา) · อื่น ๆ = 296 ตามเดิม
-  double get _ovHeroH => _ptPhone ? 270.0 : 296.0;
+  /// แนวตั้ง: + การ์ดเมนูใต้ hero ([_ptMenuH]) หุบไปพร้อม hero
+  /// มือถือ 210 (ไทล์ย่อ + วง 124 ผู้ใช้ 2026-12-03 "compact view") · อื่น ๆ = 296
+  // มือถือ 187: เนื้อหาเริ่มบน 0 (ตัวบอกรอบอยู่ใต้ชื่อหน้าแล้ว) + ข้อความถึงไทล์ +2 (ผู้ใช้ 2026-12-03 gap y)
+  double get _ovHeroH => (_ptPhone ? 187.0 : 296.0) + _ptMenuH;
+
+  /// เมนูลัดใต้ hero แทน FAB (ผู้ใช้ 2026-12-03 Figma wireframe node 1408:54)
+  /// หัว 36 + แถวปุ่มวง 48 + ชื่อ (กาง) · หุบ = เหลือหัว · แนวนอน = 0
+  // จังหวะแนวตั้ง 16 (ผู้ใช้ 2026-12-03 "check gap y padding consistency"):
+  // ไทล์ hero → ชื่อเมนูลัด 16 · ชื่อ → ยอดไอคอนลอย 16 · การ์ดเมนู → แท็บ 16
+  // หัว 24 + ช่องไอคอนลอย 29 + แผ่นแฟ้ม 74 + ล่าง 12 (แท็บเว้นบนเองอีก 4)
+  double get _ptMenuH => _portrait ? 36.0 + 103.0 * _ptMenuK : 0.0;
 
   /// หน้าหลักแนวตั้ง (ไม่ใช่หน้าผู้ป่วย/ลงทะเบียน/สแกนหน้า) ต่อขึ้นถึงขอบบนจอได้
   /// ใช้คู่กับ SafeArea(top: !_ptEdge) ใน er_flow_home_widget.dart (รออนุญาตแก้ไฟล์นั้น)
@@ -69,6 +86,7 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
               // ลากเลื่อนลง = ซ่อน · เลื่อนขึ้น = แสดง · หยุดเลื่อน 0.5 วิ = แสดงกลับ (ผู้ใช้ 2026-12-02)
               onNotification: (n) {
                 if (n.metrics.axis != Axis.vertical) return false;
+                _ptOvScrollY.value = n.metrics.pixels;
                 if (n is ScrollEndNotification) {
                   final seq = ++_ptNavSeq;
                   Future.delayed(const Duration(milliseconds: 500), () {
@@ -189,15 +207,38 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
       child: Row(children: [
         // ชื่อหน้า + ปุ่มส่งตรวจ (ภาพรวม) ชิดซ้าย · ปุ่มค้นหา แจ้งเตือน ผู้ใช้ ชิดขวา
         Expanded(
-          child: Row(children: [
-            Flexible(
-              child: Text(_ptTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: _t(_ptPhone ? 17.0 : 19.0,
-                      color: _inkTitle, weight: FontWeight.w700)),
-            ),
-          ]),
+          child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  Flexible(
+                    child: Text(_ptTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _t(_ptPhone ? 17.0 : 19.0,
+                            color: _inkTitle, weight: FontWeight.w700)),
+                  ),
+                  // มือถือ ภาพรวม: ⓘ แนวโน้มคำนวณอย่างไร ข้างชื่อหน้า (ผู้ใช้ 2026-12-03)
+                  if (ov && _ptPhone)
+                    Tooltip(
+                      message: 'แนวโน้มคำนวณอย่างไร',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _ovTrendInfo,
+                        // สูง 24 = แถวชื่อไม่สูงเกินตัวอักษร ตัวบอกรอบชิดใต้ชื่อได้
+                        child: const SizedBox(
+                          width: 36.0,
+                          height: 24.0,
+                          child: Icon(Icons.info_outline_rounded,
+                              size: 18.0, color: _ink2),
+                        ),
+                      ),
+                    ),
+                ]),
+                // มือถือ ภาพรวม: ตัวบอกรอบ hero ชิดใต้ชื่อหน้า (ผู้ใช้ 2026-12-03)
+                if (ov && _ptPhone) _ovHeroDots(),
+              ]),
         ),
         // ส่งตรวจ / ค้นหาผู้ป่วย อยู่ที่ FAB มุมขวาล่าง (_ptFab)
         Tooltip(message: 'แจ้งเตือน', child: _Press(child: _alertBellButton())),
@@ -236,6 +277,8 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
     void close() => _ptFabOpen.value = false;
     // มือถือ หน้าภาพรวม: ปุ่มคำอธิบาย (FYI) ของหัวแนวโน้มและตารางงานย้ายมาอยู่ในเมนูนี้ (บนสุด = รอง)
     final ov = _open == null && !_kpiOpen;
+    // ภาพรวม: ใช้การ์ดเมนูใต้ hero แทน FAB (ผู้ใช้ 2026-12-03)
+    if (ov) return const [];
     final acts = <(IconData, String, VoidCallback)>[
       if (_ptPhone && ov) ...[
         (Icons.insights_rounded, 'แนวโน้มคำนวณอย่างไร', _ovTrendInfo),
@@ -386,13 +429,12 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
   }
 
   /// แถบเมนูลอย (ผู้ใช้ 2026-12-02 "อยากได้แบบ floating"): pill ขาวลอยเหนือเนื้อหา เว้นขอบรอบ
-  /// 5 ช่อง: ภาพรวม · คัดกรอง · ตรวจรักษา · หลังการตรวจ · อื่น ๆ (สังเกตอาการ ตัวชี้วัด)
+  /// 5 ช่อง: ภาพรวม · คัดกรอง · ตรวจรักษา · หลังการตรวจ · สังเกตอาการ
+  /// (เดิมช่องท้าย = อื่น ๆ เปิดแผ่นเลือก สังเกตอาการ/ตัวชี้วัด · ตัวชี้วัดย้ายไปเมนูลัดแล้ว ผู้ใช้ 2026-12-03)
   /// ที่เลือก = แผ่น pill ฟ้าอ่อนเลื่อนไปหาช่องที่แตะ (ต่อเนื่อง ไม่กระโดด) ไอคอนทึบ ชื่อกรมท่าหนา
   /// เงาของลอย = กรมท่าโปร่ง ≤ 12% (design-rules ข้อ 4) · จอกว้าง (แท็บเล็ตแนวตั้ง) กว้างไม่เกิน 560 กลางจอ
   Widget _ptBottomBar() {
-    final main = _Phase.values.take(3).toList();
-    final rest = _Phase.values.skip(3).toList();
-    final moreOn = _kpiOpen || rest.contains(_open);
+    final main = _Phase.values.toList();
     final items = <(IconData, IconData, String, bool, VoidCallback)>[
       (
         Icons.dashboard_outlined,
@@ -409,13 +451,6 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
           _open == ph,
           () => _ptGo(ph)
         ),
-      (
-        Icons.more_horiz_rounded,
-        Icons.more_horiz_rounded,
-        moreOn ? (_kpiOpen ? 'ตัวชี้วัด' : _open!.label) : 'อื่น ๆ',
-        moreOn,
-        () => _ptMoreSheet(rest)
-      ),
     ];
     final sel = items.indexWhere((x) => x.$4);
     final bottom = math.max(12.0, MediaQuery.paddingOf(context).bottom + 4.0);
@@ -625,56 +660,6 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
     );
   }
 
-  /// เมนู "อื่น ๆ": แผ่นล่างรายการช่วงงานที่เหลือ + ตัวชี้วัด
-  void _ptMoreSheet(List<_Phase> rest) {
-    HapticFeedback.selectionClick();
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: _panel,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20.0))),
-      builder: (ctx) {
-        Widget row(IconData ic, String label, bool on, VoidCallback go) =>
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 20.0),
-              leading: _McGIcon(ic, size: 36.0, navy: true),
-              title: Text(label,
-                  style: _t(15.0,
-                      color: on ? _blue : _inkTitle,
-                      weight: on ? FontWeight.w700 : FontWeight.w600)),
-              trailing: on
-                  ? const Icon(Icons.check_rounded, color: _blue, size: 20.0)
-                  : null,
-              onTap: () {
-                Navigator.of(ctx).pop();
-                go();
-              },
-            );
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.only(top: 8.0, bottom: 8.0),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Container(
-                width: 36.0,
-                height: 4.0,
-                margin: const EdgeInsets.only(bottom: 8.0),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFDADCE0),
-                  borderRadius: BorderRadius.circular(100.0),
-                ),
-              ),
-              for (final ph in rest)
-                row(_phaseIcon(ph), ph.label, _open == ph, () => _ptGo(ph)),
-              row(Icons.analytics_rounded, 'ตัวชี้วัด', _kpiOpen,
-                  () => _ptGo(null, kpi: true)),
-            ]),
-          ),
-        );
-      },
-    );
-  }
-
   /// ภาพรวมแนวตั้ง: ตัวสลับมุมมองใต้หัว (ผู้ใช้ 2026-12-02 "เพิ่ม tab bar ให้เลือกดูระหว่าง stats card และ section ล่าง")
   /// ผู้ป่วย = ตารางงาน/รายชื่อ (ค่าเริ่ม) · สถิติ = การ์ดสถิติชุดเดียวกับแผงกรมท่า
   /// มือถือ (รอบ 2 "tabbar ไม่เลิศ"): segmented control ร่องเทาอ่อน แผ่นขาวเลื่อนไปช่องที่เลือก (ต่อเนื่อง)
@@ -755,4 +740,190 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
       ),
     );
   }
+
+  /// เมนูลัดใต้ hero (แนวตั้ง ภาพรวม): หัว (wireframe Figma 1408:54) ชื่อส่วน + ลูกศร ⌄ หุบ/กาง
+  /// ตัวเมนู = แผ่นแฟ้ม 4 ช่อง ไม่มีการ์ดครอบ (ผู้ใช้ 2026-12-03 "เอาการ์ดขาวรอบออก ปรับเป็น folder style")
+  /// แผ่นแฟ้ม: หูแฟ้มซ้ายบน (มุมเว้าต่อเนื้อแบบแท็บแฟ้มของแอป) · พื้นไล่สีพาสเทลประจำเมนูลงขาว
+  /// ไอคอนลอยล้นหูแฟ้ม (top offset) · ชื่อหนา + คำอธิบายสั้นชิดซ้ายล่าง
+  /// สีพาสเทลเลี่ยงแดง/ชมพู (แดงสงวนไว้บอกค่าผิดปกติ)
+  /// ส่งตรวจ · ค้นหา · ตัวชี้วัด · แนวโน้มคำนวณอย่างไร (มือถือ)
+  Widget _ptRichMenu() {
+    // [art] = ภาพไอคอนจาก Figma (ตัวภาพกินราว 76% ของกรอบ: วาด 58 ในช่อง 44)
+    Widget item(
+            IconData ic, String title, String sub, Color tone, VoidCallback go,
+            {String? art}) =>
+        Expanded(
+          child: _Press(
+            radius: 14.0,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                go();
+              },
+              // สูง 74: ใต้ไอคอนชิดชื่อเมนู (ผู้ใช้ 2026-12-03 "padding ใต้ icon เยอะไป" สองรอบ)
+              child: SizedBox(
+                height: 74.0,
+                child: Stack(clipBehavior: Clip.none, children: [
+                  Positioned.fill(
+                    child: CustomPaint(painter: _PtFolderTile(tone)),
+                  ),
+                  Positioned(
+                    left: 6.0,
+                    top: -16.0,
+                    width: 44.0,
+                    height: 44.0,
+                    child: art != null
+                        ? OverflowBox(
+                            maxWidth: 58.0,
+                            maxHeight: 58.0,
+                            child: Image.asset(art,
+                                width: 58.0, height: 58.0, fit: BoxFit.contain),
+                          )
+                        : _McGIcon(ic, size: 44.0, navy: true),
+                  ),
+                  Positioned(
+                    left: 10.0,
+                    right: 6.0,
+                    bottom: 8.0,
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: _t(13.5,
+                                  color: _inkTitle, weight: FontWeight.w700)),
+                          Text(sub,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: _t(11.0,
+                                  color: _ink3, weight: FontWeight.w500)),
+                        ]),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+        );
+    const gap = SizedBox(width: 8.0);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          _ptMenuToggle();
+        },
+        child: SizedBox(
+          height: 24.0,
+          child: Row(children: [
+            Text('เมนูลัด',
+                style: _t(15.0, color: _inkTitle, weight: FontWeight.w700)),
+            const Spacer(),
+            AnimatedRotation(
+              turns: _ptMenuOpen ? 0.0 : -0.5,
+              duration: const Duration(milliseconds: 220),
+              child: const Icon(Icons.keyboard_arrow_down_rounded,
+                  size: 24.0, color: _inkTitle),
+            ),
+          ]),
+        ),
+      ),
+      // หุบ/กาง: ช่องสูงตาม [_ptMenuK] (hero ยุบตามทุกเฟรม) · แผ่นจางเร็วกว่าความสูง ไม่ทับแท็บข้างล่าง
+      if (_ptMenuK > 0.0)
+        SizedBox(
+          height: 103.0 * _ptMenuK,
+          child: OverflowBox(
+            alignment: Alignment.topCenter,
+            minHeight: 103.0,
+            maxHeight: 103.0,
+            child: Opacity(
+              opacity: Curves.easeIn.transform(_ptMenuK),
+              child: Transform.translate(
+                offset: Offset(0.0, -12.0 * (1.0 - _ptMenuK)),
+                child: Column(children: [
+                  // เว้นที่ให้ไอคอนที่ลอยล้นหูแฟ้ม (ยอดไอคอนห่างชื่อหัว 16)
+                  const SizedBox(height: 29.0),
+                  Row(children: [
+                    // ไอคอนส่งตรวจ: Figma node 1409:96 (ผู้ใช้ 2026-12-03)
+                    item(Icons.person_add_alt_1_rounded, 'ส่งตรวจ',
+                        'ผู้ป่วยใหม่', _ptMenuTone, _openQuickRegister,
+                        art: 'assets/images/menu_register.png'),
+                    gap,
+                    // ไอคอนตัวชี้วัด: Figma node 1418:141 (ผู้ใช้ 2026-12-03)
+                    item(Icons.analytics_rounded, 'ตัวชี้วัด', 'ห้องฉุกเฉิน',
+                        _ptMenuTone, () => _ptGo(null, kpi: true),
+                        art: 'assets/images/menu_kpi.png'),
+                    gap,
+                    // อุบัติเหตุหมู่: เปิดหน้าส่งตรวจเข้าโหมด MCI ทันที · ไอคอน Figma node 1443:19 (ผู้ใช้ 2026-12-03)
+                    // แทนเมนูแนวโน้ม (คำอธิบาย ย้ายไป ⓘ ข้างชื่อหน้า)
+                    item(Icons.groups_rounded, 'อุบัติเหตุหมู่',
+                        'รับผู้บาดเจ็บ', _ptMenuTone, () {
+                      _openQuickRegister();
+                      _mciOpen();
+                    }, art: 'assets/images/menu_mci_s.png'),
+                  ]),
+                ]),
+              ),
+            ),
+          ),
+        ),
+    ]);
+  }
+
+  /// หุบ/กางเมนูลัด: ไล่ [_ptMenuK] 300 ms (easeInOutCubic) ทีละเฟรม · กดซ้ำกลางทาง = กลับทิศจากค่าปัจจุบัน
+  /// (state นี้ไม่มี TickerProvider: วนตามจังหวะเฟรมด้วย endOfFrame แทน)
+  Future<void> _ptMenuToggle() async {
+    _ptMenuOpen = !_ptMenuOpen;
+    final seq = ++_ptMenuSeq;
+    final from = _ptMenuK, to = _ptMenuOpen ? 1.0 : 0.0;
+    final sw = Stopwatch()..start();
+    while (true) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || seq != _ptMenuSeq) return;
+      final p = (sw.elapsedMicroseconds / 300000.0).clamp(0.0, 1.0);
+      setState(() =>
+          _ptMenuK = from + (to - from) * Curves.easeInOutCubic.transform(p));
+      if (p >= 1.0) return;
+    }
+  }
+}
+
+/// สีหูแฟ้มเมนูลัด: ฟ้าอ่อนชุดกรอบไอคอนของแอป (กฎสี 60-30-10 · ผู้ใช้ 2026-12-03 "สีไม่เลิศ" แทนพาสเทลหลายสี)
+const Color _ptMenuTone = Color(0xFFDBE5FC);
+
+/// แผ่นแฟ้มเมนูลัด: หูแฟ้มซ้ายบน (กว้าง 55% สูง 18 มุมโค้ง 8 · มุมเว้า 8 ต่อเนื้อ) + ตัวแฟ้มมุม 14
+/// พื้นไล่จาก [tone] ลงเกือบขาว
+class _PtFolderTile extends CustomPainter {
+  const _PtFolderTile(this.tone);
+  final Color tone;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    const tabH = 18.0, tr = 8.0, f = 8.0, r = 14.0;
+    final tabW = w * 0.55;
+    final p = Path()
+      ..moveTo(0.0, h - r)
+      ..lineTo(0.0, tr)
+      ..arcToPoint(const Offset(tr, 0.0), radius: const Radius.circular(tr))
+      ..lineTo(tabW - tr, 0.0)
+      ..arcToPoint(Offset(tabW, tr), radius: const Radius.circular(tr))
+      ..lineTo(tabW, tabH - f)
+      ..quadraticBezierTo(tabW, tabH, tabW + f, tabH)
+      ..lineTo(w - r, tabH)
+      ..arcToPoint(Offset(w, tabH + r), radius: const Radius.circular(r))
+      ..lineTo(w, h - r)
+      ..arcToPoint(Offset(w - r, h), radius: const Radius.circular(r))
+      ..lineTo(r, h)
+      ..arcToPoint(Offset(0.0, h - r), radius: const Radius.circular(r))
+      ..close();
+    // เงานุ่มใต้แผ่น = แยกจากพื้นหลังสีอ่อน (ไม่มีการ์ดครอบแล้ว)
+    canvas.drawShadow(p, const Color(0x400B1B3F), 3.0, false);
+    // แฟ้มขาวทั้งแผ่น (ผู้ใช้ 2026-12-03 "ลองเอาเป็นสีขาว") · รูปหูแฟ้มเห็นจากเงา
+    canvas.drawPath(p, Paint()..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(_PtFolderTile o) => o.tone != tone;
 }
