@@ -210,6 +210,9 @@ bool _tlCompact = false;
 Timer? _tlIdle;
 
 /// แนวตั้ง: นับ 5 วิหลังเลิกเลื่อนเส้นเวลา แล้วเลื่อนกลับมาที่ตอนนี้ ([_tlBackToNow])
+/// ช่องค้นหาบนตาราง (มือถือ): ต้นทางของ transition หน้าค้นหาเต็มจอ
+final _ptSearchKey = GlobalKey();
+
 /// มือถือ: ตัววนรอบ hero (ตัวควบคุม, จำนวนรอบ, หยุดวน) ให้แถบบนวาดตัวบอกรอบ
 final _ovHeroCycle = ValueNotifier<(_OvCycleState, int, bool)?>(null);
 
@@ -4322,6 +4325,8 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                     _openPatientSearch();
                   },
                   child: Container(
+                    // ตำแหน่งต้นทางของ transition หน้าค้นหาเต็มจอ (มือถือ: ช่องนี้ขยายเป็นหน้าค้นหา)
+                    key: _ptSearchKey,
                     padding: const EdgeInsets.symmetric(horizontal: 14.0),
                     decoration: BoxDecoration(
                       color: _panelSoft,
