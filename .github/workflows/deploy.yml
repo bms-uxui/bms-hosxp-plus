@@ -30,7 +30,8 @@ jobs:
 
       - run: flutter pub get
 
-      - run: flutter build web --release --base-href /bms-hosxp-plus/
+      # --no-wasm-dry-run: ไม่ลองคอมไพล์ WebAssembly ซ้ำ (เว็บใช้ JavaScript อยู่ ผลเหมือนเดิม build เร็วขึ้น)
+      - run: flutter build web --release --base-href /bms-hosxp-plus/ --no-wasm-dry-run
 
       # PostHog บนเว็บ: แทนรหัสใน index.html จาก Secrets (ไม่ได้ตั้ง = ไม่โหลด PostHog)
       - name: Inject PostHog keys
