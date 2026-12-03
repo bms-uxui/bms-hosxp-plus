@@ -12,7 +12,10 @@ class WebIpadFrame extends StatelessWidget {
   static const Size screen = Size(1180.0, 820.0);
   static const double bezel = 18.0;
 
-  static bool get enabled => kIsWeb && Uri.base.queryParameters['frame'] != '0';
+  /// อ่านครั้งเดียวจาก URL ตอนเปิดแอป: เปลี่ยนหน้าแล้ว query หายก็ยังปิดกรอบอยู่
+  /// (หน้าเลือกอุปกรณ์ใน web/index.html เปิดแอปใน iframe ด้วย ?frame=0 · กรอบอุปกรณ์อยู่ข้างนอกแล้ว)
+  static final bool enabled =
+      kIsWeb && Uri.base.queryParameters['frame'] != '0';
 
   @override
   Widget build(BuildContext context) {

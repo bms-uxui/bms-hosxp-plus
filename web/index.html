@@ -148,7 +148,10 @@
       var screenEl = document.createElement('div'); screenEl.id = 'erScreen';
       var ifr = document.createElement('iframe');
       ifr.title = 'HOSxP Plus';
-      ifr.src = location.pathname + location.search + location.hash;
+      // ?frame=0 = ปิดกรอบ iPad ในแอป (lib/web_ipad_frame.dart) เพราะกรอบอุปกรณ์อยู่ที่หน้านี้แล้ว
+      var src = new URL(location.href);
+      src.searchParams.set('frame', '0');
+      ifr.src = src.pathname + src.search + src.hash;
       screenEl.appendChild(ifr); frame.appendChild(screenEl); box.appendChild(frame); stage.appendChild(box);
 
       function fit() {
@@ -171,7 +174,9 @@
       // ที่อยู่หน้าในแอปเปลี่ยน = อัปเดต URL หน้านอก (รีเฟรชแล้วกลับหน้าเดิม)
       setInterval(function () {
         try {
-          var l = ifr.contentWindow.location, u = l.pathname + l.search + l.hash;
+          var l = new URL(ifr.contentWindow.location.href);
+          l.searchParams.delete('frame');
+          var u = l.pathname + l.search + l.hash;
           if (u !== location.pathname + location.search + location.hash) history.replaceState(null, '', u);
         } catch (e) {}
       }, 800);

@@ -181,6 +181,69 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
         ),
       );
 
+  /// มือถือ (หน้าค้นหาเต็มจอ): ช่องพิมพ์พื้นเทาอ่อนมุมมน + ไอคอนค้นหาข้างใน · อื่น ๆ = คืนตามเดิม
+  /// [onScan] = ไอคอนสแกนหน้าท้ายช่อง
+  /// ขนาด/ตำแหน่งตรงกับช่องที่บินมาใน transition (_ptSearchFly) จะได้ต่อกันไม่กระโดด
+  Widget _searchPill(bool on, Widget child, {VoidCallback? onScan}) => !on
+      ? child
+      : Container(
+          height: 44.0,
+          padding: const EdgeInsets.only(left: 14.0, right: 4.0),
+          decoration: BoxDecoration(
+            color: _panelSoft,
+            borderRadius: BorderRadius.circular(100.0),
+          ),
+          child: Row(children: [
+            const Icon(Icons.search_rounded, size: 20.0, color: _ink2),
+            const SizedBox(width: 8.0),
+            Expanded(child: child),
+            if (onScan != null)
+              Tooltip(
+                message: 'ค้นหาด้วยการสแกนหน้า',
+                child: InkResponse(
+                  onTap: onScan,
+                  radius: 20.0,
+                  child: const SizedBox(
+                    width: 36.0,
+                    height: 36.0,
+                    child: Icon(Icons.face_retouching_natural_rounded,
+                        size: 20.0, color: _blue),
+                  ),
+                ),
+              ),
+          ]),
+        );
+
+  /// มือถือ: ช่องค้นหาที่บินจากตาราง [from] ไปตำแหน่งในหน้าค้นหา [to] (ระหว่าง transition) · [t] 0 → 1
+  Widget _ptSearchFly(Rect from, Rect to, double t, String text) {
+    final r = Rect.lerp(from, to, t)!;
+    final fs = 14.0 + 1.0 * t;
+    return Positioned.fromRect(
+      rect: r,
+      child: IgnorePointer(
+        child: Container(
+          padding: const EdgeInsets.only(left: 14.0, right: 14.0),
+          decoration: BoxDecoration(
+            color: _panelSoft,
+            borderRadius: BorderRadius.circular(r.height / 2),
+          ),
+          child: Row(children: [
+            const Icon(Icons.search_rounded, size: 20.0, color: _ink2),
+            const SizedBox(width: 8.0),
+            Expanded(
+              child: Text(text.isEmpty ? 'ค้นหาผู้ป่วย' : text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _t(fs,
+                      color: text.isEmpty ? _ink3 : _inkTitle,
+                      weight: FontWeight.w500)),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
   /// หน้าต่างค้นหาผู้ป่วย (ref command palette): แถบค้นหาลอยแยก + การ์ดผลลัพธ์
   /// ค้นได้จาก ชื่อ · HN · QN · เตียง · อาการสำคัญ/หมายเหตุ · การวินิจฉัย
   /// ยังไม่พิมพ์ = เปิดล่าสุด แล้วตามช่วงงาน · พิมพ์แล้ว = เรียงตามความตรง (HN/เตียง/QN ตรงเป๊ะก่อน)
@@ -194,14 +257,50 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
     // motion: รอบผลลัพธ์ (เปลี่ยนเมื่อชุดผลเปลี่ยน) ให้แถวเล่นเข้าใหม่
     var sig = '';
     var gen = 0;
+    // มือถือ: container transform จากช่องค้นหาบนตาราง (ผู้ใช้ 2026-12-03 "transition ไม่ continue")
+    // แผ่นสีเทาอ่อนรูปช่องค้นหาขยายเต็มจอพร้อมเปลี่ยนเป็นขาว แล้วเนื้อหาหน้าค้นหาค่อยจางขึ้น · ปิด = หดกลับเข้าช่องเดิม
+    Rect? src;
+    if (_ptPhone) {
+      final box = _ptSearchKey.currentContext?.findRenderObject() as RenderBox?;
+      if (box != null && box.hasSize && box.attached) {
+        src = box.localToGlobal(Offset.zero) & box.size;
+      }
+    }
     showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
       barrierLabel: 'ปิดค้นหา',
-      barrierColor: const Color(0x590B1B3F),
+      barrierColor: src != null ? Colors.transparent : const Color(0x590B1B3F),
       // ปรากฏนุ่ม: จาง + ขยายจาก 0.97 + ลอยขึ้น 8 px
-      transitionDuration: const Duration(milliseconds: 220),
+      transitionDuration: Duration(milliseconds: src != null ? 360 : 220),
       transitionBuilder: (ctx, a, _, child) {
+        if (src != null) {
+          final from = src!;
+          final m = Curves.easeInOutCubic.transform(a.value);
+          final size = MediaQuery.sizeOf(ctx);
+          final pad = MediaQuery.paddingOf(ctx);
+          // ช่องค้นหาในหน้า: ขอบซ้าย 4 + ปุ่มย้อนกลับ 48 + 2 · ขวา 12 · บน safe + 8 + (48 − 44) / 2
+          final to = Rect.fromLTRB(
+              54.0, pad.top + 10.0, size.width - 12.0, pad.top + 54.0);
+          // เนื้อหาหน้า (ปุ่มย้อนกลับ ชิป รายชื่อ) จางขึ้นช่วงท้าย · ช่องที่บินมาซ่อนเมื่อของจริงขึ้นครบ
+          final fade = ((a.value - 0.6) / 0.4).clamp(0.0, 1.0);
+          return Stack(children: [
+            // พื้นขาวเต็มจอจางขึ้น (ตารางข้างหลังค่อย ๆ หายไป)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ColoredBox(
+                    color: _panel.withValues(alpha: m.clamp(0.0, 1.0))),
+              ),
+            ),
+            if (a.value < 1.0) _ptSearchFly(from, to, m, q),
+            Positioned.fill(
+              child: IgnorePointer(
+                ignoring: a.value < 0.9,
+                child: Opacity(opacity: fade, child: child),
+              ),
+            ),
+          ]);
+        }
         final t = Curves.easeOutCubic.transform(a.value);
         return Opacity(
           opacity: t,
@@ -457,6 +556,11 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
         final top = math.max(16.0, (scrH - 542.0) / 2);
         final listMax =
             (scrH - kb - top - 52.0 - 10.0 - 16.0).clamp(120.0, 480.0);
+        // มือถือ: หน้าเต็มจอ (ผู้ใช้ 2026-12-03 "search ของ mobile เป็นหน้าเต็ม ๆ")
+        // พื้นขาวทั้งจอ · แถวบน = ย้อนกลับ + ช่องค้นหา (พื้นเทาอ่อน) + สแกนหน้า · ชิปกรอง + รายชื่อเต็มพื้นที่
+        // รายชื่อเว้นล่างเท่าคีย์บอร์ด (เลื่อนดูแถวสุดท้ายได้ตอนคีย์บอร์ดเปิด)
+        final full = _ptPhone;
+        final safeTop = MediaQuery.of(ctx).padding.top;
         return MediaQuery.removeViewInsets(
           context: ctx,
           removeBottom: true,
@@ -465,265 +569,326 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
             child: Align(
               alignment: Alignment.topCenter,
               child: Material(
-                type: MaterialType.transparency,
+                type: full ? MaterialType.canvas : MaterialType.transparency,
+                color: full ? _panel : null,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 600.0),
+                  constraints:
+                      BoxConstraints(maxWidth: full ? double.infinity : 600.0),
                   child: Padding(
-                    padding: EdgeInsets.fromLTRB(24.0, top, 24.0, 16.0),
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      // ---- แถบค้นหา (ลอยแยก)
-                      Container(
-                        height: 52.0,
-                        padding: const EdgeInsets.only(left: 16.0, right: 4.0),
-                        decoration: card(),
-                        child: Row(children: [
-                          const Icon(Icons.search_rounded,
-                              size: 22.0, color: _blue),
-                          const SizedBox(width: 10.0),
-                          Expanded(
-                            // ลูกศรขึ้นลง (คีย์บอร์ด iPad) เลื่อนแถวที่เลือก
-                            child: Focus(
-                              onKeyEvent: (_, e) {
-                                if (e is KeyUpEvent)
-                                  return KeyEventResult.ignored;
-                                if (e.logicalKey ==
-                                        LogicalKeyboardKey.arrowDown &&
-                                    flat.isNotEmpty) {
-                                  set(() => sel = (sel + 1) % flat.length);
-                                  return KeyEventResult.handled;
-                                }
-                                if (e.logicalKey ==
-                                        LogicalKeyboardKey.arrowUp &&
-                                    flat.isNotEmpty) {
-                                  set(() => sel =
-                                      sel <= 0 ? flat.length - 1 : sel - 1);
-                                  return KeyEventResult.handled;
-                                }
-                                return KeyEventResult.ignored;
-                              },
-                              child: TextField(
-                                controller: ctl,
-                                autofocus: true,
-                                onChanged: (v) => set(() {
-                                  q = v;
-                                  sel = -1;
-                                }),
-                                onSubmitted: (_) {
-                                  // Enter: แถวที่เลือก หรือผลแรกเมื่อพิมพ์ค้นหา
-                                  final t = cur ??
-                                      (key.isNotEmpty && flat.isNotEmpty
-                                          ? flat.first
-                                          : null);
-                                  if (t != null) open(t);
-                                },
-                                style: _t(15.0,
-                                    color: _inkTitle, weight: FontWeight.w500),
-                                decoration: InputDecoration(
-                                  isDense: true,
-                                  border: InputBorder.none,
-                                  hintText: 'ค้นหาชื่อ HN QN เตียง หรืออาการ',
-                                  hintStyle: _t(15.0,
-                                      color: _ink3, weight: FontWeight.w500),
+                    padding: full
+                        ? EdgeInsets.only(top: safeTop + 8.0)
+                        : EdgeInsets.fromLTRB(24.0, top, 24.0, 16.0),
+                    child: Column(
+                        mainAxisSize:
+                            full ? MainAxisSize.max : MainAxisSize.min,
+                        children: [
+                          // ---- แถบค้นหา (ลอยแยก) · มือถือ = แถวบนของหน้า
+                          Container(
+                            height: full ? 48.0 : 52.0,
+                            margin: full
+                                ? const EdgeInsets.fromLTRB(4.0, 0.0, 12.0, 0.0)
+                                : EdgeInsets.zero,
+                            padding: full
+                                ? EdgeInsets.zero
+                                : const EdgeInsets.only(left: 16.0, right: 4.0),
+                            decoration: full ? null : card(),
+                            child: Row(children: [
+                              if (full) ...[
+                                IconButton(
+                                  tooltip: 'ย้อนกลับ',
+                                  onPressed: () => Navigator.of(ctx).pop(),
+                                  icon: const Icon(Icons.arrow_back_rounded,
+                                      size: 24.0, color: _inkTitle),
                                 ),
-                              ),
-                            ),
-                          ),
-                          // ค้นหาด้วยการสแกนหน้า: ปิดหน้าค้นหาแล้วเปิดกล้องหน้า (ขั้นตอนเดียวกับปุ่ม "สแกนหน้า" หน้าแรก)
-                          // ผลแสดงผู้ป่วยที่หน้าคล้ายให้ยืนยันก่อนเปิดเสมอ
-                          Tooltip(
-                            message: 'ค้นหาด้วยการสแกนหน้า',
-                            child: Material(
-                              color: _blue.withValues(alpha: 0.07),
-                              shape: const StadiumBorder(),
-                              clipBehavior: Clip.antiAlias,
-                              child: InkWell(
-                                onTap: () {
+                                const SizedBox(width: 2.0),
+                              ],
+                              if (!full) ...[
+                                const Icon(Icons.search_rounded,
+                                    size: 22.0, color: _blue),
+                                const SizedBox(width: 10.0),
+                              ],
+                              Expanded(
+                                // ลูกศรขึ้นลง (คีย์บอร์ด iPad) เลื่อนแถวที่เลือก
+                                // มือถือ: ช่องพื้นเทาอ่อนมุมมน ไอคอนค้นหาข้างใน
+                                child: _searchPill(full, onScan: () {
                                   HapticFeedback.selectionClick();
                                   Navigator.of(ctx).pop();
                                   _startFaceScan();
                                 },
-                                child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                      10.0, 7.0, 12.0, 7.0),
-                                  child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(
-                                            Icons
-                                                .face_retouching_natural_rounded,
-                                            size: 18.0,
-                                            color: _blue),
-                                        const SizedBox(width: 6.0),
-                                        Text('สแกนหน้า',
-                                            style: _t(13.0,
-                                                color: _blue,
-                                                weight: FontWeight.w600)),
-                                      ]),
+                                    Focus(
+                                      onKeyEvent: (_, e) {
+                                        if (e is KeyUpEvent)
+                                          return KeyEventResult.ignored;
+                                        if (e.logicalKey ==
+                                                LogicalKeyboardKey.arrowDown &&
+                                            flat.isNotEmpty) {
+                                          set(() =>
+                                              sel = (sel + 1) % flat.length);
+                                          return KeyEventResult.handled;
+                                        }
+                                        if (e.logicalKey ==
+                                                LogicalKeyboardKey.arrowUp &&
+                                            flat.isNotEmpty) {
+                                          set(() => sel = sel <= 0
+                                              ? flat.length - 1
+                                              : sel - 1);
+                                          return KeyEventResult.handled;
+                                        }
+                                        return KeyEventResult.ignored;
+                                      },
+                                      child: TextField(
+                                        controller: ctl,
+                                        autofocus: true,
+                                        onChanged: (v) => set(() {
+                                          q = v;
+                                          sel = -1;
+                                        }),
+                                        onSubmitted: (_) {
+                                          // Enter: แถวที่เลือก หรือผลแรกเมื่อพิมพ์ค้นหา
+                                          final t = cur ??
+                                              (key.isNotEmpty && flat.isNotEmpty
+                                                  ? flat.first
+                                                  : null);
+                                          if (t != null) open(t);
+                                        },
+                                        style: _t(15.0,
+                                            color: _inkTitle,
+                                            weight: FontWeight.w500),
+                                        decoration: InputDecoration(
+                                          isDense: true,
+                                          border: InputBorder.none,
+                                          hintText: full
+                                              ? 'ค้นหาผู้ป่วย'
+                                              : 'ค้นหาชื่อ HN QN เตียง หรืออาการ',
+                                          hintStyle: _t(15.0,
+                                              color: _ink3,
+                                              weight: FontWeight.w500),
+                                        ),
+                                      ),
+                                    )),
+                              ),
+                              // ค้นหาด้วยการสแกนหน้า: ปิดหน้าค้นหาแล้วเปิดกล้องหน้า (ขั้นตอนเดียวกับปุ่ม "สแกนหน้า" หน้าแรก)
+                              // ผลแสดงผู้ป่วยที่หน้าคล้ายให้ยืนยันก่อนเปิดเสมอ
+                              // มือถือ: เป็นไอคอนท้ายช่องค้นหา (_searchPill) ช่องค้นหาจะได้กว้างคงที่ ต่อ transition ได้พอดี
+                              if (!full)
+                                Tooltip(
+                                  message: 'ค้นหาด้วยการสแกนหน้า',
+                                  child: Material(
+                                    color: _blue.withValues(alpha: 0.07),
+                                    shape: const StadiumBorder(),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: InkWell(
+                                      onTap: () {
+                                        HapticFeedback.selectionClick();
+                                        Navigator.of(ctx).pop();
+                                        _startFaceScan();
+                                      },
+                                      child: Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                            10.0, 7.0, 12.0, 7.0),
+                                        child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(
+                                                  Icons
+                                                      .face_retouching_natural_rounded,
+                                                  size: 18.0,
+                                                  color: _blue),
+                                              const SizedBox(width: 6.0),
+                                              Text('สแกนหน้า',
+                                                  style: _t(13.0,
+                                                      color: _blue,
+                                                      weight: FontWeight.w600)),
+                                            ]),
+                                      ),
+                                    ),
+                                  ),
                                 ),
+                              if (!full)
+                                IconButton(
+                                  tooltip: 'ปิด',
+                                  onPressed: () => Navigator.of(ctx).pop(),
+                                  icon: const Icon(Icons.close_rounded,
+                                      size: 20.0, color: _ink2),
+                                ),
+                            ]),
+                          ),
+                          SizedBox(height: full ? 2.0 : 10.0),
+                          // ---- ผลลัพธ์ · มือถือ = เต็มพื้นที่ที่เหลือ ไม่มีกรอบการ์ด
+                          Flexible(
+                            fit: full ? FlexFit.tight : FlexFit.loose,
+                            child: AnimatedSize(
+                              duration: const Duration(milliseconds: 220),
+                              curve: Curves.easeOutCubic,
+                              alignment: Alignment.topCenter,
+                              child: Container(
+                                constraints: full
+                                    ? null
+                                    : BoxConstraints(maxHeight: listMax),
+                                decoration: full ? null : card(),
+                                child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      SingleChildScrollView(
+                                        scrollDirection: Axis.horizontal,
+                                        padding: const EdgeInsets.fromLTRB(
+                                            16.0, 14.0, 16.0, 6.0),
+                                        child: Row(children: [
+                                          chip(
+                                              Icons.groups_rounded,
+                                              'ทั้งหมด',
+                                              found.length,
+                                              ph == null,
+                                              () => set(() {
+                                                    ph = null;
+                                                    sel = -1;
+                                                  })),
+                                          for (final x in _Phase.values) ...[
+                                            const SizedBox(width: 6.0),
+                                            chip(
+                                                _phaseIcon(x),
+                                                x.label,
+                                                nOf(x),
+                                                ph == x,
+                                                () => set(() {
+                                                      ph = ph == x ? null : x;
+                                                      sel = -1;
+                                                    })),
+                                          ],
+                                        ]),
+                                      ),
+                                      Flexible(
+                                        child: shown.isEmpty
+                                            ? Padding(
+                                                padding:
+                                                    const EdgeInsets.fromLTRB(
+                                                        16.0, 14.0, 16.0, 18.0),
+                                                child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      Text(
+                                                          raw.isEmpty
+                                                              ? 'ไม่มีผู้ป่วยในช่วงงานนี้'
+                                                              : 'ไม่พบผู้ป่วยในห้องฉุกเฉินที่ตรงกับ "$raw"',
+                                                          style: _t(14.0,
+                                                              color: _ink2,
+                                                              weight: FontWeight
+                                                                  .w500)),
+                                                      if (raw.isNotEmpty) ...[
+                                                        const SizedBox(
+                                                            height: 12.0),
+                                                        // ผู้ป่วยมาใหม่ยังไม่อยู่ในระบบ ER: ลงทะเบียนต่อได้เลย
+                                                        FilledButton.icon(
+                                                          style: FilledButton
+                                                              .styleFrom(
+                                                                  backgroundColor:
+                                                                      _blue,
+                                                                  shape:
+                                                                      const StadiumBorder()),
+                                                          onPressed: () {
+                                                            Navigator.of(ctx)
+                                                                .pop();
+                                                            _openRegister();
+                                                          },
+                                                          icon: const Icon(
+                                                              Icons
+                                                                  .person_add_alt_1_rounded,
+                                                              size: 18.0),
+                                                          label: Text(
+                                                              'ส่งตรวจและคัดกรองผู้ป่วยใหม่',
+                                                              style: _t(13.5,
+                                                                  color: Colors
+                                                                      .white,
+                                                                  weight:
+                                                                      FontWeight
+                                                                          .w600)),
+                                                        ),
+                                                      ],
+                                                    ]),
+                                              )
+                                            : ListView(
+                                                shrinkWrap: true,
+                                                padding: EdgeInsets.only(
+                                                    bottom: full
+                                                        ? 16.0 +
+                                                            math.max(
+                                                                kb,
+                                                                MediaQuery.of(
+                                                                        ctx)
+                                                                    .padding
+                                                                    .bottom)
+                                                        : 10.0),
+                                                children: [
+                                                  for (final (i, (title, ps))
+                                                      in shown.indexed) ...[
+                                                    if (i > 0)
+                                                      Container(
+                                                          height: 0.5,
+                                                          margin:
+                                                              const EdgeInsets
+                                                                  .fromLTRB(
+                                                                  16.0,
+                                                                  8.0,
+                                                                  16.0,
+                                                                  0.0),
+                                                          color: _line),
+                                                    Padding(
+                                                      padding: const EdgeInsets
+                                                          .fromLTRB(16.0, 10.0,
+                                                          16.0, 4.0),
+                                                      child: Row(children: [
+                                                        Icon(
+                                                            switch (title) {
+                                                              'เปิดล่าสุด' =>
+                                                                Icons
+                                                                    .history_rounded,
+                                                              'ผลการค้นหา' =>
+                                                                Icons
+                                                                    .search_rounded,
+                                                              _ => _phaseIcon(_Phase
+                                                                  .values
+                                                                  .firstWhere((x) =>
+                                                                      x.label ==
+                                                                      title)),
+                                                            },
+                                                            size: 14.0,
+                                                            color: _ink3),
+                                                        const SizedBox(
+                                                            width: 6.0),
+                                                        Text(title,
+                                                            style: _t(12.5,
+                                                                color: _ink3,
+                                                                weight:
+                                                                    FontWeight
+                                                                        .w600)),
+                                                      ]),
+                                                    ),
+                                                    for (final p in ps)
+                                                      _SearchRowIn(
+                                                        // ชุดผลใหม่ = เล่นเข้าใหม่ · ไล่ทีละแถว (สูงสุด 8 แถวแรก)
+                                                        key: ValueKey(
+                                                            '${p.hn}|$gen'),
+                                                        delay: math.min(
+                                                            flat.indexOf(p), 8),
+                                                        selected:
+                                                            identical(p, cur),
+                                                        // ชุดแรกตอนเปิดไม่เล่น (genie จับภาพแถวครบ)
+                                                        animate: gen > 1,
+                                                        child: row(p),
+                                                      ),
+                                                  ],
+                                                ],
+                                              ),
+                                      ),
+                                    ]),
                               ),
                             ),
                           ),
-                          IconButton(
-                            tooltip: 'ปิด',
-                            onPressed: () => Navigator.of(ctx).pop(),
-                            icon: const Icon(Icons.close_rounded,
-                                size: 20.0, color: _ink2),
-                          ),
                         ]),
-                      ),
-                      const SizedBox(height: 10.0),
-                      // ---- ผลลัพธ์
-                      Flexible(
-                        child: AnimatedSize(
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOutCubic,
-                          alignment: Alignment.topCenter,
-                          child: Container(
-                            constraints: BoxConstraints(maxHeight: listMax),
-                            decoration: card(),
-                            child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  SingleChildScrollView(
-                                    scrollDirection: Axis.horizontal,
-                                    padding: const EdgeInsets.fromLTRB(
-                                        16.0, 14.0, 16.0, 6.0),
-                                    child: Row(children: [
-                                      chip(
-                                          Icons.groups_rounded,
-                                          'ทั้งหมด',
-                                          found.length,
-                                          ph == null,
-                                          () => set(() {
-                                                ph = null;
-                                                sel = -1;
-                                              })),
-                                      for (final x in _Phase.values) ...[
-                                        const SizedBox(width: 6.0),
-                                        chip(
-                                            _phaseIcon(x),
-                                            x.label,
-                                            nOf(x),
-                                            ph == x,
-                                            () => set(() {
-                                                  ph = ph == x ? null : x;
-                                                  sel = -1;
-                                                })),
-                                      ],
-                                    ]),
-                                  ),
-                                  Flexible(
-                                    child: shown.isEmpty
-                                        ? Padding(
-                                            padding: const EdgeInsets.fromLTRB(
-                                                16.0, 14.0, 16.0, 18.0),
-                                            child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                      raw.isEmpty
-                                                          ? 'ไม่มีผู้ป่วยในช่วงงานนี้'
-                                                          : 'ไม่พบผู้ป่วยในห้องฉุกเฉินที่ตรงกับ "$raw"',
-                                                      style: _t(14.0,
-                                                          color: _ink2,
-                                                          weight:
-                                                              FontWeight.w500)),
-                                                  if (raw.isNotEmpty) ...[
-                                                    const SizedBox(
-                                                        height: 12.0),
-                                                    // ผู้ป่วยมาใหม่ยังไม่อยู่ในระบบ ER: ลงทะเบียนต่อได้เลย
-                                                    FilledButton.icon(
-                                                      style: FilledButton.styleFrom(
-                                                          backgroundColor:
-                                                              _blue,
-                                                          shape:
-                                                              const StadiumBorder()),
-                                                      onPressed: () {
-                                                        Navigator.of(ctx).pop();
-                                                        _openRegister();
-                                                      },
-                                                      icon: const Icon(
-                                                          Icons
-                                                              .person_add_alt_1_rounded,
-                                                          size: 18.0),
-                                                      label: Text(
-                                                          'ส่งตรวจและคัดกรองผู้ป่วยใหม่',
-                                                          style: _t(13.5,
-                                                              color:
-                                                                  Colors.white,
-                                                              weight: FontWeight
-                                                                  .w600)),
-                                                    ),
-                                                  ],
-                                                ]),
-                                          )
-                                        : ListView(
-                                            shrinkWrap: true,
-                                            padding: const EdgeInsets.only(
-                                                bottom: 10.0),
-                                            children: [
-                                              for (final (i, (title, ps))
-                                                  in shown.indexed) ...[
-                                                if (i > 0)
-                                                  Container(
-                                                      height: 0.5,
-                                                      margin: const EdgeInsets
-                                                          .fromLTRB(
-                                                          16.0, 8.0, 16.0, 0.0),
-                                                      color: _line),
-                                                Padding(
-                                                  padding:
-                                                      const EdgeInsets.fromLTRB(
-                                                          16.0,
-                                                          10.0,
-                                                          16.0,
-                                                          4.0),
-                                                  child: Row(children: [
-                                                    Icon(
-                                                        switch (title) {
-                                                          'เปิดล่าสุด' => Icons
-                                                              .history_rounded,
-                                                          'ผลการค้นหา' => Icons
-                                                              .search_rounded,
-                                                          _ => _phaseIcon(_Phase
-                                                              .values
-                                                              .firstWhere((x) =>
-                                                                  x.label ==
-                                                                  title)),
-                                                        },
-                                                        size: 14.0,
-                                                        color: _ink3),
-                                                    const SizedBox(width: 6.0),
-                                                    Text(title,
-                                                        style: _t(12.5,
-                                                            color: _ink3,
-                                                            weight: FontWeight
-                                                                .w600)),
-                                                  ]),
-                                                ),
-                                                for (final p in ps)
-                                                  _SearchRowIn(
-                                                    // ชุดผลใหม่ = เล่นเข้าใหม่ · ไล่ทีละแถว (สูงสุด 8 แถวแรก)
-                                                    key: ValueKey(
-                                                        '${p.hn}|$gen'),
-                                                    delay: math.min(
-                                                        flat.indexOf(p), 8),
-                                                    selected: identical(p, cur),
-                                                    // ชุดแรกตอนเปิดไม่เล่น (genie จับภาพแถวครบ)
-                                                    animate: gen > 1,
-                                                    child: row(p),
-                                                  ),
-                                              ],
-                                            ],
-                                          ),
-                                  ),
-                                ]),
-                          ),
-                        ),
-                      ),
-                    ]),
                   ),
                 ),
               ),
