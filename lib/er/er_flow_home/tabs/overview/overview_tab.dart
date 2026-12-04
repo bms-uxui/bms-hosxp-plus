@@ -9834,92 +9834,100 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                                   children: [
                                     // มือถือ: บล็อกบน (หัวข้อ ตัวเลข เวลา) ชิดซ้ายข้างวง สูงเท่าวง กึ่งกลางแนวตั้ง
                                     // แถบ ESI + legend เต็มกว้างใต้วง (ผู้ใช้ 2026-12-02 "it has waste of space")
-                                    ..._ovPhoneTop(phoneScene,
-                                        w - 32.0 - 2 * phR - 12.0, 2 * phR, [
-                                      Text(
-                                          alertStep
-                                              ? 'แจ้งเตือนวิกฤต'
-                                              : spec != null
-                                                  ? spec.$1
-                                                  : ce == null
-                                                      ? 'ผู้ป่วยในห้องฉุกเฉิน'
-                                                      : 'ESI ${ce.level}',
-                                          style: _t(13.0,
-                                              color: _ink3,
-                                              weight: FontWeight.w600)),
-                                      Text.rich(
-                                          TextSpan(children: [
-                                            TextSpan(
-                                                text: whoP != null
-                                                    ? whoP.name
-                                                    : '${alertStep ? hot.length : ce == null ? all.length : n[ce]}'),
-                                            // ภาพรวม/ESI: หน่วย "ราย" ต่อท้ายตัวเลข
-                                            if (whoP == null && !alertStep)
-                                              TextSpan(
-                                                  text: ' ราย',
-                                                  style: _t(22.0,
-                                                      color: _inkTitle,
-                                                      weight: FontWeight.w700)),
-                                          ]),
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          // สีเดียวกับระดับ (ภาพรวม = กรมท่า) · ESI 3 ส้มเข้มขึ้นให้อ่านออกบนพื้นอ่อน (แบบ _esiBand)
-                                          style: whoP != null
-                                              ? _t(26.0,
-                                                  color: spec!.$4,
-                                                  weight: FontWeight.w800,
-                                                  height: 1.2)
-                                              : _num(64.0,
-                                                  color: alertStep
-                                                      ? _red
-                                                      : spec != null
-                                                          ? spec.$4
-                                                          : ce == null
-                                                              ? _blue
-                                                              : ce.level == 3
-                                                                  ? Color.lerp(
-                                                                      ce.color,
-                                                                      Colors
-                                                                          .black,
-                                                                      0.25)!
-                                                                  : ce.color,
-                                                  weight: FontWeight.w800)),
-                                      // ภาพรวม: ไม่มีบรรทัดชื่อ (ตัวเลข + ราย อ่านจบในตัว)
-                                      if (!(ce == null &&
-                                          whoP == null &&
-                                          !alertStep))
-                                        Text(
-                                            alertStep
-                                                ? 'รายการต้องดู'
-                                                : whoP != null
-                                                    ? [
-                                                        if (whoP.bed != null)
-                                                          'เตียง ${whoP.bed}',
-                                                        if (whoP.esi != null)
-                                                          'ESI ${whoP.esi!.level}',
-                                                      ].join('  ')
-                                                    : ce == null
-                                                        ? ''
-                                                        : ce.en,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: _t(20.0,
-                                                color: _inkTitle,
-                                                weight: FontWeight.w800)),
-                                      const SizedBox(height: 2.0),
-                                      Text(
-                                          maxLines: 2,
-                                          alertStep
-                                              ? 'ล่าสุด ${hot.first.time} น. ${hot.first.title}'
-                                              : whoP != null
-                                                  ? _ovWhoDetail(who!.$1, whoP)
-                                                  : ce == null
-                                                      ? 'เมื่อ ${_clock('${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}')}'
-                                                      : '${(100 * (n[ce] ?? 0) / math.max(1, all.length)).round()}% ของผู้ป่วยในห้อง',
-                                          style: _t(12.5,
-                                              color: _ink2,
-                                              weight: FontWeight.w500)),
-                                    ]),
+                                    ..._ovPhoneTop(
+                                        phoneScene,
+                                        math.max(
+                                            0.0, w - 32.0 - 2 * phR - 12.0),
+                                        2 * phR,
+                                        [
+                                          Text(
+                                              alertStep
+                                                  ? 'แจ้งเตือนวิกฤต'
+                                                  : spec != null
+                                                      ? spec.$1
+                                                      : ce == null
+                                                          ? 'ผู้ป่วยในห้องฉุกเฉิน'
+                                                          : 'ESI ${ce.level}',
+                                              style: _t(13.0,
+                                                  color: _ink3,
+                                                  weight: FontWeight.w600)),
+                                          Text.rich(
+                                              TextSpan(children: [
+                                                TextSpan(
+                                                    text: whoP != null
+                                                        ? whoP.name
+                                                        : '${alertStep ? hot.length : ce == null ? all.length : n[ce]}'),
+                                                // ภาพรวม/ESI: หน่วย "ราย" ต่อท้ายตัวเลข
+                                                if (whoP == null && !alertStep)
+                                                  TextSpan(
+                                                      text: ' ราย',
+                                                      style: _t(22.0,
+                                                          color: _inkTitle,
+                                                          weight:
+                                                              FontWeight.w700)),
+                                              ]),
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              // สีเดียวกับระดับ (ภาพรวม = กรมท่า) · ESI 3 ส้มเข้มขึ้นให้อ่านออกบนพื้นอ่อน (แบบ _esiBand)
+                                              style: whoP != null
+                                                  ? _t(26.0,
+                                                      color: spec!.$4,
+                                                      weight: FontWeight.w800,
+                                                      height: 1.2)
+                                                  : _num(64.0,
+                                                      color: alertStep
+                                                          ? _red
+                                                          : spec != null
+                                                              ? spec.$4
+                                                              : ce == null
+                                                                  ? _blue
+                                                                  : ce.level ==
+                                                                          3
+                                                                      ? Color.lerp(
+                                                                          ce.color,
+                                                                          Colors.black,
+                                                                          0.25)!
+                                                                      : ce.color,
+                                                      weight: FontWeight.w800)),
+                                          // ภาพรวม: ไม่มีบรรทัดชื่อ (ตัวเลข + ราย อ่านจบในตัว)
+                                          if (!(ce == null &&
+                                              whoP == null &&
+                                              !alertStep))
+                                            Text(
+                                                alertStep
+                                                    ? 'รายการต้องดู'
+                                                    : whoP != null
+                                                        ? [
+                                                            if (whoP.bed !=
+                                                                null)
+                                                              'เตียง ${whoP.bed}',
+                                                            if (whoP.esi !=
+                                                                null)
+                                                              'ESI ${whoP.esi!.level}',
+                                                          ].join('  ')
+                                                        : ce == null
+                                                            ? ''
+                                                            : ce.en,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: _t(20.0,
+                                                    color: _inkTitle,
+                                                    weight: FontWeight.w800)),
+                                          const SizedBox(height: 2.0),
+                                          Text(
+                                              maxLines: 2,
+                                              alertStep
+                                                  ? 'ล่าสุด ${hot.first.time} น. ${hot.first.title}'
+                                                  : whoP != null
+                                                      ? _ovWhoDetail(
+                                                          who!.$1, whoP)
+                                                      : ce == null
+                                                          ? 'เมื่อ ${_clock('${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}')}'
+                                                          : '${(100 * (n[ce] ?? 0) / math.max(1, all.length)).round()}% ของผู้ป่วยในห้อง',
+                                              style: _t(12.5,
+                                                  color: _ink2,
+                                                  weight: FontWeight.w500)),
+                                        ]),
                                     // ภาพรวม: แถบสัดส่วนแบ่งช่องตาม ESI (กว้างตามจำนวน) + ป้ายใต้แถบ · แตะช่อง = กรองระดับนั้น
                                     if (!alertStep &&
                                         whoP == null &&
@@ -9928,7 +9936,10 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                                       SizedBox(
                                           height: phoneScene ? 10.0 : 12.0),
                                       SizedBox(
-                                        width: phoneScene ? w - 32.0 : 300.0,
+                                        // ไม่ติดลบ: เฟรมแรกบน Android กว้าง 0
+                                        width: phoneScene
+                                            ? math.max(0.0, w - 32.0)
+                                            : 300.0,
                                         child: Column(
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.stretch,

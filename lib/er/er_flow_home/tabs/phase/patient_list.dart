@@ -4,11 +4,12 @@ part of '../../er_flow_home_widget.dart';
 extension _TabsPhasePatientListPart on _ErFlowHomeWidgetState {
   /// รูปผู้ป่วยในรายชื่อแผงซ้าย: วงสี ESI และป้ายเลขระดับที่มุมล่าง
   /// ยังไม่คัดกรอง = วงเทา ป้าย "?"
-  Widget _rowAvatar(_P p) {
+  /// [light] = บนการ์ดขาว (แนวตั้ง): วงรอบรูปเทา ขอบป้ายเลขขาว
+  Widget _rowAvatar(_P p, {bool light = false}) {
     final esi = p.esi;
     final mci = _mciParse(p.name);
     // วงรอบรูปเป็นขาวจางทุกคน สี ESI เหลือแค่ป้ายเลขที่มุม (ลดสีในแผง)
-    const ring = _lpLine;
+    final ring = light ? _line : _lpLine;
     return SizedBox(
       width: 48.0,
       height: 48.0,
@@ -65,7 +66,8 @@ extension _TabsPhasePatientListPart on _ErFlowHomeWidgetState {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: esi == null ? _g5 : esi.hue,
-                  border: Border.all(color: _blue, width: 1.5),
+                  border: Border.all(
+                      color: light ? Colors.white : _blue, width: 1.5),
                 ),
                 child: Text(esi == null ? '?' : '${esi.level}',
                     style: _num(12.0,
