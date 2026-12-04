@@ -51,7 +51,7 @@
 
   <link rel="manifest" href="manifest.json">
 
-  <!-- ตัวเลือกอุปกรณ์ (เว็บบนจอคอม): หน้านอกสุด = กรอบอุปกรณ์ + ปุ่มเลือก มือถือ/แท็บเล็ตแนวตั้ง/แนวนอน
+  <!-- ตัวเลือกอุปกรณ์ (เว็บบนจอคอม): หน้านอกสุด = กรอบอุปกรณ์ + ปุ่มเลือก มือถือ/แท็บเล็ตแนวตั้ง/แนวนอน + เทียบ 2 จอ
        แอปจริงรันใน iframe ขนาดเท่าอุปกรณ์ (URL เดียวกัน) · ใน iframe, จอเล็ก/จอสัมผัส หรือ ?device=off = รันแอปเต็มหน้าตามเดิม -->
   <script>
     (function () {
@@ -103,72 +103,55 @@
         landscape: { w: 1133, h: 744,  bez: 14, r: 36, top: 24, bottom: 20, label: 'แท็บเล็ตแนวนอน',
                      icon: '<rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M18.5 10.5v3"/>' }
       };
-      var cur = 'landscape';
-      try { var saved = localStorage.getItem('erDevice'); if (DEV[saved]) cur = saved; } catch (e) {}
+      // เทียบ 2 อุปกรณ์พร้อมกัน (ผู้ใช้ 2026-12-04): แต่ละจอเลือกอุปกรณ์เองได้ · ค่าเริ่ม = แท็บเล็ตแนวนอน + มือถือ
+      var picks = ['landscape', 'mobile'];
+      var compare = false;
+      try {
+        var s0 = localStorage.getItem('erDevice'); if (DEV[s0]) picks[0] = s0;
+        var s1 = localStorage.getItem('erDevice2'); if (DEV[s1]) picks[1] = s1;
+        compare = localStorage.getItem('erCompare') === '1';
+      } catch (e) {}
+      function save() {
+        try {
+          localStorage.setItem('erDevice', picks[0]);
+          localStorage.setItem('erDevice2', picks[1]);
+          localStorage.setItem('erCompare', compare ? '1' : '0');
+        } catch (e) {}
+      }
 
       var css = document.createElement('style');
       css.textContent = [
         'html,body{margin:0;height:100%;overflow:hidden;background:#F0F4F9;',
         'font-family:"Noto Sans Thai","IBM Plex Sans Thai",system-ui,-apple-system,"Segoe UI",sans-serif;}',
-        '#erBar{position:fixed;top:16px;left:0;right:0;display:flex;justify-content:center;z-index:2}',
-        '#erSeg{display:flex;gap:2px;padding:4px;background:#fff;border:0.5px solid #DADCE0;border-radius:100px;',
+        '#erBar{position:fixed;top:16px;left:0;right:0;display:flex;justify-content:center;align-items:center;gap:10px;z-index:2}',
+        '.erSeg{display:flex;gap:2px;padding:4px;background:#fff;border:0.5px solid #DADCE0;border-radius:100px;',
         'box-shadow:0 6px 20px rgba(11,27,63,.08)}',
-        '#erSeg button{display:flex;align-items:center;gap:6px;height:36px;padding:0 16px;border:0;border-radius:100px;',
+        '.erSeg button,#erMode{display:flex;align-items:center;gap:6px;height:36px;padding:0 16px;border:0;border-radius:100px;',
         'background:transparent;color:#474C52;font-family:inherit;font-size:14px;font-weight:500;line-height:1;cursor:pointer;transition:background .2s,color .2s}',
-        '#erSeg button:hover{background:#F0F4F9}',
-        '#erSeg button[aria-pressed="true"]{background:rgba(0,27,124,.10);color:#001B7C;font-weight:700}',
-        '#erSeg svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}',
-        '#erStage{position:fixed;left:0;right:0;top:72px;bottom:0;display:flex;align-items:center;justify-content:center}',
-        '#erBox{position:relative}',
-        '#erFrame{position:absolute;left:0;top:0;transform-origin:0 0;background:#1C1F26;',
+        '.erSeg button:hover{background:#F0F4F9}',
+        '.erSeg button[aria-pressed="true"]{background:rgba(0,27,124,.10);color:#001B7C;font-weight:700}',
+        '.erSeg svg,#erMode svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}',
+        '.erSeg.sm button{height:30px;padding:0 12px;font-size:13px}',
+        '#erMode{background:#fff;border:0.5px solid #DADCE0;box-shadow:0 6px 20px rgba(11,27,63,.08);height:44px}',
+        '#erMode[aria-pressed="true"]{background:#001B7C;color:#fff;border-color:#001B7C}',
+        '#erStage{position:fixed;left:0;right:0;top:72px;bottom:0;display:flex;align-items:center;justify-content:center;gap:40px}',
+        '.erUnit{display:flex;flex-direction:column;align-items:center;gap:12px}',
+        '.erBox{position:relative}',
+        '.erFrame{position:absolute;left:0;top:0;transform-origin:0 0;background:#1C1F26;',
         'box-shadow:0 24px 60px rgba(11,27,63,.18),inset 0 0 0 1.5px #3A3F4A;transition:border-radius .2s}',
-        '#erScreen{position:absolute;overflow:hidden;background:#F0F4F9}',
-        '#erScreen iframe{display:block;width:100%;height:100%;border:0}',
+        '.erScreen{position:absolute;overflow:hidden;background:#F0F4F9}',
+        '.erScreen iframe{display:block;width:100%;height:100%;border:0}',
         // แถบสถานะจำลอง (ทับบนแอป แตะทะลุได้) · รอยบากมือถือ · แถบโฮม
-        '#erStatus{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;justify-content:space-between;',
+        '.erStatus{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;justify-content:space-between;',
         'pointer-events:none;color:#0B0B0C;font-family:-apple-system,"SF Pro Text",system-ui,sans-serif;font-weight:600;z-index:2}',
-        '#erStatus .ic{display:flex;align-items:center;gap:6px}',
-        '#erStatus svg{display:block}',
-        '#erNotch{position:absolute;top:0;left:50%;transform:translateX(-50%);width:162px;height:32px;background:#000;',
+        '.erStatus .ic{display:flex;align-items:center;gap:6px}',
+        '.erStatus svg{display:block}',
+        '.erNotch{position:absolute;top:0;left:50%;transform:translateX(-50%);width:162px;height:32px;background:#000;',
         'border-radius:0 0 20px 20px;pointer-events:none;z-index:3}',
-        '#erHome{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);height:5px;border-radius:100px;',
+        '.erHome{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);height:5px;border-radius:100px;',
         'background:rgba(0,0,0,.85);pointer-events:none;z-index:3}'
       ].join('');
       document.head.appendChild(css);
-
-      var bar = document.createElement('div');
-      bar.id = 'erBar';
-      var seg = document.createElement('div');
-      seg.id = 'erSeg';
-      seg.setAttribute('role', 'group');
-      seg.setAttribute('aria-label', 'เลือกอุปกรณ์');
-      Object.keys(DEV).forEach(function (k) {
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.dataset.k = k;
-        b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + DEV[k].icon + '</svg>' + DEV[k].label;
-        b.onclick = function () { set(k); };
-        seg.appendChild(b);
-      });
-      bar.appendChild(seg);
-
-      var stage = document.createElement('div'); stage.id = 'erStage';
-      var box = document.createElement('div'); box.id = 'erBox';
-      var frame = document.createElement('div'); frame.id = 'erFrame';
-      var screenEl = document.createElement('div'); screenEl.id = 'erScreen';
-      var ifr = document.createElement('iframe');
-      ifr.title = 'HOSxP Plus';
-      // ?frame=0 = ปิดกรอบ iPad ในแอป (lib/web_ipad_frame.dart) เพราะกรอบอุปกรณ์อยู่ที่หน้านี้แล้ว
-      var src = new URL(location.href);
-      src.searchParams.set('frame', '0');
-      // ?shell=1 = แอปเว้นขอบบน/ล่างเท่าแถบสถานะ/แถบโฮมของเครื่องที่จำลอง
-      src.searchParams.set('shell', '1');
-      ifr.src = src.pathname + src.search + src.hash;
-      var status = document.createElement('div'); status.id = 'erStatus';
-      var notch = document.createElement('div'); notch.id = 'erNotch';
-      var home = document.createElement('div'); home.id = 'erHome';
-      screenEl.appendChild(ifr); screenEl.appendChild(status); screenEl.appendChild(notch); screenEl.appendChild(home);
-      frame.appendChild(screenEl); box.appendChild(frame); stage.appendChild(box);
 
       // ไอคอนแถบสถานะ (สัญญาณ · Wi-Fi · แบตเตอรี่)
       var SIG = '<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/>' +
@@ -181,61 +164,129 @@
         var d = new Date();
         return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
       }
-      function paintStatus() {
-        var d = DEV[cur];
-        status.style.height = d.top + 'px';
-        if (d.notch) {
-          // มือถือ: เวลาซ้าย ไอคอนขวา อยู่ใน "หู" สองข้างของรอยบาก
-          status.style.padding = '0 26px 0 40px';
-          status.style.fontSize = '16px';
-          status.innerHTML = '<span>' + hhmm() + '</span><span class="ic">' + SIG + WIFI + BAT + '</span>';
-        } else {
-          // แท็บเล็ต: เวลา + วันที่ซ้าย · Wi-Fi + แบตเตอรี่ขวา
-          var day = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
-          status.style.padding = '0 20px';
-          status.style.fontSize = '12px';
-          status.innerHTML = '<span>' + hhmm() + '&nbsp;&nbsp;' + day + '</span><span class="ic">' + WIFI +
-            '<span>100%</span>' + BAT + '</span>';
-        }
-        notch.style.display = d.notch ? 'block' : 'none';
-        home.style.width = (d.notch ? 134 : 200) + 'px';
-      }
-      setInterval(paintStatus, 15000);
+      function el(tag, cls) { var e = document.createElement(tag); if (cls) e.className = cls; return e; }
 
-      function fit() {
-        var d = DEV[cur], fw = d.w + d.bez * 2, fh = d.h + d.bez * 2;
-        var s = Math.min(1, (window.innerWidth - 48) / fw, (window.innerHeight - 72 - 24) / fh);
-        frame.style.width = fw + 'px'; frame.style.height = fh + 'px';
-        frame.style.borderRadius = d.r + 'px';
-        frame.style.transform = 'scale(' + s + ')';
-        screenEl.style.left = screenEl.style.top = d.bez + 'px';
-        screenEl.style.width = d.w + 'px'; screenEl.style.height = d.h + 'px';
-        screenEl.style.borderRadius = (d.r - d.bez) + 'px';
-        box.style.width = fw * s + 'px'; box.style.height = fh * s + 'px';
+      // ปุ่มเลือกอุปกรณ์ (ใช้ทั้งแถบบนสุดและเหนือแต่ละจอตอนเทียบ)
+      function makeSeg(small, onPick) {
+        var seg = el('div', 'erSeg' + (small ? ' sm' : ''));
+        seg.setAttribute('role', 'group');
+        seg.setAttribute('aria-label', 'เลือกอุปกรณ์');
+        Object.keys(DEV).forEach(function (k) {
+          var b = el('button');
+          b.type = 'button';
+          b.dataset.k = k;
+          b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + DEV[k].icon + '</svg>' + DEV[k].label;
+          b.onclick = function () { onPick(k); };
+          seg.appendChild(b);
+        });
+        seg.mark = function (k) {
+          [].forEach.call(seg.children, function (b) { b.setAttribute('aria-pressed', b.dataset.k === k); });
+        };
+        return seg;
       }
-      function set(k) {
-        cur = k;
-        try { localStorage.setItem('erDevice', k); } catch (e) {}
-        [].forEach.call(seg.children, function (b) { b.setAttribute('aria-pressed', b.dataset.k === k); });
-        paintStatus();
-        fit();
+
+      // จออุปกรณ์หนึ่งเครื่อง: กรอบ + แอปใน iframe + แถบสถานะ/รอยบาก/แถบโฮมจำลอง
+      function makeUnit(i) {
+        var u = { i: i };
+        u.wrap = el('div', 'erUnit');
+        u.seg = makeSeg(true, function (k) { picks[i] = k; save(); layout(); });
+        u.box = el('div', 'erBox');
+        u.frame = el('div', 'erFrame');
+        u.screen = el('div', 'erScreen');
+        u.ifr = el('iframe');
+        u.ifr.title = 'HOSxP Plus';
+        // ?frame=0 = ปิดกรอบ iPad ในแอป (lib/web_ipad_frame.dart) · ?shell=1 = แอปเว้นขอบบน/ล่างเท่าแถบสถานะ/แถบโฮม
+        var src = new URL(location.href);
+        src.searchParams.set('frame', '0');
+        src.searchParams.set('shell', '1');
+        u.ifr.src = src.pathname + src.search + src.hash;
+        u.status = el('div', 'erStatus');
+        u.notch = el('div', 'erNotch');
+        u.home = el('div', 'erHome');
+        u.screen.appendChild(u.ifr); u.screen.appendChild(u.status); u.screen.appendChild(u.notch); u.screen.appendChild(u.home);
+        u.frame.appendChild(u.screen); u.box.appendChild(u.frame);
+        u.wrap.appendChild(u.seg); u.wrap.appendChild(u.box);
+        u.paint = function () {
+          var d = DEV[picks[i]];
+          u.status.style.height = d.top + 'px';
+          if (d.notch) {
+            // มือถือ: เวลาซ้าย ไอคอนขวา อยู่ใน "หู" สองข้างของรอยบาก
+            u.status.style.padding = '0 26px 0 40px';
+            u.status.style.fontSize = '16px';
+            u.status.innerHTML = '<span>' + hhmm() + '</span><span class="ic">' + SIG + WIFI + BAT + '</span>';
+          } else {
+            // แท็บเล็ต: เวลา + วันที่ซ้าย · Wi-Fi + แบตเตอรี่ขวา
+            var day = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+            u.status.style.padding = '0 20px';
+            u.status.style.fontSize = '12px';
+            u.status.innerHTML = '<span>' + hhmm() + '&nbsp;&nbsp;' + day + '</span><span class="ic">' + WIFI +
+              '<span>100%</span>' + BAT + '</span>';
+          }
+          u.notch.style.display = d.notch ? 'block' : 'none';
+          u.home.style.width = (d.notch ? 134 : 200) + 'px';
+        };
+        u.size = function () { var d = DEV[picks[i]]; return [d.w + d.bez * 2, d.h + d.bez * 2]; };
+        u.fit = function (s) {
+          var d = DEV[picks[i]], fw = d.w + d.bez * 2, fh = d.h + d.bez * 2;
+          u.frame.style.width = fw + 'px'; u.frame.style.height = fh + 'px';
+          u.frame.style.borderRadius = d.r + 'px';
+          u.frame.style.transform = 'scale(' + s + ')';
+          u.screen.style.left = u.screen.style.top = d.bez + 'px';
+          u.screen.style.width = d.w + 'px'; u.screen.style.height = d.h + 'px';
+          u.screen.style.borderRadius = (d.r - d.bez) + 'px';
+          u.box.style.width = fw * s + 'px'; u.box.style.height = fh * s + 'px';
+          u.seg.mark(picks[i]);
+        };
+        return u;
       }
-      // ที่อยู่หน้าในแอปเปลี่ยน = อัปเดต URL หน้านอก (รีเฟรชแล้วกลับหน้าเดิม)
+
+      var bar = el('div'); bar.id = 'erBar';
+      var topSeg = makeSeg(false, function (k) { picks[0] = k; save(); layout(); });
+      var modeBtn = el('button'); modeBtn.id = 'erMode'; modeBtn.type = 'button';
+      modeBtn.onclick = function () { compare = !compare; save(); layout(); };
+      bar.appendChild(topSeg); bar.appendChild(modeBtn);
+      var stage = el('div'); stage.id = 'erStage';
+      var units = [makeUnit(0)];
+      stage.appendChild(units[0].wrap);
+
+      function layout() {
+        // จอที่ 2 สร้างเมื่อเปิดโหมดเทียบ · ปิดโหมดเทียบ = เอาออก (คืนหน่วยความจำของแอปตัวที่ 2)
+        if (compare && units.length < 2) { units.push(makeUnit(1)); stage.appendChild(units[1].wrap); }
+        if (!compare && units.length > 1) { stage.removeChild(units[1].wrap); units.pop(); }
+        topSeg.style.display = compare ? 'none' : 'flex';
+        // เทียบ: ชิดบนทั้งสองจอ ปุ่มเลือกอุปกรณ์อยู่แถวเดียวกัน · จอเดียว: กลางหน้า
+        stage.style.alignItems = compare ? 'flex-start' : 'center';
+        stage.style.paddingTop = compare ? '8px' : '0';
+        units[0].seg.style.display = compare ? 'flex' : 'none';
+        topSeg.mark(picks[0]);
+        modeBtn.setAttribute('aria-pressed', compare);
+        modeBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="8" height="14" rx="2"/>' +
+          '<rect x="13.5" y="5" width="8" height="14" rx="2"/></svg>' + (compare ? 'จอเดียว' : 'เทียบ 2 จอ');
+        // ย่อทุกจอด้วยสเกลเดียวกัน (ขนาดจริงเทียบกันได้) ให้พอดีความกว้าง/สูงของหน้า
+        var W = window.innerWidth - 48, H = window.innerHeight - 72 - 24 - (compare ? 42 : 0);
+        var sw = 0, sh = 0;
+        units.forEach(function (u) { var z = u.size(); sw += z[0]; sh = Math.max(sh, z[1]); });
+        sw += (units.length - 1) * 40;
+        var s = Math.min(1, W / sw, H / sh);
+        units.forEach(function (u) { u.paint(); u.fit(s); });
+      }
+      setInterval(function () { units.forEach(function (u) { u.paint(); }); }, 15000);
+      // ที่อยู่หน้าในแอป (จอแรก) เปลี่ยน = อัปเดต URL หน้านอก (รีเฟรชแล้วกลับหน้าเดิม)
       setInterval(function () {
         try {
-          var l = new URL(ifr.contentWindow.location.href);
+          var l = new URL(units[0].ifr.contentWindow.location.href);
           l.searchParams.delete('frame');
           l.searchParams.delete('shell');
           var u = l.pathname + l.search + l.hash;
           if (u !== location.pathname + location.search + location.hash) history.replaceState(null, '', u);
         } catch (e) {}
       }, 800);
-      window.addEventListener('resize', fit);
+      window.addEventListener('resize', layout);
 
       document.addEventListener('DOMContentLoaded', function () {
         document.body.appendChild(bar);
         document.body.appendChild(stage);
-        set(cur);
+        layout();
       });
     })();
   </script>
