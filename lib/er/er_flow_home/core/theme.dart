@@ -201,6 +201,15 @@ class _InnerGlossPainter extends BoxPainter {
 double? get _fontLineH => _fontFam == 'GoogleSans' ? null : 1.38;
 
 extension _CoreThemePart on _ErFlowHomeWidgetState {
+  /// มือถือ (จอ < 600): ตัวหนังสือหนาสุดแค่ medium w500 (ผู้ใช้ 2026-12-04 "mobile rule max text weight is medium")
+  /// แท็บเล็ต/แนวนอนใช้น้ำหนักตามที่สั่ง
+  FontWeight _wt(FontWeight w) {
+    final m = _minW(w);
+    return m.value > 500 && MediaQuery.sizeOf(context).width < 600.0
+        ? FontWeight.w500
+        : m;
+  }
+
   TextStyle _t(double size,
           {Color color = _ink,
           FontWeight weight = FontWeight.w500,
@@ -210,7 +219,7 @@ extension _CoreThemePart on _ErFlowHomeWidgetState {
           fontFamilyFallback: _fontFb,
           fontSize: size * _txtScale,
           color: color,
-          fontWeight: _minW(weight),
+          fontWeight: _wt(weight),
           height: height ?? _fontLineH,
           leadingDistribution: TextLeadingDistribution.even);
 
@@ -221,7 +230,7 @@ extension _CoreThemePart on _ErFlowHomeWidgetState {
           fontFamilyFallback: _fontFb,
           fontSize: size * _txtScale,
           color: color,
-          fontWeight: _minW(weight),
+          fontWeight: _wt(weight),
           height: _fontLineH,
           leadingDistribution: TextLeadingDistribution.even);
 }

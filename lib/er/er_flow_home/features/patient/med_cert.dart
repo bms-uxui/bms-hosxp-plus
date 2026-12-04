@@ -2979,7 +2979,9 @@ class _McGIcon extends StatelessWidget {
       {this.on = false,
       this.alert = false,
       this.size = 40.0,
-      this.navy = false});
+      this.navy = false,
+      this.backing = true,
+      this.frame = true});
 
   final IconData icon;
   final bool on, alert;
@@ -2988,12 +2990,20 @@ class _McGIcon extends StatelessWidget {
   /// ชุดสีกรอบไอคอนกลางของแอป (กฎกรอบไอคอน): กรอบ #DBE5FC · สัญลักษณ์กรมท่าสองโทน
   final bool navy;
 
+  /// false = ไม่รองแผ่นขาว ช่องโปร่งในไอคอนเห็นสีวงกลม (แถบเมนูมือถือ: ขาวโผล่ไม่สื่อความหมาย)
+  final bool backing;
+
+  /// false = ไม่มีวงกลมรอง (แถบเมนูมือถือ: ช่องที่ไม่ได้เลือกไม่มีวงเทา)
+  final bool frame;
+
   /// ไอคอนที่ไม่มีเส้นข้างใน (ไม่ต้องรองพื้นขาว กันขาวโผล่ตามช่องว่างรอบรูป)
   /// (List ไม่ใช่ Set: IconData ไม่มี primitive equality ใช้ใน const Set ไม่ได้)
   static const _solid = [
     Icons.person_rounded,
     Icons.chat_bubble_rounded,
     Icons.person_add_alt_1_rounded,
+    // ลูกศรออกจากกรอบประตู: ช่องว่างกลางไอคอนกว้าง แผ่นขาวโผล่เป็นสี่เหลี่ยม (แถบเมนูมือถือ 2026-12-04)
+    Icons.logout_rounded,
   ];
 
   @override
@@ -3021,17 +3031,19 @@ class _McGIcon extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: navy
-            ? const Color(0xFFDBE5FC)
-            : alert
-                ? const Color(0xFFFCE8E6)
-                : on
-                    ? const Color(0xFFD2E3FD)
-                    : const Color(0xFFF1F3F4),
+        color: !frame
+            ? null
+            : navy
+                ? const Color(0xFFDBE5FC)
+                : alert
+                    ? const Color(0xFFFCE8E6)
+                    : on
+                        ? const Color(0xFFD2E3FD)
+                        : const Color(0xFFF1F3F4),
       ),
       // เส้นข้างในไอคอน (ช่องโปร่งของ filled icon) = ขาว: แผ่นขาวรองใต้กลางไอคอน
       child: Stack(alignment: Alignment.center, children: [
-        if (!_solid.contains(icon))
+        if (backing && !_solid.contains(icon))
           Container(
             width: 12.0 * k,
             height: 12.0 * k,

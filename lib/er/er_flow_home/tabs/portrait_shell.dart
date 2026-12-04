@@ -13,6 +13,8 @@ final ValueNotifier<bool> _ptFabOpen = ValueNotifier(false);
 
 /// แถบเมนูลอยซ่อนอยู่ (เลื่อนเนื้อหาลง)
 final ValueNotifier<bool> _ptNavHide = ValueNotifier(false);
+// ปุ่มค้นหาลอยในแถบเมนู: ตำแหน่งต้นทางของท่าเปิดหน้าค้นหา
+final GlobalKey _ptNavSearchKey = GlobalKey();
 int _ptNavSeq = 0;
 DateTime _ptFabAt = DateTime(2000);
 
@@ -39,7 +41,8 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
   /// แนวตั้ง: + การ์ดเมนูใต้ hero ([_ptMenuH]) หุบไปพร้อม hero
   /// มือถือ 210 (ไทล์ย่อ + วง 124 ผู้ใช้ 2026-12-03 "compact view") · อื่น ๆ = 296
   // มือถือ 187: เนื้อหาเริ่มบน 0 (ตัวบอกรอบอยู่ใต้ชื่อหน้าแล้ว) + ข้อความถึงไทล์ +2 (ผู้ใช้ 2026-12-03 gap y)
-  double get _ovHeroH => (_ptPhone ? 187.0 : 296.0) + _ptMenuH;
+  // มือถือ +4 = ระยะหัวข้อความที่เพิ่ม (ผู้ใช้ 2026-12-04 "ดูแออัด")
+  double get _ovHeroH => (_ptPhone ? 191.0 : 296.0) + _ptMenuH;
 
   /// เมนูลัดใต้ hero แทน FAB (ผู้ใช้ 2026-12-03 Figma wireframe node 1408:54)
   /// หัว 36 + แถวปุ่มวง 48 + ชื่อ (กาง) · หุบ = เหลือหัว · แนวนอน = 0
@@ -108,18 +111,20 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
               left: 0.0,
               right: 0.0,
               bottom: 0.0,
-              height: _ptNavReserve + 24.0,
+              // ฟุ้งน้อยลง: สั้นแค่ครึ่งล่างของแถบ จางไม่ทึบ (ผู้ใช้ 2026-12-04 "ฟุ้งเยอะเกิน")
+              height: _ptNavReserve * 0.6,
               child: IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
+                    // ภาพรวม = จางหาขาว (แผ่นบอร์ดขาว ไม่ใช่แถบเทาใต้แถบเมนู ผู้ใช้ 2026-12-04 "navbar ไม่เลิศ")
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        (_open == null && !_kpiOpen ? _bg : _lpBg)
+                        (_open == null && !_kpiOpen ? _panel : _lpBg)
                             .withValues(alpha: 0.0),
-                        (_open == null && !_kpiOpen ? _bg : _lpBg)
-                            .withValues(alpha: 0.92),
+                        (_open == null && !_kpiOpen ? _panel : _lpBg)
+                            .withValues(alpha: 0.8),
                       ],
                     ),
                   ),
@@ -446,88 +451,101 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
       for (final ph in main)
         (
           _sideOutline(_phaseIcon(ph)),
-          _phaseIcon(ph),
-          ph.label,
+          // หลังการตรวจ = กระเป๋าแพทย์มีเครื่องหมายถูก (_NavBagCheckIcon) · signpost เป็นแค่ตัวระบุช่อง
+          ph == _Phase.after ? Icons.signpost_rounded : _phaseIcon(ph),
+          // ชื่อสั้นในแถบเมนู (ผู้ใช้ 2026-12-04 "navbar ไม่เลิศ")
+          ph.label == 'หลังการตรวจ' ? 'หลังตรวจ' : ph.label,
           _open == ph,
           () => _ptGo(ph)
         ),
     ];
-    final sel = items.indexWhere((x) => x.$4);
     final bottom = math.max(12.0, MediaQuery.paddingOf(context).bottom + 4.0);
+    const h = 60.0;
+    // ของลอย: ขาว + เส้นขอบบาง + เงากรมท่าโปร่ง ≤ 12% (design-rules ข้อ 4)
+    final float = BoxDecoration(
+      color: _panel,
+      borderRadius: BorderRadius.circular(100.0),
+      border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+      boxShadow: const [
+        BoxShadow(
+            color: Color(0x1F0B1B3F),
+            blurRadius: 24.0,
+            offset: Offset(0.0, 8.0)),
+      ],
+    );
     return Padding(
       padding: EdgeInsets.fromLTRB(16.0, 0.0, 16.0, bottom),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560.0),
-          child: Container(
-            height: 64.0,
-            padding: const EdgeInsets.all(6.0),
-            decoration: BoxDecoration(
-              color: _panel,
-              borderRadius: BorderRadius.circular(100.0),
-              border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
-              boxShadow: const [
-                BoxShadow(
-                    color: Color(0x1F0B1B3F),
-                    blurRadius: 24.0,
-                    offset: Offset(0.0, 8.0)),
-              ],
-            ),
-            child: LayoutBuilder(builder: (context, box) {
-              final cw = box.maxWidth / items.length;
-              return Stack(children: [
-                // แผ่นที่เลือก: เลื่อนตามช่อง
-                if (sel >= 0)
-                  AnimatedPositioned(
-                    duration: const Duration(milliseconds: 320),
-                    curve: Curves.easeOutCubic,
-                    left: cw * sel,
-                    top: 0.0,
-                    bottom: 0.0,
-                    width: cw,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: _blue.withValues(alpha: 0.10),
-                        borderRadius: BorderRadius.circular(100.0),
-                      ),
-                    ),
-                  ),
-                Row(children: [
-                  for (final (outline, filled, label, on, tap) in items)
+          child: Row(children: [
+            // แท็บ: ไอคอนอย่างเดียว ไม่มีชื่อ (ผู้ใช้ 2026-12-04 "ไม่ต้องมี text label")
+            // ไอคอนสไตล์แอป (_McGIcon: วงกลม + สัญลักษณ์สองโทนแนวทแยง ผู้ใช้ "เอาไอคอน style เรา")
+            // ที่เลือก = วงฟ้า #DBE5FC สัญลักษณ์กรมท่า · ไม่เลือก = วงเทา สัญลักษณ์เทา · ชื่อยังอยู่ใน Semantics
+            Expanded(
+              child: Container(
+                height: h,
+                padding: const EdgeInsets.symmetric(horizontal: 6.0),
+                decoration: float,
+                child: Row(children: [
+                  for (final (_, filled, label, on, tap) in items)
                     Expanded(
-                      child: _Press(
-                        radius: 100.0,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: tap,
-                          child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(on ? filled : outline,
-                                    size: 22.0, color: on ? _blue : _ink3),
-                                const SizedBox(height: 2.0),
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 4.0),
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Text(label,
-                                        maxLines: 1,
-                                        style: _t(11.0,
-                                            color: on ? _blue : _ink3,
-                                            weight: on
-                                                ? FontWeight.w700
-                                                : FontWeight.w500)),
-                                  ),
+                      child: Semantics(
+                        button: true,
+                        selected: on,
+                        label: label,
+                        child: _Press(
+                          radius: 100.0,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: tap,
+                            child: Center(
+                              child: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 220),
+                                child: KeyedSubtree(
+                                  key: ValueKey(on),
+                                  child: filled == Icons.signpost_rounded
+                                      ? _NavBagCheckIcon(on: on)
+                                      : _McGIcon(filled,
+                                          size: 42.0,
+                                          navy: on,
+                                          backing: false,
+                                          frame: on),
                                 ),
-                              ]),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
                 ]),
-              ]);
-            }),
-          ),
+              ),
+            ),
+            const SizedBox(width: 10.0),
+            // ปุ่มกลมลอยชิดขวา (แบบ iOS 26): ค้นหาผู้ป่วย · โทนเทาเหมือนช่องที่ไม่ได้เลือก (ปุ่มคำสั่ง ไม่ใช่หน้าปัจจุบัน ผู้ใช้ 2026-12-04) · แตะ = ช่องค้นหาขยายจากปุ่มขึ้นไปบนจอ
+            _Press(
+              radius: 100.0,
+              child: GestureDetector(
+                onTap: () {
+                  final rb = _ptNavSearchKey.currentContext?.findRenderObject()
+                      as RenderBox?;
+                  _openPatientSearch(
+                      from: rb != null && rb.hasSize && rb.attached
+                          ? rb.localToGlobal(Offset.zero) & rb.size
+                          : null);
+                },
+                child: Container(
+                  key: _ptNavSearchKey,
+                  width: h,
+                  height: h,
+                  decoration: float,
+                  child: const Center(
+                      child: _McGIcon(Icons.search_rounded,
+                          size: 44.0, backing: false, frame: false)),
+                ),
+              ),
+            ),
+          ]),
         ),
       ),
     );
@@ -926,4 +944,78 @@ class _PtFolderTile extends CustomPainter {
 
   @override
   bool shouldRepaint(_PtFolderTile o) => o.tone != tone;
+}
+
+/// ไอคอน "หลังตรวจ" ในแถบเมนูมือถือ: กระเป๋าแพทย์แบบช่องตรวจรักษา แต่ในกระเป๋าเป็นเครื่องหมายถูก (ตรวจเสร็จ)
+/// สไตล์เดียวกับ _McGIcon: วงกลม + สัญลักษณ์สองโทนแบ่งแนวทแยง · ไม่รองขาว (เครื่องหมายถูกเจาะทะลุเห็นสีวง)
+/// ผู้ใช้ 2026-12-04 "เอาเป็นรูปเหมือนของตรวจรักษา แต่ด้านในกระเป๋าเป็น checked icon"
+class _NavBagCheckIcon extends StatelessWidget {
+  const _NavBagCheckIcon({required this.on});
+
+  final bool on;
+  static const double size = 42.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final light = on ? const Color(0xFF5A69B4) : _g5;
+    final dark = on ? const Color(0xFF2B3F96) : const Color(0xFF80868B);
+    final g = 24.0 * size / 40.0;
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        // ไม่ได้เลือก = ไม่มีวงเทา (ผู้ใช้ 2026-12-04 "เอาวงล้อมเทา ๆ ออก")
+        color: on ? const Color(0xFFDBE5FC) : null,
+      ),
+      child: ShaderMask(
+        blendMode: BlendMode.srcIn,
+        shaderCallback: (r) => LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [light, light, dark, dark],
+          stops: const [0.0, 0.5, 0.5, 1.0],
+        ).createShader(r),
+        child: SizedBox(
+            width: g,
+            height: g,
+            child: CustomPaint(painter: _BagCheckPainter())),
+      ),
+    );
+  }
+}
+
+class _BagCheckPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24.0);
+    final white = Paint()..color = Colors.white;
+    final clear = Paint()..blendMode = BlendMode.clear;
+    canvas.saveLayer(const Rect.fromLTWH(0.0, 0.0, 24.0, 24.0), Paint());
+    // หูหิ้ว (เจาะช่องกลาง) + ตัวกระเป๋า: พิกัดเดียวกับ path ของ Icons.medical_services_rounded
+    canvas.drawRRect(
+        RRect.fromLTRBR(8.0, 2.0, 16.0, 8.0, const Radius.circular(2.0)),
+        white);
+    canvas.drawRect(const Rect.fromLTRB(10.0, 4.0, 14.0, 6.0), clear);
+    canvas.drawRRect(
+        RRect.fromLTRBR(2.0, 6.0, 22.0, 22.0, const Radius.circular(2.0)),
+        white);
+    // เครื่องหมายถูกเจาะทะลุ: เส้นหนา 2 ปลายมน กลางที่ (12, 14) ขนาดเท่ากากบาทของช่องตรวจรักษา
+    canvas.drawPath(
+        Path()
+          ..moveTo(8.6, 14.1)
+          ..lineTo(11.0, 16.5)
+          ..lineTo(15.6, 11.9),
+        Paint()
+          ..blendMode = BlendMode.clear
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_BagCheckPainter old) => false;
 }
