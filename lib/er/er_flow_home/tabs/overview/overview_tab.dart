@@ -4829,6 +4829,8 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
     final plateOn = ((w - 22.0) / 8.0).clamp(0.0, 1.0);
     final d = math.min(8.0, w - 5.0);
     final dx = (w - 4.0 - d) / 2;
+    // หุบสุด (มือถือตอนเลื่อน) = เหลือแถบสีล้วน ไม่มีหมุด/รู/ตะเข็บ (ผู้ใช้ 2026-12-04)
+    final bare = w < 20.0;
     return SizedBox(
       width: w,
       height: acc,
@@ -4836,26 +4838,28 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
         color: col,
         child: Stack(children: [
           // ตะเข็บ (ขอบในสาย)
-          Positioned(
-            right: 4.0,
-            top: 6.0,
-            bottom: 6.0,
-            width: 1.0,
-            child: ColoredBox(color: Colors.white.withValues(alpha: 0.28)),
-          ),
+          if (!bare)
+            Positioned(
+              right: 4.0,
+              top: 6.0,
+              bottom: 6.0,
+              width: 1.0,
+              child: ColoredBox(color: Colors.white.withValues(alpha: 0.28)),
+            ),
           // หมุดกด
-          Positioned(
-            left: dx,
-            top: 7.0,
-            child: Container(
-              width: d,
-              height: d,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.9),
-                shape: BoxShape.circle,
+          if (!bare)
+            Positioned(
+              left: dx,
+              top: 7.0,
+              child: Container(
+                width: d,
+                height: d,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.9),
+                  shape: BoxShape.circle,
+                ),
               ),
             ),
-          ),
           // ป้ายพิมพ์ระดับ (แนวตั้ง)
           if (plateOn > 0.0)
             Positioned(
@@ -4885,7 +4889,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
             ),
           // รูสายตรงกลางแถวผู้ป่วย (ข้ามแถวที่ทับป้าย)
           for (final mid in mids)
-            if (plateOn == 0.0 || mid > plateTop + plateH + 6.0)
+            if (!bare && (plateOn == 0.0 || mid > plateTop + plateH + 6.0))
               Positioned(
                 left: dx,
                 top: mid - d / 2,
@@ -5920,8 +5924,6 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
     void openRowSheet(_P p, List<(DateTime, _Task, int?, int?, bool)> evs,
         {DateTime? slot}) {
       HapticFeedback.selectionClick();
-      final doneN = evs.where((e) => e.$5).length;
-      final lateN = evs.where(isLate).length;
       // มือถือ: เปิดมาครึ่งจอ (ผู้ใช้ 2026-12-04 "เปิดมาตอนแรกมันต้องครึ่งจอ") · เลื่อนรายการ = ขยายจนเต็มจอ
       final listMax = _ptPhone
           ? MediaQuery.sizeOf(context).height * 0.42
@@ -6082,13 +6084,6 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                               ]),
                         ),
                         // ยุบแล้ว: ทำแล้ว n/N ย้ายมาท้ายหัว
-                        if (t > 0.5 && !_ptPhone)
-                          Opacity(
-                            opacity: (t - 0.5) * 2.0,
-                            child: Text('$doneN/${evs.length}',
-                                style: _num(13.0,
-                                    color: _ink2, weight: FontWeight.w700)),
-                          ),
                         // สายรัดข้อมือ ESI (แบบการ์ดผู้ป่วย) แทนปุ่มปิด · ปิดแผ่น = แตะข้างนอก/ลากลง
                         if (p.esi case final e? when !_ptPhone)
                           Padding(
@@ -6137,553 +6132,453 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                 Padding(
                   padding: const EdgeInsets.only(top: 6.0, bottom: 6.0),
                   child: Builder(builder: (context) {
-                    final waitN = evs.length - doneN - lateN;
-                    Widget stat(Color dot, String label, int n) =>
-                        Row(mainAxisSize: MainAxisSize.min, children: [
-                          Container(
-                            width: 8.0,
-                            height: 8.0,
-                            decoration: BoxDecoration(
-                                color: dot, shape: BoxShape.circle),
-                          ),
-                          const SizedBox(width: 5.0),
-                          Text(label,
-                              style: _t(12.5,
-                                  color: _ink2, weight: FontWeight.w500)),
-                          const SizedBox(width: 4.0),
-                          Text('$n',
-                              style: _num(13.0,
-                                  color: _inkTitle, weight: FontWeight.w700)),
-                        ]);
                     return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           // มือถือ: หัวเรียบ "งานวันนี้" ซ้าย · "ทำแล้ว 3/16" ขวา (เลยเวลามีเมื่อมีจริง สีแดง)
                           // ไม่มีจุดสีสามสถานะ (ผู้ใช้ 2026-12-04 "หัวรายการรก")
-                          if (_ptPhone)
-                            Row(children: [
-                              Text(
-                                  slot == null
-                                      ? 'งานวันนี้'
-                                      : 'งานช่วง ${_clock(hhmm(slot))}',
-                                  style: _t(15.0,
-                                      color: _inkTitle,
-                                      weight: FontWeight.w700)),
-                              const Spacer(),
-                              // "ทำแล้ว x จาก x" เอาออก (ผู้ใช้ 2026-12-04)
-                            ])
-                          else
-                            // จอแคบ = จำนวนแยกสถานะขึ้นบรรทัดใหม่ (ไม่ล้น) · กว้างพอ = บรรทัดเดียว ชิดสองฝั่ง
-                            Wrap(
-                                alignment: WrapAlignment.spaceBetween,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                runSpacing: 6.0,
-                                children: [
-                                  Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                            slot == null
-                                                ? 'งานวันนี้'
-                                                : 'งานช่วง ${_clock(hhmm(slot))}',
-                                            style: _t(15.0,
-                                                color: _inkTitle,
-                                                weight: FontWeight.w700)),
-                                        const SizedBox(width: 6.0),
-                                        Text('${evs.length} งาน',
-                                            style: _t(12.5,
-                                                color: _ink3,
-                                                weight: FontWeight.w500)),
-                                        const SizedBox(width: 12.0),
-                                      ]),
-                                  Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        stat(_green, 'ทำแล้ว', doneN),
-                                        const SizedBox(width: 12.0),
-                                        stat(_red, 'เลยเวลา', lateN),
-                                        const SizedBox(width: 12.0),
-                                        stat(const Color(0xFFC4C7C5), 'รอทำ',
-                                            waitN),
-                                      ]),
-                                ]),
-                          if (!_ptPhone) const SizedBox(height: 8.0),
+                          Row(children: [
+                            Text(
+                                slot == null
+                                    ? 'งานวันนี้'
+                                    : 'งานช่วง ${_clock(hhmm(slot))}',
+                                style: _t(15.0,
+                                    color: _inkTitle, weight: FontWeight.w700)),
+                            const Spacer(),
+                            // "ทำแล้ว x จาก x" เอาออก (ผู้ใช้ 2026-12-04)
+                          ]),
                           // มือถือ: ไม่มีแถบสัดส่วน (หัวรก ผู้ใช้ 2026-12-04) สถานะดูที่การ์ดแต่ละใบ
-                          if (!_ptPhone)
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(100.0),
-                              child: SizedBox(
-                                height: _ptPhone ? 4.0 : 6.0,
-                                child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      if (doneN > 0)
-                                        Expanded(
-                                            flex: doneN,
-                                            child: ColoredBox(color: _green)),
-                                      if (doneN > 0 && lateN > 0)
-                                        const SizedBox(width: 2.0),
-                                      if (lateN > 0)
-                                        Expanded(
-                                            flex: lateN,
-                                            child: ColoredBox(color: _red)),
-                                      if ((doneN + lateN) > 0 && waitN > 0)
-                                        const SizedBox(width: 2.0),
-                                      if (waitN > 0)
-                                        Expanded(
-                                            flex: waitN,
-                                            child: const ColoredBox(
-                                                color: Color(0xFFE8EAED))),
-                                    ]),
-                              ),
-                            ),
                         ]);
                   }),
                 ),
                 // มือถือ: งานที่มีรอบรวมเป็นการ์ดซ้อนใบเดียว (ผู้ใช้ 2026-12-04 "group task ที่มีรอบเป็น stacked card เดียว")
                 // แสดงรอบถัดไป (ยังไม่ทำ) หรือรอบสุดท้ายถ้าครบ · ใต้การ์ดมีแผ่นซ้อน 2 ชั้น = มีหลายรอบ
-                if (_ptPhone)
-                  ...() {
-                    final order = <String>[];
-                    final groups =
-                        <String, List<(DateTime, _Task, int?, int?, bool)>>{};
-                    for (final e in evs) {
-                      final key = e.$4 != null
-                          ? e.$2.title
-                          : '${e.$2.title}@${e.$1.millisecondsSinceEpoch}';
-                      groups.putIfAbsent(key, () {
-                        order.add(key);
-                        return [];
-                      }).add(e);
-                    }
-                    // เรียงตามเวลาของรอบที่แสดง (รอบถัดไป) ไม่ใช่รอบแรก
-                    DateTime at(String key) {
-                      final g = groups[key]!;
-                      return g
-                          .firstWhere((e) => !e.$5, orElse: () => g.last)
-                          .$1;
-                    }
+                ...() {
+                  final order = <String>[];
+                  final groups =
+                      <String, List<(DateTime, _Task, int?, int?, bool)>>{};
+                  for (final e in evs) {
+                    final key = e.$4 != null
+                        ? e.$2.title
+                        : '${e.$2.title}@${e.$1.millisecondsSinceEpoch}';
+                    groups.putIfAbsent(key, () {
+                      order.add(key);
+                      return [];
+                    }).add(e);
+                  }
+                  // เรียงตามเวลาของรอบที่แสดง (รอบถัดไป) ไม่ใช่รอบแรก
+                  DateTime at(String key) {
+                    final g = groups[key]!;
+                    return g.firstWhere((e) => !e.$5, orElse: () => g.last).$1;
+                  }
 
-                    order.sort((a, b) => at(a).compareTo(at(b)));
-                    return [
-                      for (final key in order)
-                        Builder(builder: (context) {
-                          final g = groups[key]!;
-                          final rep =
-                              g.firstWhere((e) => !e.$5, orElse: () => g.last);
-                          // แตะ = กาง/หุบรายการรอบทั้งหมดในการ์ด (ผู้ใช้ 2026-12-04 "กดแล้วต้อง expand task list")
-                          return ValueListenableBuilder<Set<String>>(
-                            valueListenable: _tlStackOpen,
-                            builder: (context, open, _) {
-                              final on = open.contains(key);
-                              return Padding(
-                                padding: const EdgeInsets.only(
-                                    top: 12.0, bottom: 12.0),
-                                child:
-                                    Stack(clipBehavior: Clip.none, children: [
-                                  GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () {
-                                      HapticFeedback.selectionClick();
-                                      final nx = {...open};
-                                      on ? nx.remove(key) : nx.add(key);
-                                      _tlStackOpen.value = nx;
-                                    },
-                                    child: Container(
-                                      padding: const EdgeInsets.fromLTRB(
-                                          10.0, 0.0, 8.0, 0.0),
-                                      // งานมีหลายรอบ = มุมขวาล่างเว้ารับปุ่ม ดูทั้งหมด/ย่อ (ผู้ใช้ 2026-12-04 "เอาเป็นเว้าขวาล่าง" · กฎ notch CTA)
-                                      decoration: g.length > 1
-                                          ? const ShapeDecoration(
-                                              color: _panel,
-                                              shape: _NotchCardBorder(
-                                                  w: 116.0 +
-                                                      _NotchCardBorder.gap),
-                                            )
-                                          : BoxDecoration(
-                                              color: _panel,
-                                              borderRadius:
-                                                  BorderRadius.circular(14.0),
-                                              border: Border.all(
-                                                  color:
-                                                      const Color(0xFFE6E8EC),
-                                                  width: 0.5),
-                                            ),
-                                      // หุบ = แถวสรุป (รอบถัดไป) · กาง = การ์ดตามแบบ Figma 1476-2 (ผู้ใช้ 2026-12-04)
-                                      // หัว (ชื่อ + รายละเอียดเต็ม + ภาพงาน) · ไทล์ ระยะห่าง/ผู้ออกคำสั่ง · รายการรอบ (เหรียญ · เวลา · สถานะ + ผู้ทำ)
-                                      child: Stack(
-                                          clipBehavior: Clip.none,
-                                          children: [
-                                            AnimatedSize(
-                                              duration: const Duration(
-                                                  milliseconds: 300),
-                                              curve: Curves.easeOutCubic,
-                                              alignment: Alignment.topCenter,
-                                              child:
-                                                  Builder(builder: (context) {
-                                                final task = rep.$2;
-                                                final gapMin = g.length > 1
-                                                    ? g[1]
-                                                        .$1
-                                                        .difference(g[0].$1)
-                                                        .inMinutes
-                                                    : 0;
-                                                final every = gapMin <= 0
-                                                    ? '-'
-                                                    : gapMin % 60 == 0
-                                                        ? 'ทุก ${gapMin ~/ 60} ชม.'
-                                                        : 'ทุก $gapMin นาที';
-                                                final nx0 = g
-                                                    .where((x) =>
-                                                        !x.$5 && !isLate(x))
-                                                    .firstOrNull;
-                                                // หุบ = หน้าตาเดียวกับตอนกาง แต่เหลือแถวรอบเดียว (เลยเวลาก่อน ไม่มีก็รอบถัดไป)
-                                                // ไม่มีไทล์ระยะห่าง/ผู้สั่ง (ผู้ใช้ 2026-12-04 "ตอนยังไม่ expand หน้าตาเหมือนตอน expand")
-                                                final focus = g
-                                                        .where((x) =>
-                                                            !x.$5 && isLate(x))
-                                                        .firstOrNull ??
-                                                    nx0 ??
-                                                    g.last;
-                                                final shown = on ? g : [focus];
-                                                Widget tile(
-                                                        String k, String v) =>
-                                                    Expanded(
-                                                      child: Container(
-                                                        padding:
-                                                            const EdgeInsets
-                                                                .symmetric(
-                                                                horizontal:
-                                                                    12.0,
-                                                                vertical: 8.0),
-                                                        decoration:
-                                                            BoxDecoration(
-                                                          color: const Color(
-                                                              0x0D000000),
-                                                          borderRadius:
-                                                              BorderRadius
-                                                                  .circular(
-                                                                      12.0),
-                                                        ),
-                                                        child: Column(
-                                                            crossAxisAlignment:
-                                                                CrossAxisAlignment
-                                                                    .start,
-                                                            children: [
-                                                              Text(k,
-                                                                  style: _t(
-                                                                      10.5,
-                                                                      color: const Color(
-                                                                          0x99000000))),
-                                                              const SizedBox(
-                                                                  height: 4.0),
-                                                              Text(v,
-                                                                  maxLines: 1,
-                                                                  overflow:
-                                                                      TextOverflow
-                                                                          .ellipsis,
-                                                                  style: _t(
-                                                                      12.5,
-                                                                      color:
-                                                                          _inkTitle)),
-                                                            ]),
+                  order.sort((a, b) => at(a).compareTo(at(b)));
+                  return [
+                    for (final key in order)
+                      Builder(builder: (context) {
+                        final g = groups[key]!;
+                        final rep =
+                            g.firstWhere((e) => !e.$5, orElse: () => g.last);
+                        // แตะ = กาง/หุบรายการรอบทั้งหมดในการ์ด (ผู้ใช้ 2026-12-04 "กดแล้วต้อง expand task list")
+                        return ValueListenableBuilder<Set<String>>(
+                          valueListenable: _tlStackOpen,
+                          builder: (context, open, _) {
+                            final on = open.contains(key);
+                            return Padding(
+                              padding: const EdgeInsets.only(
+                                  top: 12.0, bottom: 12.0),
+                              child: Stack(clipBehavior: Clip.none, children: [
+                                GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    final nx = {...open};
+                                    on ? nx.remove(key) : nx.add(key);
+                                    _tlStackOpen.value = nx;
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.fromLTRB(
+                                        10.0, 0.0, 8.0, 0.0),
+                                    // งานมีหลายรอบ = มุมขวาล่างเว้ารับปุ่ม ดูทั้งหมด/ย่อ (ผู้ใช้ 2026-12-04 "เอาเป็นเว้าขวาล่าง" · กฎ notch CTA)
+                                    decoration: g.length > 1
+                                        ? const ShapeDecoration(
+                                            color: _panel,
+                                            shape: _NotchCardBorder(
+                                                w: 116.0 +
+                                                    _NotchCardBorder.gap),
+                                          )
+                                        : BoxDecoration(
+                                            color: _panel,
+                                            borderRadius:
+                                                BorderRadius.circular(14.0),
+                                            border: Border.all(
+                                                color: const Color(0xFFE6E8EC),
+                                                width: 0.5),
+                                          ),
+                                    // หุบ = แถวสรุป (รอบถัดไป) · กาง = การ์ดตามแบบ Figma 1476-2 (ผู้ใช้ 2026-12-04)
+                                    // หัว (ชื่อ + รายละเอียดเต็ม + ภาพงาน) · ไทล์ ระยะห่าง/ผู้ออกคำสั่ง · รายการรอบ (เหรียญ · เวลา · สถานะ + ผู้ทำ)
+                                    child: Stack(
+                                        clipBehavior: Clip.none,
+                                        children: [
+                                          AnimatedSize(
+                                            duration: const Duration(
+                                                milliseconds: 300),
+                                            curve: Curves.easeOutCubic,
+                                            alignment: Alignment.topCenter,
+                                            child: Builder(builder: (context) {
+                                              final task = rep.$2;
+                                              final gapMin = g.length > 1
+                                                  ? g[1]
+                                                      .$1
+                                                      .difference(g[0].$1)
+                                                      .inMinutes
+                                                  : 0;
+                                              final every = gapMin <= 0
+                                                  ? '-'
+                                                  : gapMin % 60 == 0
+                                                      ? 'ทุก ${gapMin ~/ 60} ชม.'
+                                                      : 'ทุก $gapMin นาที';
+                                              final nx0 = g
+                                                  .where((x) =>
+                                                      !x.$5 && !isLate(x))
+                                                  .firstOrNull;
+                                              // หุบ = หน้าตาเดียวกับตอนกาง แต่เหลือแถวรอบเดียว (เลยเวลาก่อน ไม่มีก็รอบถัดไป)
+                                              // ไม่มีไทล์ระยะห่าง/ผู้สั่ง (ผู้ใช้ 2026-12-04 "ตอนยังไม่ expand หน้าตาเหมือนตอน expand")
+                                              final focus = g
+                                                      .where((x) =>
+                                                          !x.$5 && isLate(x))
+                                                      .firstOrNull ??
+                                                  nx0 ??
+                                                  g.last;
+                                              final shown = on ? g : [focus];
+                                              Widget tile(String k, String v) =>
+                                                  Expanded(
+                                                    child: Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 12.0,
+                                                          vertical: 8.0),
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(
+                                                            0x0D000000),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(12.0),
                                                       ),
-                                                    );
-                                                return Padding(
-                                                  padding:
-                                                      const EdgeInsets.fromLTRB(
-                                                          6.0, 14.0, 4.0, 4.0),
-                                                  child: Column(
-                                                      crossAxisAlignment:
-                                                          CrossAxisAlignment
-                                                              .stretch,
-                                                      children: [
-                                                        Row(
-                                                            crossAxisAlignment:
-                                                                CrossAxisAlignment
-                                                                    .start,
-                                                            children: [
-                                                              Expanded(
-                                                                child: Column(
-                                                                    crossAxisAlignment:
-                                                                        CrossAxisAlignment
-                                                                            .start,
-                                                                    children: [
-                                                                      Text(
-                                                                          short(task
-                                                                              .title),
-                                                                          style: _t(
-                                                                              15.0,
-                                                                              color: _inkTitle)),
-                                                                      if (task
-                                                                          .detail
-                                                                          .isNotEmpty) ...[
-                                                                        const SizedBox(
-                                                                            height:
-                                                                                6.0),
-                                                                        Text(
-                                                                            task
-                                                                                .detail,
-                                                                            style: _t(12.5,
-                                                                                color: const Color(0x99000000),
-                                                                                height: 1.45)),
-                                                                      ],
-                                                                    ]),
-                                                              ),
-                                                              // ที่ของภาพประกอบที่ลอยเหลื่อมมุมขวาบน
-                                                              const SizedBox(
-                                                                  width: 52.0),
-                                                            ]),
-                                                        const SizedBox(
-                                                            height: 12.0),
-                                                        // หุบ (งานหลายรอบ): ไทล์อยู่แถวเดียวกับปุ่มในรอยเว้า (เว้นขวาเท่ารอยเว้า) ไม่เหลือที่ว่างใต้ไทล์
-                                                        Padding(
-                                                          padding:
-                                                              EdgeInsets.zero,
-                                                          child: Row(children: [
-                                                            // งานครั้งเดียว (ไม่มีรอบ) = ไม่มีไทล์ระยะห่าง
-                                                            if (g.length >
-                                                                1) ...[
-                                                              tile('ระยะห่าง',
-                                                                  every),
-                                                              const SizedBox(
-                                                                  width: 8.0),
-                                                            ],
-                                                            tile(
-                                                                'ผู้ออกคำสั่งแพทย์',
-                                                                task.by),
+                                                      child: Column(
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment
+                                                                  .start,
+                                                          children: [
+                                                            Text(k,
+                                                                style: _t(10.5,
+                                                                    color: const Color(
+                                                                        0x99000000))),
+                                                            const SizedBox(
+                                                                height: 4.0),
+                                                            Text(v,
+                                                                maxLines: 1,
+                                                                overflow:
+                                                                    TextOverflow
+                                                                        .ellipsis,
+                                                                style: _t(12.5,
+                                                                    color:
+                                                                        _inkTitle)),
                                                           ]),
-                                                        ),
-                                                        // หุบ (งานหลายรอบ) = ไม่แสดงส่วนช่วงเวลาทั้งหมด (ผู้ใช้ 2026-12-04) · กด ดูทั้งหมด แล้วค่อยขึ้น
-                                                        if (on ||
-                                                            g.length < 2) ...[
-                                                          const SizedBox(
-                                                              height: 10.0),
-                                                          // ตามแบบ Figma: หัวส่วนรายการรอบ · หุบ = แถวเดียวจางลง + ปุ่ม "ดูทั้งหมด" (กฎ see-more)
-                                                          Text(
-                                                              'ช่วงเวลาทั้งหมด',
-                                                              style: _t(11.5,
-                                                                  color: const Color(
-                                                                      0x99000000))),
-                                                          const SizedBox(
-                                                              height: 2.0),
-                                                          Builder(builder:
-                                                              (context) {
-                                                            Widget roundRow(
-                                                                    int i,
-                                                                    (
-                                                                      DateTime,
-                                                                      _Task,
-                                                                      int?,
-                                                                      int?,
-                                                                      bool
-                                                                    ) e) =>
-                                                                Builder(builder:
-                                                                    (context) {
-                                                                  final done =
-                                                                      e.$5;
-                                                                  final late =
-                                                                      !done &&
-                                                                          isLate(
-                                                                              e);
-                                                                  final next =
-                                                                      identical(
-                                                                          e,
-                                                                          nx0);
-                                                                  final by =
-                                                                      doneBy(
-                                                                          p.hn,
-                                                                          e);
-                                                                  final status = done
-                                                                      ? 'ทำแล้ว'
-                                                                      : late
-                                                                          ? 'เลยเวลา'
-                                                                          : next
-                                                                              ? 'รอบถัดไป'
-                                                                              : 'รอทำ';
-                                                                  return Container(
-                                                                    padding:
-                                                                        const EdgeInsets
-                                                                            .all(
-                                                                            8.0),
-                                                                    decoration:
-                                                                        BoxDecoration(
-                                                                      border: i ==
-                                                                              shown.length -
-                                                                                  1
-                                                                          ? null
-                                                                          : const Border(
-                                                                              bottom: BorderSide(color: Color(0x1A000000), width: 0.5)),
-                                                                    ),
-                                                                    child: Row(
-                                                                        children: [
-                                                                          SizedBox
-                                                                              .square(
-                                                                            dimension:
-                                                                                24.0,
-                                                                            child:
-                                                                                FittedBox(
-                                                                              child: done
-                                                                                  ? const _SoStatusCoin.done()
-                                                                                  : late
-                                                                                      ? const _SoStatusCoin.abnormal()
-                                                                                      : next
-                                                                                          ? const _SoStatusCoin.next()
-                                                                                          : const _SoStatusCoin.wait(),
-                                                                            ),
-                                                                          ),
-                                                                          const SizedBox(
-                                                                              width: 8.0),
-                                                                          Expanded(
-                                                                            child:
-                                                                                Text(_clock(hhmm(e.$1)), style: _num(12.5, color: late ? _red : const Color(0x99000000))),
-                                                                          ),
-                                                                          Column(
-                                                                              crossAxisAlignment: CrossAxisAlignment.end,
-                                                                              mainAxisSize: MainAxisSize.min,
-                                                                              children: [
-                                                                                Text(status,
-                                                                                    style: _t(12.5,
-                                                                                        color: late
-                                                                                            ? _red
-                                                                                            : next
-                                                                                                ? _blue
-                                                                                                : const Color(0x99000000))),
-                                                                                if (by != null) Text('${by.$1} ${_clock(hhmm(by.$2))}', style: _t(10.5, color: const Color(0x99000000))),
-                                                                              ]),
-                                                                        ]),
-                                                                  );
-                                                                });
-                                                            final rowsW = Column(
-                                                                crossAxisAlignment:
-                                                                    CrossAxisAlignment
-                                                                        .stretch,
-                                                                children: [
-                                                                  for (final (
-                                                                        i,
-                                                                        e
-                                                                      ) in shown
-                                                                          .indexed)
-                                                                    roundRow(
-                                                                        i, e),
-                                                                ]);
-                                                            return rowsW;
-                                                          }),
-                                                        ],
-                                                        // ที่ว่างเหนือรอยเว้ามุมขวาล่าง (ปุ่ม ดูทั้งหมด/ย่อ)
-                                                        if (g.length > 1)
-                                                          const SizedBox(
-                                                              height: 60.0),
-                                                      ]),
-                                                );
-                                              }),
-                                            ),
-                                            // ภาพประกอบตามชนิดงาน ลอยเหลื่อมขอบบนการ์ด (top offset) · มีรอบเลยเวลา = badge แดงที่มุมภาพ
-                                            // (ผู้ใช้ 2026-12-04 "เลยเวลาเอาไปทำเป็น badge อยู่ตรง task type") แทนข้อความในแถว
-                                            Positioned(
-                                              right: 4.0,
-                                              top: -10.0,
-                                              child: IgnorePointer(
-                                                child: Stack(
-                                                    clipBehavior: Clip.none,
+                                                    ),
+                                                  );
+                                              return Padding(
+                                                padding:
+                                                    const EdgeInsets.fromLTRB(
+                                                        6.0, 14.0, 4.0, 4.0),
+                                                child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .stretch,
                                                     children: [
-                                                      Image.asset(
-                                                          _ovTaskArt(p.hn,
-                                                              rep.$2.title),
-                                                          width: 48.0,
-                                                          height: 48.0),
-                                                      if (g.any((x) =>
-                                                          !x.$5 && isLate(x)))
-                                                        Positioned(
-                                                          right: -4.0,
-                                                          bottom: -2.0,
-                                                          // เลยเวลา = ไอคอนเตือน (เหรียญ 2.5D) ที่มุมภาพ แทนป้ายข้อความ (ผู้ใช้ 2026-12-04)
-                                                          child: const SizedBox
-                                                              .square(
-                                                            dimension: 22.0,
-                                                            child: FittedBox(
-                                                                child: _SoStatusCoin
-                                                                    .abnormal()),
-                                                          ),
-                                                        ),
+                                                      Row(
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment
+                                                                  .start,
+                                                          children: [
+                                                            Expanded(
+                                                              child: Column(
+                                                                  crossAxisAlignment:
+                                                                      CrossAxisAlignment
+                                                                          .start,
+                                                                  children: [
+                                                                    Text(
+                                                                        short(task
+                                                                            .title),
+                                                                        style: _t(
+                                                                            15.0,
+                                                                            color:
+                                                                                _inkTitle)),
+                                                                    if (task
+                                                                        .detail
+                                                                        .isNotEmpty) ...[
+                                                                      const SizedBox(
+                                                                          height:
+                                                                              6.0),
+                                                                      Text(
+                                                                          task
+                                                                              .detail,
+                                                                          style: _t(
+                                                                              12.5,
+                                                                              color: const Color(0x99000000),
+                                                                              height: 1.45)),
+                                                                    ],
+                                                                  ]),
+                                                            ),
+                                                            // ที่ของภาพประกอบที่ลอยเหลื่อมมุมขวาบน
+                                                            const SizedBox(
+                                                                width: 52.0),
+                                                          ]),
+                                                      const SizedBox(
+                                                          height: 12.0),
+                                                      // หุบ (งานหลายรอบ): ไทล์อยู่แถวเดียวกับปุ่มในรอยเว้า (เว้นขวาเท่ารอยเว้า) ไม่เหลือที่ว่างใต้ไทล์
+                                                      Padding(
+                                                        padding:
+                                                            EdgeInsets.zero,
+                                                        child: Row(children: [
+                                                          // งานครั้งเดียว (ไม่มีรอบ) = ไม่มีไทล์ระยะห่าง
+                                                          if (g.length > 1) ...[
+                                                            tile('ระยะห่าง',
+                                                                every),
+                                                            const SizedBox(
+                                                                width: 8.0),
+                                                          ],
+                                                          tile(
+                                                              'ผู้ออกคำสั่งแพทย์',
+                                                              task.by),
+                                                        ]),
+                                                      ),
+                                                      // หุบ (งานหลายรอบ) = ไม่แสดงส่วนช่วงเวลาทั้งหมด (ผู้ใช้ 2026-12-04) · กด ดูทั้งหมด แล้วค่อยขึ้น
+                                                      if (on ||
+                                                          g.length < 2) ...[
+                                                        const SizedBox(
+                                                            height: 10.0),
+                                                        // ตามแบบ Figma: หัวส่วนรายการรอบ · หุบ = แถวเดียวจางลง + ปุ่ม "ดูทั้งหมด" (กฎ see-more)
+                                                        Text('ช่วงเวลาทั้งหมด',
+                                                            style: _t(11.5,
+                                                                color: const Color(
+                                                                    0x99000000))),
+                                                        const SizedBox(
+                                                            height: 2.0),
+                                                        Builder(
+                                                            builder: (context) {
+                                                          Widget roundRow(
+                                                                  int i,
+                                                                  (
+                                                                    DateTime,
+                                                                    _Task,
+                                                                    int?,
+                                                                    int?,
+                                                                    bool
+                                                                  ) e) =>
+                                                              Builder(builder:
+                                                                  (context) {
+                                                                final done =
+                                                                    e.$5;
+                                                                final late =
+                                                                    !done &&
+                                                                        isLate(
+                                                                            e);
+                                                                final next =
+                                                                    identical(
+                                                                        e, nx0);
+                                                                final by =
+                                                                    doneBy(p.hn,
+                                                                        e);
+                                                                final status = done
+                                                                    ? 'ทำแล้ว'
+                                                                    : late
+                                                                        ? 'เลยเวลา'
+                                                                        : next
+                                                                            ? 'รอบถัดไป'
+                                                                            : 'รอทำ';
+                                                                return Container(
+                                                                  padding:
+                                                                      const EdgeInsets
+                                                                          .all(
+                                                                          8.0),
+                                                                  decoration:
+                                                                      BoxDecoration(
+                                                                    border: i ==
+                                                                            shown.length -
+                                                                                1
+                                                                        ? null
+                                                                        : const Border(
+                                                                            bottom:
+                                                                                BorderSide(color: Color(0x1A000000), width: 0.5)),
+                                                                  ),
+                                                                  child: Row(
+                                                                      children: [
+                                                                        SizedBox
+                                                                            .square(
+                                                                          dimension:
+                                                                              24.0,
+                                                                          child:
+                                                                              FittedBox(
+                                                                            child: done
+                                                                                ? const _SoStatusCoin.done()
+                                                                                : late
+                                                                                    ? const _SoStatusCoin.abnormal()
+                                                                                    : next
+                                                                                        ? const _SoStatusCoin.next()
+                                                                                        : const _SoStatusCoin.wait(),
+                                                                          ),
+                                                                        ),
+                                                                        const SizedBox(
+                                                                            width:
+                                                                                8.0),
+                                                                        Expanded(
+                                                                          child: Text(
+                                                                              _clock(hhmm(e.$1)),
+                                                                              style: _num(12.5, color: late ? _red : const Color(0x99000000))),
+                                                                        ),
+                                                                        Column(
+                                                                            crossAxisAlignment:
+                                                                                CrossAxisAlignment.end,
+                                                                            mainAxisSize: MainAxisSize.min,
+                                                                            children: [
+                                                                              Text(status,
+                                                                                  style: _t(12.5,
+                                                                                      color: late
+                                                                                          ? _red
+                                                                                          : next
+                                                                                              ? _blue
+                                                                                              : const Color(0x99000000))),
+                                                                              if (by != null)
+                                                                                Text('${by.$1} ${_clock(hhmm(by.$2))}', style: _t(10.5, color: const Color(0x99000000))),
+                                                                            ]),
+                                                                      ]),
+                                                                );
+                                                              });
+                                                          final rowsW = Column(
+                                                              crossAxisAlignment:
+                                                                  CrossAxisAlignment
+                                                                      .stretch,
+                                                              children: [
+                                                                for (final (
+                                                                      i,
+                                                                      e
+                                                                    ) in shown
+                                                                        .indexed)
+                                                                  roundRow(
+                                                                      i, e),
+                                                              ]);
+                                                          return rowsW;
+                                                        }),
+                                                      ],
+                                                      // ที่ว่างเหนือรอยเว้ามุมขวาล่าง (ปุ่ม ดูทั้งหมด/ย่อ)
+                                                      if (g.length > 1)
+                                                        const SizedBox(
+                                                            height: 60.0),
                                                     ]),
-                                              ),
+                                              );
+                                            }),
+                                          ),
+                                          // ภาพประกอบตามชนิดงาน ลอยเหลื่อมขอบบนการ์ด (top offset) · มีรอบเลยเวลา = badge แดงที่มุมภาพ
+                                          // (ผู้ใช้ 2026-12-04 "เลยเวลาเอาไปทำเป็น badge อยู่ตรง task type") แทนข้อความในแถว
+                                          Positioned(
+                                            right: 4.0,
+                                            top: -10.0,
+                                            child: IgnorePointer(
+                                              child: Stack(
+                                                  clipBehavior: Clip.none,
+                                                  children: [
+                                                    Image.asset(
+                                                        _ovTaskArt(
+                                                            p.hn, rep.$2.title),
+                                                        width: 48.0,
+                                                        height: 48.0),
+                                                    if (g.any((x) =>
+                                                        !x.$5 && isLate(x)))
+                                                      Positioned(
+                                                        right: -4.0,
+                                                        bottom: -2.0,
+                                                        // เลยเวลา = ไอคอนเตือน (เหรียญ 2.5D) ที่มุมภาพ แทนป้ายข้อความ (ผู้ใช้ 2026-12-04)
+                                                        child: const SizedBox
+                                                            .square(
+                                                          dimension: 22.0,
+                                                          child: FittedBox(
+                                                              child: _SoStatusCoin
+                                                                  .abnormal()),
+                                                        ),
+                                                      ),
+                                                  ]),
                                             ),
-                                          ]),
+                                          ),
+                                        ]),
+                                  ),
+                                ),
+
+                                // มุมซ้ายล่าง (ข้างรอยเว้า) = บอกว่าทำแล้วกี่รอบ (ผู้ใช้ 2026-12-04)
+                                if (g.length > 1)
+                                  Positioned(
+                                    left: 16.0,
+                                    bottom: 0.0,
+                                    height: _NotchCardBorder.pillH,
+                                    child: IgnorePointer(
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Text.rich(TextSpan(children: [
+                                          TextSpan(
+                                              text: 'ทำแล้ว ',
+                                              style: _t(12.5, color: _ink3)),
+                                          TextSpan(
+                                              text:
+                                                  '${g.where((x) => x.$5).length}',
+                                              style:
+                                                  _num(13.0, color: _inkTitle)),
+                                          TextSpan(
+                                              text: ' จาก ${g.length} รอบ',
+                                              style: _t(12.5, color: _ink3)),
+                                        ])),
+                                      ),
                                     ),
                                   ),
-
-                                  // มุมซ้ายล่าง (ข้างรอยเว้า) = บอกว่าทำแล้วกี่รอบ (ผู้ใช้ 2026-12-04)
-                                  if (g.length > 1)
-                                    Positioned(
-                                      left: 16.0,
-                                      bottom: 0.0,
-                                      height: _NotchCardBorder.pillH,
-                                      child: IgnorePointer(
-                                        child: Align(
-                                          alignment: Alignment.centerLeft,
-                                          child: Text.rich(TextSpan(children: [
-                                            TextSpan(
-                                                text: 'ทำแล้ว ',
-                                                style: _t(12.5, color: _ink3)),
-                                            TextSpan(
-                                                text:
-                                                    '${g.where((x) => x.$5).length}',
-                                                style: _num(13.0,
-                                                    color: _inkTitle)),
-                                            TextSpan(
-                                                text: ' จาก ${g.length} รอบ',
-                                                style: _t(12.5, color: _ink3)),
-                                          ])),
-                                        ),
-                                      ),
-                                    ),
-                                  // ปุ่มในรอยเว้า: pill 40 ห่างขอบเว้า gap 8 (รัศมีมุมในร่วมศูนย์กับปุ่ม)
-                                  if (g.length > 1)
-                                    Positioned(
-                                      right: 0.0,
-                                      bottom: 0.0,
-                                      width: 116.0,
-                                      height: _NotchCardBorder.pillH,
-                                      child: _Press(
-                                        radius: 100.0,
-                                        child: GestureDetector(
-                                          onTap: () {
-                                            HapticFeedback.selectionClick();
-                                            final nx = {...open};
-                                            on ? nx.remove(key) : nx.add(key);
-                                            _tlStackOpen.value = nx;
-                                            if (!on) _tlSheetFull.value = true;
-                                          },
-                                          child: Container(
-                                            alignment: Alignment.center,
-                                            decoration: BoxDecoration(
-                                              color: _panel,
-                                              borderRadius:
-                                                  BorderRadius.circular(100.0),
-                                              border: Border.all(
-                                                  color:
-                                                      const Color(0xFFDADCE0)),
-                                            ),
-                                            child: Text(
-                                                on ? 'ย่อ' : 'ดูทั้งหมด',
-                                                style:
-                                                    _t(13.0, color: _inkTitle)),
+                                // ปุ่มในรอยเว้า: pill 40 ห่างขอบเว้า gap 8 (รัศมีมุมในร่วมศูนย์กับปุ่ม)
+                                if (g.length > 1)
+                                  Positioned(
+                                    right: 0.0,
+                                    bottom: 0.0,
+                                    width: 116.0,
+                                    height: _NotchCardBorder.pillH,
+                                    child: _Press(
+                                      radius: 100.0,
+                                      child: GestureDetector(
+                                        onTap: () {
+                                          HapticFeedback.selectionClick();
+                                          final nx = {...open};
+                                          on ? nx.remove(key) : nx.add(key);
+                                          _tlStackOpen.value = nx;
+                                          if (!on) _tlSheetFull.value = true;
+                                        },
+                                        child: Container(
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(
+                                            color: _panel,
+                                            borderRadius:
+                                                BorderRadius.circular(100.0),
+                                            border: Border.all(
+                                                color: const Color(0xFFDADCE0)),
                                           ),
+                                          child: Text(on ? 'ย่อ' : 'ดูทั้งหมด',
+                                              style:
+                                                  _t(13.0, color: _inkTitle)),
                                         ),
                                       ),
                                     ),
-                                ]),
-                              );
-                            },
-                          );
-                        }),
-                    ];
-                  }()
-                else
-                  for (final (k, e) in evs.indexed)
-                    agendaItem(p, e, true, last: k == evs.length - 1),
+                                  ),
+                              ]),
+                            );
+                          },
+                        );
+                      }),
+                  ];
+                }(),
               ],
               footer: _Press(
                 child: GestureDetector(
