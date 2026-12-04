@@ -18,6 +18,15 @@ mixin _TabsPhasePhaseTabState on State<ErFlowHomeWidget> {
 }
 
 extension _TabsPhasePhaseTabPart on _ErFlowHomeWidgetState {
+  // ชิปตัวกรอง: แนวนอน = บนแผงกรมท่า (ขาวจาง/ขาวทึบ) · แนวตั้ง = บนแผ่นรายชื่อสว่าง (ขาวขอบเทา/กรมท่าทึบ)
+  Color get _chOn => _portrait ? _blue : Colors.white;
+  Color get _chOnInk => _portrait ? Colors.white : _blue;
+  Color get _chOff => _portrait ? _panel : const Color(0x1FFFFFFF);
+  Color get _chEdge =>
+      _portrait ? const Color(0xFFDADCE0) : const Color(0x1FFFFFFF);
+  Color get _chInk => _portrait ? _ink : _lpInk;
+  Color get _chInk2 => _portrait ? _ink2 : _lpInk2;
+
   List<_P> _of(_Stage s) {
     final list = _patients.where((p) => p.stage == s).toList();
     // เรียงตามความเสี่ยง ระดับความเร่งด่วนก่อน แล้วค่อยเวลารอ
@@ -77,23 +86,22 @@ extension _TabsPhasePhaseTabPart on _ErFlowHomeWidgetState {
           padding: EdgeInsets.fromLTRB(on ? 8.0 : 12.0, 0.0, 12.0, 0.0),
           decoration: BoxDecoration(
             // ไม่เลือก = พื้นขาวจางทึบ (ไม่ใช่แค่ขอบ) · เลือก = ขาวทึบ
-            color: on ? Colors.white : const Color(0x1FFFFFFF),
+            color: on ? _chOn : _chOff,
             borderRadius: BorderRadius.circular(8.0),
-            border:
-                Border.all(color: on ? Colors.white : const Color(0x1FFFFFFF)),
+            border: Border.all(color: on ? _chOn : _chEdge),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             if (on) ...[
-              const Icon(Icons.check_rounded, size: 16.0, color: _blue),
+              Icon(Icons.check_rounded, size: 16.0, color: _chOnInk),
               const SizedBox(width: 4.0),
             ],
             Text(f.label,
                 style: _t(12.5,
-                    color: on ? _blue : _lpInk, weight: FontWeight.w600)),
+                    color: on ? _chOnInk : _chInk, weight: FontWeight.w600)),
             const SizedBox(width: 6.0),
             Text('$n',
                 style: _num(12.5,
-                    color: on ? _blue : _lpInk2, weight: FontWeight.w600)),
+                    color: on ? _chOnInk : _chInk2, weight: FontWeight.w600)),
           ]),
         ),
       ),
@@ -118,22 +126,23 @@ extension _TabsPhasePhaseTabPart on _ErFlowHomeWidgetState {
               padding: const EdgeInsets.fromLTRB(8.0, 0.0, 12.0, 0.0),
               decoration: BoxDecoration(
                 // ไม่เลือก = พื้นขาวจางทึบ (ไม่ใช่แค่ขอบ) · เลือก = ขาวทึบ
-                color: on ? Colors.white : const Color(0x1FFFFFFF),
+                color: on ? _chOn : _chOff,
                 borderRadius: BorderRadius.circular(8.0),
-                border: Border.all(
-                    color: on ? Colors.white : const Color(0x1FFFFFFF)),
+                border: Border.all(color: on ? _chOn : _chEdge),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(on ? Icons.check_rounded : Icons.bolt_rounded,
-                    size: 16.0, color: on ? _blue : _ftRed),
+                    size: 16.0, color: on ? _chOnInk : _ftRed),
                 const SizedBox(width: 4.0),
                 Text('Fast track',
                     style: _t(12.5,
-                        color: on ? _blue : _lpInk, weight: FontWeight.w600)),
+                        color: on ? _chOnInk : _chInk,
+                        weight: FontWeight.w600)),
                 const SizedBox(width: 6.0),
                 Text('$n',
                     style: _num(12.5,
-                        color: on ? _blue : _lpInk2, weight: FontWeight.w600)),
+                        color: on ? _chOnInk : _chInk2,
+                        weight: FontWeight.w600)),
               ]),
             ),
           ),
@@ -157,17 +166,17 @@ extension _TabsPhasePhaseTabPart on _ErFlowHomeWidgetState {
           height: 28.0,
           padding: const EdgeInsets.symmetric(horizontal: 10.0),
           decoration: BoxDecoration(
-            color: on ? Colors.white : const Color(0x14FFFFFF),
+            color: on ? _chOn : (_portrait ? _panel : const Color(0x14FFFFFF)),
             borderRadius: BorderRadius.circular(100.0),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Text(label,
                 style: _t(12.0,
-                    color: on ? _blue : _lpInk, weight: FontWeight.w600)),
+                    color: on ? _chOnInk : _chInk, weight: FontWeight.w600)),
             const SizedBox(width: 5.0),
             Text('$n',
                 style: _num(12.0,
-                    color: on ? _blue : _lpInk2, weight: FontWeight.w600)),
+                    color: on ? _chOnInk : _chInk2, weight: FontWeight.w600)),
           ]),
         ),
       ),
@@ -271,134 +280,7 @@ extension _TabsPhasePhaseTabPart on _ErFlowHomeWidgetState {
                 // แถวกลุ่มย่อย fast track โผล่ออกมาจากใต้ปุ่ม Fast track:
                 // เริ่มซ้อนอยู่ใต้ปุ่ม (ชิดตำแหน่งปุ่ม เลื่อนขึ้นไปอยู่หลังแถวหลัก) แล้วเลื่อนลง + กางออกทางขวา
                 // แถวหลักวาดทับด้านบน (Stack ลูกหลัง) จึงเหมือนชิปย่อยหลุดออกมาจากใต้ปุ่ม · ไม่มีเส้นตัด
-                TweenAnimationBuilder<double>(
-                  tween: Tween(end: _ftOnly ? 1.0 : 0.0),
-                  duration: const Duration(milliseconds: 420),
-                  curve: Curves.linear,
-                  builder: (context, v, _) {
-                    // ระยะจากต้นแถวถึงปุ่ม Fast track (เฟรมก่อนหน้า) · ไม่มี = ประมาณ
-                    var anchor = 112.0;
-                    // แผงใหม่ mount ขณะแผงเก่า (key เดียวกัน) ยังไม่ถูกทิ้ง = element inactive
-                    // อ่านไม่ได้ก็ใช้ค่าประมาณไปก่อน (เฟรมถัดไปได้ค่าจริง)
-                    RenderObject? box(GlobalKey k) {
-                      try {
-                        return k.currentContext?.findRenderObject();
-                      } catch (_) {
-                        return null;
-                      }
-                    }
-
-                    final fb = box(_ftChipKey);
-                    final sb = box(_ftRowKey);
-                    if (fb is RenderBox &&
-                        sb is RenderBox &&
-                        fb.attached &&
-                        sb.attached) {
-                      anchor = fb.localToGlobal(Offset.zero).dx -
-                          sb.localToGlobal(Offset.zero).dx;
-                    }
-                    return Stack(
-                        key: _ftRowKey,
-                        clipBehavior: Clip.none,
-                        children: [
-                          Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                const SizedBox(height: 32.0),
-                                // จองที่ให้แถวย่อยตามความคืบหน้า (ดันรายชื่อลง) ไม่ตัดขอบ
-                                Align(
-                                  alignment: Alignment.topCenter,
-                                  heightFactor:
-                                      Curves.easeInOutCubic.transform(v),
-                                  child: IgnorePointer(
-                                    ignoring: !_ftOnly,
-                                    child: Transform.translate(
-                                        // ทั้งแถวเลื่อนลงจากหลังแถวชิปหลัก (ไม่เลื่อนแนวนอน)
-                                        offset: Offset(
-                                            0.0,
-                                            -40.0 *
-                                                (1 -
-                                                    Curves.easeOutCubic
-                                                        .transform(v))),
-                                        child: Opacity(
-                                            // ชิปหลักบางใบโปร่ง: จางเข้าช่วงต้น กันเห็นทะลุตอนอยู่ข้างหลัง
-                                            opacity: const Interval(0.15, 0.6)
-                                                .transform(v),
-                                            child: Padding(
-                                              padding: const EdgeInsets.only(
-                                                  top: 8.0),
-                                              child: _chipBleed(
-                                                Row(children: [
-                                                  _ftSubChip(
-                                                      v,
-                                                      anchor,
-                                                      0,
-                                                      null,
-                                                      'ทุกกลุ่ม',
-                                                      people
-                                                          .where((p) =>
-                                                              _ftOf(p.hn)
-                                                                  .isNotEmpty)
-                                                          .length),
-                                                  for (final (ti, t)
-                                                      in erFastTracks.indexed)
-                                                    if (people.any((p) =>
-                                                        _ftOf(p.hn).containsKey(
-                                                            t.id))) ...[
-                                                      const SizedBox(
-                                                          width: 6.0),
-                                                      _ftSubChip(
-                                                          v,
-                                                          anchor,
-                                                          ti + 1,
-                                                          t.id,
-                                                          t.name,
-                                                          people
-                                                              .where((p) => _ftOf(
-                                                                      p.hn)
-                                                                  .containsKey(
-                                                                      t.id))
-                                                              .length),
-                                                    ],
-                                                ]),
-                                              ),
-                                            ))),
-                                  ),
-                                ),
-                              ]),
-                          // แถวหลักอยู่บนสุด ทับชิปย่อยตอนเริ่มโผล่
-                          Positioned(
-                            left: 0.0,
-                            right: 0.0,
-                            top: 0.0,
-                            child: _chipBleed(
-                              Row(children: [
-                                // ทั้งหมด → Fast track (เฉพาะผู้ป่วยที่เปิดแฟ้ม สายฟ้าแบบป้ายบนรูป) → ตัวกรองอื่น
-                                for (final (k, f)
-                                    in _ListFilter.values.indexed) ...[
-                                  if (k > 0) const SizedBox(width: 8.0),
-                                  _listChip(f, count(f)),
-                                  if (k == 0) ...[
-                                    const SizedBox(width: 8.0),
-                                    _ftChip(people
-                                        .where((p) => _ftOf(p.hn).isNotEmpty)
-                                        .length),
-                                    // ผู้บาดเจ็บอุบัติเหตุหมู่ในช่วงงานนี้
-                                    if (people
-                                        .any((p) => _mci.isMci(p.hn))) ...[
-                                      const SizedBox(width: 8.0),
-                                      _mciListChip(people
-                                          .where((p) => _mci.isMci(p.hn))
-                                          .length),
-                                    ],
-                                  ],
-                                ],
-                              ]),
-                            ),
-                          ),
-                        ]);
-                  },
-                ),
+                _phaseChipRows(people, count),
                 const SizedBox(height: 8.0),
                 // เปลี่ยนชิปตัวกรอง: แถวเดิมอยู่กับที่ · แถวที่ไม่เข้าเงื่อนไขหุบความสูงลง + จาง
                 // แถวที่เข้าเงื่อนไขกางออก + จางเข้า → รายการเลื่อนตามกันนุ่ม ๆ ไม่กระพริบทั้งรายการ
@@ -427,4 +309,112 @@ extension _TabsPhasePhaseTabPart on _ErFlowHomeWidgetState {
       ),
     );
   }
+
+  /// แถวชิปตัวกรอง + แถวกลุ่มย่อย fast track (ใช้ทั้งแผงกรมท่าแนวนอนและแผ่นรายชื่อแนวตั้ง)
+  Widget _phaseChipRows(List<_P> people, int Function(_ListFilter) count) =>
+      TweenAnimationBuilder<double>(
+        tween: Tween(end: _ftOnly ? 1.0 : 0.0),
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.linear,
+        builder: (context, v, _) {
+          // ระยะจากต้นแถวถึงปุ่ม Fast track (เฟรมก่อนหน้า) · ไม่มี = ประมาณ
+          var anchor = 112.0;
+          // แผงใหม่ mount ขณะแผงเก่า (key เดียวกัน) ยังไม่ถูกทิ้ง = element inactive
+          // อ่านไม่ได้ก็ใช้ค่าประมาณไปก่อน (เฟรมถัดไปได้ค่าจริง)
+          RenderObject? box(GlobalKey k) {
+            try {
+              return k.currentContext?.findRenderObject();
+            } catch (_) {
+              return null;
+            }
+          }
+
+          final fb = box(_ftChipKey);
+          final sb = box(_ftRowKey);
+          if (fb is RenderBox &&
+              sb is RenderBox &&
+              fb.attached &&
+              sb.attached) {
+            anchor = fb.localToGlobal(Offset.zero).dx -
+                sb.localToGlobal(Offset.zero).dx;
+          }
+          return Stack(key: _ftRowKey, clipBehavior: Clip.none, children: [
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const SizedBox(height: 32.0),
+              // จองที่ให้แถวย่อยตามความคืบหน้า (ดันรายชื่อลง) ไม่ตัดขอบ
+              Align(
+                alignment: Alignment.topCenter,
+                heightFactor: Curves.easeInOutCubic.transform(v),
+                child: IgnorePointer(
+                  ignoring: !_ftOnly,
+                  child: Transform.translate(
+                      // ทั้งแถวเลื่อนลงจากหลังแถวชิปหลัก (ไม่เลื่อนแนวนอน)
+                      offset: Offset(
+                          0.0, -40.0 * (1 - Curves.easeOutCubic.transform(v))),
+                      child: Opacity(
+                          // ชิปหลักบางใบโปร่ง: จางเข้าช่วงต้น กันเห็นทะลุตอนอยู่ข้างหลัง
+                          opacity: const Interval(0.15, 0.6).transform(v),
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 8.0),
+                            child: _chipBleed(
+                              Row(children: [
+                                _ftSubChip(
+                                    v,
+                                    anchor,
+                                    0,
+                                    null,
+                                    'ทุกกลุ่ม',
+                                    people
+                                        .where((p) => _ftOf(p.hn).isNotEmpty)
+                                        .length),
+                                for (final (ti, t) in erFastTracks.indexed)
+                                  if (people.any((p) =>
+                                      _ftOf(p.hn).containsKey(t.id))) ...[
+                                    const SizedBox(width: 6.0),
+                                    _ftSubChip(
+                                        v,
+                                        anchor,
+                                        ti + 1,
+                                        t.id,
+                                        t.name,
+                                        people
+                                            .where((p) =>
+                                                _ftOf(p.hn).containsKey(t.id))
+                                            .length),
+                                  ],
+                              ]),
+                            ),
+                          ))),
+                ),
+              ),
+            ]),
+            // แถวหลักอยู่บนสุด ทับชิปย่อยตอนเริ่มโผล่
+            Positioned(
+              left: 0.0,
+              right: 0.0,
+              top: 0.0,
+              child: _chipBleed(
+                Row(children: [
+                  // ทั้งหมด → Fast track (เฉพาะผู้ป่วยที่เปิดแฟ้ม สายฟ้าแบบป้ายบนรูป) → ตัวกรองอื่น
+                  for (final (k, f) in _ListFilter.values.indexed) ...[
+                    if (k > 0) const SizedBox(width: 8.0),
+                    _listChip(f, count(f)),
+                    if (k == 0) ...[
+                      const SizedBox(width: 8.0),
+                      _ftChip(
+                          people.where((p) => _ftOf(p.hn).isNotEmpty).length),
+                      // ผู้บาดเจ็บอุบัติเหตุหมู่ในช่วงงานนี้
+                      if (people.any((p) => _mci.isMci(p.hn))) ...[
+                        const SizedBox(width: 8.0),
+                        _mciListChip(
+                            people.where((p) => _mci.isMci(p.hn)).length),
+                      ],
+                    ],
+                  ],
+                ]),
+              ),
+            ),
+          ]);
+        },
+      );
 }

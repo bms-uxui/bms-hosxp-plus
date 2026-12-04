@@ -176,8 +176,12 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
                       for (final p in people)
                         if (p.bed == null) p.hn
                     ].indexOf(sel.hn).clamp(0, 999)}'),
-          cam: _roomCam,
+          // แนวตั้ง (หน้าช่วงงาน): ซูมเห็นครึ่งตัว ผู้ป่วยกลางจอ (ช่องฉากยาวลงใต้แผ่นรายชื่อ ดู _ptPhaseBody)
+          cam: _portrait && !_detail && _open != null ? _ptRoomCam : _roomCam,
           onBedTap: (code) {
+            // แนวตั้ง: ฉากอยู่ใต้การ์ด/ลูกศรเลือกผู้ป่วย คลิกจริงบน iOS ถึงฉากด้วย = เลือกเตียงทับการ์ด
+            // → ปิดแตะเตียงในฉาก เลือกผู้ป่วยจากการ์ด/ลูกศรอย่างเดียว (ผู้ใช้ 2026-12-04 กดเปลี่ยนรายไม่ได้)
+            if (_portrait) return;
             final hit = byBed[code];
             if (hit != null) setState(() => _sceneHn = hit.hn);
           },
@@ -248,7 +252,7 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
       builder: (_, cfg, __) => room0(_studioOn ? cfg : null),
     );
     // debug: ปุ่มเปิดแผงปรับกล้องฉากเตียง (ย้ายมาจากหน้า bed view เดิม) เฉพาะหน้า ward
-    if (!kDebugMode || _detail) return room;
+    if (!kDebugMode || _detail || _portrait) return room;
     return Stack(children: [
       Positioned.fill(child: room),
       Positioned(
