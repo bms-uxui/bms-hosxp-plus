@@ -1246,8 +1246,10 @@ class _HalftoneEcho extends CustomPainter {
 /// มือถือ (กว้าง < 600): ภาพดาว + แพทย์เป็นหัวหน้า ย่อ [erLoginPhoneK] ชิดขวาล่างของกรอบสูง [erLoginPhoneBoxH]
 /// แผ่นเนื้อหาเริ่มที่ [erLoginPhoneHeroH] ทับครึ่งล่างของภาพ (แพทย์โผล่จากหลังแผ่น) ผู้ใช้ 2026-12-03 "mobile responsive"
 const double erLoginPhoneK = 0.5;
+
+/// หัวภาพ = ความสูงจอ − เนื้อหาในแผ่นขาว (~435) ให้แผ่นพอดีเนื้อหา ไม่เหลือที่ว่างขาวท้ายจอ
 double erLoginPhoneHeroH(Size size) =>
-    (size.height * 0.42).clamp(300.0, 420.0).toDouble();
+    (size.height - 435.0).clamp(300.0, 460.0).toDouble();
 double erLoginPhoneBoxH(Size size) => erLoginPhoneHeroH(size) + 140.0;
 
 /// กรอบดาวบนจอ (ใช้กับ transition เข้าแอป) · มือถือ = ตำแหน่งหลังย่อ (จุดบนจอ = k × จุดในกรอบเสมือน)

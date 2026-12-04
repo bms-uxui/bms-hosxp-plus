@@ -41,6 +41,8 @@ class ErLoginWidget extends StatefulWidget {
 class _ErLoginWidgetState extends State<ErLoginWidget> {
   ErRole _role = ErRole.doctor;
 
+  // DEV ONLY — เครื่องมือแตะ sim ของ Claude (ลบก่อน commit): เริ่มตั้งแต่หน้า login
+
   bool _entering = false;
 
   /// เข้าแอป: เปิดหน้าโหลดทับบนสุด (อยู่ต่อข้ามการเปลี่ยนหน้า) ดาว Star of Life ย้ายมากลางจอ
@@ -171,28 +173,30 @@ class _ErLoginWidgetState extends State<ErLoginWidget> {
     );
   }
 
-  /// ปุ่มบทบาท: แท็บเล็ต = Wrap · มือถือ = แถวเลื่อนข้าง (ล้นขอบจอ ไม่ตกบรรทัด)
+  /// ปุ่มบทบาท: แท็บเล็ต = Wrap · มือถือ = 3 ปุ่มกว้างเท่ากันเต็มแถว ชื่อสั้นลง (ไม่ล้นจอ ไม่ตกบรรทัด)
   Widget _roles({required bool wrap}) {
-    final pills = [
+    if (!wrap) {
+      const items = [
+        (ErRole.doctor, Icons.medical_services_rounded, 'แพทย์ ER'),
+        (ErRole.nurse, Icons.health_and_safety_rounded, 'พยาบาล ER'),
+        (ErRole.triage, Icons.how_to_reg_rounded, 'คัดกรอง'),
+      ];
+      return Row(children: [
+        for (final (i, (r, ic, t)) in items.indexed) ...[
+          if (i > 0) const SizedBox(width: 8.0),
+          Expanded(child: _rolePill(r, ic, t, expand: true)),
+        ],
+      ]);
+    }
+    return Wrap(spacing: 8.0, runSpacing: 8.0, children: [
       _rolePill(ErRole.doctor, Icons.medical_services_rounded, 'แพทย์ ER'),
       _rolePill(ErRole.nurse, Icons.health_and_safety_rounded, 'พยาบาล ER'),
       _rolePill(ErRole.triage, Icons.how_to_reg_rounded, 'พยาบาลคัดกรอง'),
-    ];
-    if (wrap) return Wrap(spacing: 8.0, runSpacing: 8.0, children: pills);
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      clipBehavior: Clip.none,
-      child: Row(children: [
-        for (final (i, w) in pills.indexed) ...[
-          if (i > 0) const SizedBox(width: 8.0),
-          w,
-        ],
-      ]),
-    );
+    ]);
   }
 
   /// การ์ดเจ้าหน้าที่ของบทบาทที่เลือก: หัวการ์ด (ชื่อ + คำอธิบายบทบาท) · แถวละคน
-  Widget _staffCard(List<ErUser> people) => _Rise(
+  Widget _staffCard(List<ErUser> people, {bool phone = false}) => _Rise(
         index: 3,
         child: Container(
           decoration: BoxDecoration(
@@ -237,12 +241,22 @@ class _ErLoginWidgetState extends State<ErLoginWidget> {
                           children: [
                             Text(u.name,
                                 style: _t(14.5, weight: FontWeight.w700)),
-                            Text(
-                                '${u.position.replaceAll(' · ', ' ')}  ${u.shift} น.',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: _t(11.5,
-                                    color: _ink3, weight: FontWeight.w500)),
+                            if (phone) ...[
+                              Text(u.position.replaceAll(' · ', ' '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _t(12.0,
+                                      color: _ink3, weight: FontWeight.w500)),
+                              Text('${u.shift} น.',
+                                  style: _t(12.0,
+                                      color: _ink3, weight: FontWeight.w500)),
+                            ] else
+                              Text(
+                                  '${u.position.replaceAll(' · ', ' ')}  ${u.shift} น.',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _t(11.5,
+                                      color: _ink3, weight: FontWeight.w500)),
                           ],
                         ),
                       ),
@@ -351,7 +365,7 @@ class _ErLoginWidgetState extends State<ErLoginWidget> {
                     const SizedBox(height: 18.0),
                     _Rise(index: 2, child: _roles(wrap: false)),
                     const SizedBox(height: 14.0),
-                    _staffCard(people),
+                    _staffCard(people, phone: true),
                     const SizedBox(height: 16.0),
                     _Rise(
                       index: 7,
@@ -368,7 +382,8 @@ class _ErLoginWidgetState extends State<ErLoginWidget> {
     );
   }
 
-  Widget _rolePill(ErRole r, IconData icon, String title) {
+  Widget _rolePill(ErRole r, IconData icon, String title,
+      {bool expand = false}) {
     final on = _role == r;
     return Material(
       color: on ? _blue.withValues(alpha: 0.08) : _panel,
@@ -381,18 +396,31 @@ class _ErLoginWidgetState extends State<ErLoginWidget> {
       child: InkWell(
         onTap: () => setState(() => _role = r),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14.0, 10.0, 18.0, 10.0),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 18.0, color: on ? _blue : _ink3),
-            const SizedBox(width: 8.0),
-            Text(title,
-                style: _t(14.0,
-                    color: on ? _blue : _ink,
-                    weight: on ? FontWeight.w700 : FontWeight.w500)),
-          ]),
+          padding: expand
+              ? const EdgeInsets.symmetric(horizontal: 8.0, vertical: 10.0)
+              : const EdgeInsets.fromLTRB(14.0, 10.0, 18.0, 10.0),
+          // ปุ่มเต็มแถว (มือถือ): จอแคบ (LG 360 dp) ย่อทั้งไอคอนและชื่อพอดีปุ่ม ไม่ตัดคำ
+          child: expand
+              ? FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: _rolePillRow(on, icon, title, 6.0))
+              : _rolePillRow(on, icon, title, 8.0),
         ),
       ),
     );
+  }
+
+  Widget _rolePillRow(bool on, IconData icon, String title, double gap) {
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(icon, size: 18.0, color: on ? _blue : _ink3),
+      SizedBox(width: gap),
+      Text(title,
+          maxLines: 1,
+          softWrap: false,
+          style: _t(14.0,
+              color: on ? _blue : _ink,
+              weight: on ? FontWeight.w700 : FontWeight.w500)),
+    ]);
   }
 }
 
@@ -738,3 +766,6 @@ class _StarEcho extends CustomPainter {
   @override
   bool shouldRepaint(_StarEcho old) => old.x != x || old.a != a;
 }
+
+// DEV ONLY — เครื่องมือแตะ sim ของ Claude (ลบก่อน commit)
+

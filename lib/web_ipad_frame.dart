@@ -26,13 +26,17 @@ class WebIpadFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     // เว็บ: ไม่แสดงแถบเลื่อน (scrollbar) ทั้งแอป ให้เหมือนบนเครื่องจริง (ผู้ใช้ 2026-12-03)
     // ยังเลื่อนด้วยล้อเมาส์/แทร็กแพดได้ตามปกติ
+    // ขนาดตัวอักษรของระบบ (Android "ขนาดฟอนต์" เช่น LG = 1.1) ไม่ขยายเกิน 1.0
+    // layout ER ออกแบบขนาดตายตัว ตัวใหญ่ขึ้นทำให้หนา/แน่นเกิน (ผู้ใช้ 2026-12-04 ทดสอบบน LG)
+    final scaled =
+        MediaQuery.withClampedTextScaling(maxScaleFactor: 1.0, child: child);
     final body = kIsWeb
         ? ScrollConfiguration(
             behavior:
                 ScrollConfiguration.of(context).copyWith(scrollbars: false),
-            child: child,
+            child: scaled,
           )
-        : child;
+        : scaled;
     if (_shell) {
       final mq = MediaQuery.of(context);
       final phone = mq.size.shortestSide < 600.0;

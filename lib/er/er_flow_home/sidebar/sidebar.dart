@@ -237,7 +237,8 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
   /// ค้นได้จาก ชื่อ · HN · QN · เตียง · อาการสำคัญ/หมายเหตุ · การวินิจฉัย
   /// ยังไม่พิมพ์ = เปิดล่าสุด แล้วตามช่วงงาน · พิมพ์แล้ว = เรียงตามความตรง (HN/เตียง/QN ตรงเป๊ะก่อน)
   /// ลูกศรขึ้นลงเลือกแถว · Enter / แตะแถว = เปิดผู้ป่วย · ไม่พบ = ลงทะเบียนผู้ป่วยใหม่
-  void _openPatientSearch() {
+  /// [from] = กรอบต้นทางของท่าเปิด (ปุ่มค้นหาในแถบเมนู) · ไม่ส่ง = ช่องค้นหาบนตาราง
+  void _openPatientSearch({Rect? from}) {
     final ctl = TextEditingController();
     // มือถือ: คีย์บอร์ดขึ้นหลังท่าเปิดจบ (ไม่ให้ตารางข้างหลังหดและช่องค้นหากระตุกระหว่างลอย)
     final focus = FocusNode();
@@ -250,8 +251,8 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
     var gen = 0;
     // มือถือ: container transform จากช่องค้นหาบนตาราง (ผู้ใช้ 2026-12-03 "transition ไม่ continue")
     // แผ่นสีเทาอ่อนรูปช่องค้นหาขยายเต็มจอพร้อมเปลี่ยนเป็นขาว แล้วเนื้อหาหน้าค้นหาค่อยจางขึ้น · ปิด = หดกลับเข้าช่องเดิม
-    Rect? src;
-    if (_ptPhone) {
+    Rect? src = _ptPhone ? from : null;
+    if (_ptPhone && src == null) {
       final box = _ptSearchKey.currentContext?.findRenderObject() as RenderBox?;
       if (box != null && box.hasSize && box.attached) {
         src = box.localToGlobal(Offset.zero) & box.size;
@@ -266,7 +267,7 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
       transitionDuration: Duration(milliseconds: src != null ? 380 : 220),
       transitionBuilder: (ctx, a, _, child) {
         if (src != null) {
-          final from = src!;
+          final from = src;
           // ช่องค้นหาลอย: ออกตัวเร็วแล้วชะลอตอนถึงที่หมาย ทั้งเปิดและปิด (ปิด = ใช้ curve กลับด้าน ไม่ใช่เล่นย้อน)
           // พื้นขาว: เปิด = ทับเสร็จครึ่งทาง · ปิด = ทับจนเกือบจบ (คีย์บอร์ดหุบ ตารางยืดกลับใต้พื้นขาว)
           final rev = a.status == AnimationStatus.reverse;
