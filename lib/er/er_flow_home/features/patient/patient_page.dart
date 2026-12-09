@@ -115,7 +115,10 @@ extension _FeaturesPatientPatientPagePart on _ErFlowHomeWidgetState {
           ),
       ]);
 
-  Widget _detailBody() => Column(
+  // มือถือ (< 600): โครงแนวตั้ง ฉากบน แผ่นเนื้อหาล่าง (tabs/portrait_shell.dart)
+  Widget _detailBody() => _ptPhone ? _ptDetailBody() : _detailBodyWide();
+
+  Widget _detailBodyWide() => Column(
         children: [
           RepaintBoundary(
               key: _detailTopKey,

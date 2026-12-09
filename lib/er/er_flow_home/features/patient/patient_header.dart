@@ -472,7 +472,9 @@ extension _FeaturesPatientPatientHeaderPart on _ErFlowHomeWidgetState {
                                   ),
                                 ]),
                           ),
-                          SizedBox(width: 150.0 - 96.0 * tc, height: 1.0),
+                          SizedBox(
+                              width: (_ptPhone ? 112.0 : 150.0) - 96.0 * tc,
+                              height: 1.0),
                         ]),
                       ),
                       // tuck: ภาพอยู่ในชั้นหัว ตัดที่ขอบบนของการ์ดแรก (ล้นขึ้นด้านบนได้)
@@ -483,10 +485,15 @@ extension _FeaturesPatientPatientHeaderPart on _ErFlowHomeWidgetState {
                             clipper: _TuckClip(4.0 * (1.0 - tc)),
                             child: Stack(clipBehavior: Clip.none, children: [
                               Positioned(
-                                top: -40.0 + 46.0 * tc,
+                                top: _ptPhone
+                                    ? -24.0 + 30.0 * tc
+                                    : -40.0 + 46.0 * tc,
                                 right: 12.0 + 4.0 * tc,
-                                width: 196.0 - 136.0 * tc,
-                                height: 196.0 - 136.0 * tc,
+                                // มือถือ: ภาพเล็กลง (ผู้ใช้ 2026-12-08 "รูปใหญ่ไป") · เลื่อนแล้วอยู่ในหัวพอดี
+                                width: (_ptPhone ? 128.0 : 196.0) -
+                                    (_ptPhone ? 92.0 : 136.0) * tc,
+                                height: (_ptPhone ? 128.0 : 196.0) -
+                                    (_ptPhone ? 92.0 : 136.0) * tc,
                                 child: IgnorePointer(child: art),
                               ),
                             ]),
@@ -555,10 +562,15 @@ extension _FeaturesPatientPatientHeaderPart on _ErFlowHomeWidgetState {
               // ภาพประกอบ: ล้นขอบบนของ sheet · เลื่อนแล้วย่อเข้ามุมขวาในแถบหัว
               if (!tuck && showArt)
                 Positioned(
-                  top: -64.0 + 70.0 * tc,
+                  // มือถือ: เลื่อนแล้วภาพย่อลงไปอยู่ในแถบหัวพอดี (36 ในหัวสูง ~48)
+                  // ไม่ห้อยทับรายการ (ผู้ใช้ 2026-12-09 "on scroll ทำไมรูปมันลอย ๆ")
+                  top: _ptPhone ? -40.0 + 46.0 * tc : -64.0 + 70.0 * tc,
                   right: 12.0 + 4.0 * tc,
-                  width: 196.0 - 136.0 * tc,
-                  height: 196.0 - 136.0 * tc,
+                  // มือถือ: ภาพเล็กลง (ผู้ใช้ 2026-12-08 "รูปใหญ่ไป")
+                  width: (_ptPhone ? 128.0 : 196.0) -
+                      (_ptPhone ? 92.0 : 136.0) * tc,
+                  height: (_ptPhone ? 128.0 : 196.0) -
+                      (_ptPhone ? 92.0 : 136.0) * tc,
                   child: IgnorePointer(child: art),
                 ),
             ]);

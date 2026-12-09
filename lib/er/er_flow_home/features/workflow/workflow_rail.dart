@@ -5161,7 +5161,14 @@ class _StepPaperState extends State<_StepPaper> with TickerProviderStateMixin {
 /// [curl] 0 = มุมขวาล่างเรียบ · 1 = ม้วนเหมือน ref · ด้านหลังมุมม้วนโตจากมุมตาม curl
 /// ชั้นหลัง = กองกระดาษเรียบ (จำนวนหน้าที่เหลือ สูงสุด 3) เยื้องขวาบน · หัวเอกสาร + บรรทัด แปลง affine ตามมุมแผ่น
 class _PaperLayerPainter extends CustomPainter {
-  const _PaperLayerPainter(this.curl, {this.back = false, this.stack = 1});
+  const _PaperLayerPainter(this.curl,
+      {this.back = false, this.stack = 1, this.fill, this.fillAlpha = 1.0});
+
+  /// เติมบรรทัดทีละเส้น 0..1 (การ์ดกำลังบันทึกบนมือถือ: skeleton ถูกเติมวนไป) · null = บรรทัดปกติ
+  final double? fill;
+
+  /// ความทึบของส่วนที่เติม (จางออกก่อนวนรอบใหม่)
+  final double fillAlpha;
 
   /// จำนวนแผ่นในกองข้างหลัง (ชั้นหลัง)
   final int stack;
@@ -6012,10 +6019,26 @@ class _PaperLayerPainter extends CustomPainter {
             Paint()..color = col);
     bar(0.14, 0.14, 0.30, 0.055, _blue);
     const line = Color(0xFFD5DAEC);
-    bar(0.14, 0.30, 0.68, 0.035, line);
-    bar(0.14, 0.42, 0.56, 0.035, line);
-    bar(0.14, 0.54, 0.62, 0.035, line);
-    bar(0.14, 0.66, 0.34, 0.035, line);
+    const rows = [(0.30, 0.68), (0.42, 0.56), (0.54, 0.62), (0.66, 0.34)];
+    for (final (v, w) in rows) {
+      bar(0.14, v, w, 0.035, line);
+    }
+    // เติมบรรทัดทีละเส้นจากซ้ายไปขวา (skeleton → ข้อความที่กรอก)
+    if (fill != null) {
+      final f = fill!.clamp(0.0, 1.0) * rows.length;
+      for (final (i, (v, w)) in rows.indexed) {
+        final p = Curves.easeInOut.transform((f - i).clamp(0.0, 1.0));
+        if (p <= 0.0) break;
+        bar(
+            0.14,
+            v,
+            w * p,
+            0.035,
+            // สีอ่อน (ไม่แย่งสายตา ผู้ใช้ 2026-12-08) เข้มกว่า skeleton นิดเดียว
+            const Color(0xFFA9B9E8)
+                .withValues(alpha: fillAlpha.clamp(0.0, 1.0)));
+      }
+    }
     canvas.restore();
 
     // ด้านหลังมุมม้วน: โตออกจากมุมขวาล่างตาม curl
@@ -6041,7 +6064,11 @@ class _PaperLayerPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PaperLayerPainter o) =>
-      o.curl != curl || o.back != back || o.stack != stack;
+      o.curl != curl ||
+      o.back != back ||
+      o.stack != stack ||
+      o.fill != fill ||
+      o.fillAlpha != fillAlpha;
 }
 
 /// stepper หุบอยู่ (เลื่อนเนื้อหาลง) · ลายเซ็นหน้า/ขั้นล่าสุด (เปลี่ยน = กางกลับ)
