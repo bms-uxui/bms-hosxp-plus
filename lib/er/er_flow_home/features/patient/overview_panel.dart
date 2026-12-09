@@ -3793,9 +3793,9 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
           ),
           const SizedBox(width: 10.0),
           // จอแคบ (มือถือ LG): ชื่อ/เวลาวัดหดได้ ไม่ดันปุ่มวัดซ้ำล้นขวา
-          // flex สูง = ชื่อได้ที่ก่อนช่องว่าง (Spacer) ไม่ถูกตัดตอนมีที่พอ
-          Flexible(
-            flex: 20,
+          // Expanded = ชื่อกินที่ว่างทั้งหมด ปุ่มถูกดันชิดขวาเสมอ (Flexible flex 20 + Spacer
+          // ทำให้ Spacer ได้ที่แค่ 1/21 ปุ่มไม่ชิดขวาบน tablet)
+          Expanded(
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -3828,10 +3828,8 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
             if (hxAt < 0 && ord == null) return const <Widget>[];
             // ปุ่มอยู่ขวาสุดของแถวหัว (ชิดภาพประกอบ) · คำสั่งที่ผูกอยู่ถัดจากชื่อการ์ด
             return <Widget>[
-              const SizedBox(width: 16.0),
               // ไม่แสดงข้อความคำสั่งข้างชื่อการ์ด (เอาออก 2026-11-17) ปุ่มยังพาไปที่คำสั่งนั้น
-              const Spacer(),
-              const SizedBox(width: 10.0),
+              const SizedBox(width: 16.0),
               _Press(
                 radius: 100.0,
                 child: GestureDetector(
