@@ -1877,12 +1877,17 @@ class _FolderIsoArtState extends State<_FolderIsoArt>
       _pos?.removeListener(_check);
       _pos = p?..addListener(_check);
     }
+    // หน้าผู้ป่วยมือถือ: ทั้งหน้าเลื่อนด้วยตัวเลื่อนชั้นนอก (หุบฉาก/โปรไฟล์) รายการด้านในไม่ขยับ
+    // = ต้องฟังตัวนอกด้วย ไม่อย่างนั้นแบนเนอร์โผล่เข้าจอแล้วเรื่องไม่เริ่มเล่น (ผู้ใช้ 2026-12-08 "3d motion หาย")
+    _ptDetScroll.removeListener(_check);
+    _ptDetScroll.addListener(_check);
     WidgetsBinding.instance.addPostFrameCallback((_) => _check());
   }
 
   @override
   void dispose() {
     _pos?.removeListener(_check);
+    _ptDetScroll.removeListener(_check);
     _start?.cancel();
     _in.dispose();
     super.dispose();

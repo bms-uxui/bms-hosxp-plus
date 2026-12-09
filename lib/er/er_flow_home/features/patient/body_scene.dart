@@ -187,13 +187,31 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
           },
           topView: _detail,
           pageBg: _clyOn ? 0xF1F3F4 : 0xFFFFFF,
+          // มือถือซูมจุด: หุ่นเทาจาง จุดที่ดูอยู่เด่น (ผู้ใช้ 2026-12-08)
+          ghost: cfg == null && _detail && _ptPhone && _ptFocusN.value != null,
+          // มือถือ: ห้ามหมุน/ซูมหุ่นด้วยนิ้ว (ผู้ใช้ 2026-12-08) · ยกเว้นวาดภาพ/เลือกตำแหน่งบนหุ่น
+          lockTouch: _ptPhone &&
+              cfg == null &&
+              _woundField == null &&
+              _procSitePick == null,
           zoom: _clyZoom,
           zoomTick: _clyZoomTick,
           layer: cfg != null ? 'skin' : (_detail ? _layer : 'skin'),
           highlight: cfg != null
               ? cfg.highlight
               : _detail
-                  ? (_summaryOpen ? _summaryOrgans() : _highlightOrgans())
+                  ? (_summaryOpen
+                      ? _summaryOrgans()
+                      // มือถือ: เรืองแสงเฉพาะจุดที่กำลังซูม (จุดอื่นไม่แย่งสายตา)
+                      : (_ptPhone && _ptFocusN.value != null
+                          // ไม่ใช้ heatmap โซน (จุดฟุ้งแดง): ส่วนที่ดูเป็นสีจริงบนตัวเทาอยู่แล้ว
+                          // เหลือเรืองแสงเฉพาะอวัยวะ/กระดูก
+                          ? [
+                              if (!_ptFocusN.value!.startsWith('pin:') &&
+                                  !_ptFocusN.value!.startsWith('zone:'))
+                                _ptFocusN.value!
+                            ]
+                          : _highlightOrgans()))
                   : const [],
           regionLines: cfg != null,
           cloth: cfg == null,
@@ -216,6 +234,7 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
               : _detail
                   ? [
                       for (final x in _peShots[_case.hn] ?? const <_PeShot>[])
+                        // ไม่กรองหมุดตามจุดที่ซูม: เปลี่ยนรายการ = ฉากสร้างเส้นใหม่ทั้งหมดทุกรอบ (หนัก)
                         ...x.d3
                     ]
                   : const [],
@@ -247,9 +266,13 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
                       }(),
                 ],
         );
-    final room = ValueListenableBuilder<_PeSceneCfg?>(
-      valueListenable: _peScene,
-      builder: (_, cfg, __) => room0(_studioOn ? cfg : null),
+    final room = ValueListenableBuilder<String?>(
+      // จุดที่ hero มือถือกำลังซูม: เปลี่ยนแล้ววาดฉากใหม่เฉพาะชั้นนี้
+      valueListenable: _ptFocusN,
+      builder: (_, __, ___) => ValueListenableBuilder<_PeSceneCfg?>(
+        valueListenable: _peScene,
+        builder: (_, cfg, __) => room0(_studioOn ? cfg : null),
+      ),
     );
     // debug: ปุ่มเปิดแผงปรับกล้องฉากเตียง (ย้ายมาจากหน้า bed view เดิม) เฉพาะหน้า ward
     if (!kDebugMode || _detail || _portrait) return room;
@@ -460,8 +483,10 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
   double get _clySplitTarget => _speechOpen ? _wfSplit : _clySplit;
 
   /// ขอบซ้ายฉาก 3D ตามสัดส่วนปลายทาง
-  double get _clySceneXTarget =>
-      MediaQuery.sizeOf(context).width * (1.0 - _clySplitTarget);
+  // มือถือ: ฉากเต็มกว้างชิดซ้าย (ไม่มีแผงข้อมูลซ้าย)
+  double get _clySceneXTarget => _ptPhone
+      ? 0.0
+      : MediaQuery.sizeOf(context).width * (1.0 - _clySplitTarget);
 
   /// ขอบซ้ายของพื้นที่หุ่น/workflow: แผงข้อมูลอยู่ซ้าย หุ่น + workflow อยู่ขวา
   double get _clySceneX => MediaQuery.sizeOf(context).width - _clySceneW;
@@ -748,7 +773,8 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
     final sw = MediaQuery.sizeOf(context).width;
     // แบบหน้าวาดภาพ: ป้ายของแต่ละจุดวางชิดจุดตัวเอง (ขวาก่อน ไม่พอ = ซ้าย) ทับบนหุ่นได้
     // ไม่ล้นใต้รางขวา/แผงซ้าย · เรียงความสูงรวมกันไม่ให้ป้ายทับกัน
-    final railX = sw - 96.0;
+    // มือถือไม่มีรางขวา: เว้นแค่ขอบจอ
+    final railX = sw - (_ptPhone ? 12.0 : 96.0);
     final leftX = _clySceneXTarget + 12.0;
     const want = 170.0;
     final side = <bool>[];
@@ -1774,7 +1800,14 @@ extension _SceneHostPart on _ErFlowHomeWidgetState {
               final o = hb is RenderBox && hb.attached && hb.hasSize
                   ? hb.localToGlobal(Offset.zero)
                   : Offset.zero;
-              final scene = RepaintBoundary(child: _sceneFor(_open));
+              // มือถือ: ไม่ให้หมุน/ลากหุ่น (ผู้ใช้ 2026-12-08) · กล้องขยับเองตามจุดที่ซูม
+              // ยกเว้นตอนต้องแตะบนหุ่น: วาดภาพตรวจร่างกาย · เลือกตำแหน่งแผล/หัตถการ
+              final scene = IgnorePointer(
+                  ignoring: _ptPhone &&
+                      !_studioOn &&
+                      _woundField == null &&
+                      _procSitePick == null,
+                  child: RepaintBoundary(child: _sceneFor(_open)));
               return Stack(children: [
                 // พื้นไล่สีเทาฟ้าของหน้าผู้ป่วย (ย้ายมาใต้ฉาก: หน้าอยู่ชั้นบนแล้ว)
                 if (_detail && _open != null && _clyOn)

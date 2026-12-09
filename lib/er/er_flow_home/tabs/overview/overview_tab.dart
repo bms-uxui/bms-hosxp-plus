@@ -12000,8 +12000,12 @@ class _OvBellState extends State<_OvBell> with SingleTickerProviderStateMixin {
 
 /// มุมเว้าระหว่างแท็บหัว folder กับขอบบนตัว folder (ขาว ลบวงกลมมุมขวาบน)
 class _FolderFillet extends CustomPainter {
-  const _FolderFillet({required this.bodyTop, this.left = false});
+  const _FolderFillet(
+      {required this.bodyTop, this.left = false, this.color = _panel});
   final double bodyTop;
+
+  /// สีตัวแฟ้ม (มือถือใช้ขาวอมม่วง _ptWhite)
+  final Color color;
 
   /// left = มุมเว้าอยู่ซ้ายของแท็บ (แท็บฝั่งขวา) วงกลมที่ลบอยู่มุมซ้ายบน
   final bool left;
@@ -12013,11 +12017,12 @@ class _FolderFillet extends CustomPainter {
       ..addOval(Rect.fromCircle(
           center: Offset(left ? 0.0 : r, bodyTop - r), radius: r));
     canvas.drawPath(Path.combine(PathOperation.difference, sq, hole),
-        Paint()..color = _panel);
+        Paint()..color = color);
   }
 
   @override
-  bool shouldRepaint(_FolderFillet o) => o.bodyTop != bodyTop || o.left != left;
+  bool shouldRepaint(_FolderFillet o) =>
+      o.bodyTop != bodyTop || o.left != left || o.color != color;
 }
 
 /// ฉากหัวหน้าภาพรวมที่หุบตอนเลื่อน: เนื้อหาสูงเต็มคงที่ แล้วเลื่อนขึ้นครึ่งเดียวของระยะหด

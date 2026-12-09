@@ -5965,7 +5965,17 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
       Widget? header,
       List<Widget> overlays = const [],
       bool dense = false,
-      bool flush = false}) {
+      bool flush = false,
+      // แตะแท็บที่เลือกอยู่ซ้ำ (เช่น แท็บเมนู "อื่น ๆ" เปิดตัวเลือกอีกครั้ง) · null = ไม่ทำอะไร
+      void Function(int)? reselect,
+      // ภาพประกอบวางใต้แถวแท็บแล้ว (มือถือ) = วาดแม้แท็บถูกบีบ (ปกติบีบแล้วซ่อนกันทับแท็บ)
+      bool keepOverlays = false,
+      // พื้นตัวแฟ้ม (ไม่ส่ง = โปร่ง ตามเดิม) · แฟ้มบนพื้นเทา = ขาว ต่อกับแท็บที่เลือก
+      Color? fill,
+      // สีพื้นหน้ารอบแฟ้ม (นอกมุมเว้า) · ไม่ส่ง = สีแผงขาว ตามเดิม
+      Color? page,
+      // ระยะแถวแท็บจากขอบซ้ายแฟ้ม (แฟ้มชิดขอบจอ แต่แท็บแนวเดียวกับการ์ดอื่น) · ค่าเดิม 0
+      double inset = 0.0}) {
     if (tabs.isEmpty) return const SizedBox.shrink();
     // สลับแท็บวาดใหม่เฉพาะแฟ้ม (ทั้งหน้ามีฉาก 3D/WebView วาดใหม่แล้วเฟรมค้าง motion ไม่ทัน)
     return ValueListenableBuilder<int>(
@@ -5981,7 +5991,12 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
                 header: header,
                 overlays: overlays,
                 dense: dense,
-                flush: flush)));
+                flush: flush,
+                reselect: reselect,
+                keepOverlays: keepOverlays,
+                fill: fill,
+                page: page,
+                inset: inset)));
   }
 
   Widget _soDeckFolderBody(List<(String, int?, Widget Function())> tabs,
@@ -5995,7 +6010,12 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
       // dense = แฟ้มในการ์ดแคบ (ผังเตียง): แท็บชิดขึ้น ไม่มีวงความคืบหน้า
       bool dense = false,
       // flush = เนื้อหาเต็มถึงขอบบน/ล่างของตัวแฟ้ม (รายการที่เลื่อนใส่ระยะในเอง)
-      bool flush = false}) {
+      bool flush = false,
+      void Function(int)? reselect,
+      bool keepOverlays = false,
+      Color? fill,
+      Color? page,
+      double inset = 0.0}) {
     final cur = (tab?.$1() ?? _soDeckTab).clamp(0, tabs.length - 1);
     const th = 40.0, f = 10.0, lc = Color(0xFFDADCE0);
     // ความกว้างแต่ละแท็บ (วัดจากข้อความ) → ตำแหน่งคงที่ · หัวแฟ้มเลื่อนจากแท็บเดิมไปแท็บใหม่
@@ -6029,13 +6049,13 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
       }
     }
     final xs = <double>[];
-    var acc = 0.0;
+    var acc = inset;
     for (final w in ws) {
       xs.add(acc);
       acc += w + 2 * f;
     }
     final labels = Positioned(
-      left: 0.0,
+      left: inset,
       top: 0.0,
       right: 0.0,
       height: th + 1.0,
@@ -6047,7 +6067,10 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
             behavior: HitTestBehavior.opaque,
             onTap: () {
               HapticFeedback.selectionClick();
-              if (i == cur) return;
+              if (i == cur) {
+                reselect?.call(i);
+                return;
+              }
               _soDeckTabFrom = cur;
               if (tab != null) {
                 tab.$2(i);
@@ -6178,7 +6201,8 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
       builder: (context, o, content) {
         final x = o.dx, w = o.dy;
         // แท็บแรก (ชิดซ้าย) = ไม่มีฟิลเลตซ้าย มุมซ้ายบนของแฟ้มเหลี่ยม · ค่อย ๆ เปลี่ยนตามระยะ
-        final away = (x / 20.0).clamp(0.0, 1.0);
+        // แถวแท็บมีระยะซ้าย (inset): แท็บแรกไม่ชิดมุมแฟ้ม = มุมบนซ้ายของแฟ้มโค้งเต็ม 16 เท่ามุมอื่น
+        final away = (inset > 0.0 ? 1.0 : (x / 20.0)).clamp(0.0, 1.0);
         return Stack(children: [
           // ตัว folder (เส้นขอบรอบ) · แท็บแรกเลือก = มุมซ้ายบนเหลี่ยมต่อเส้นแท็บ
           Padding(
@@ -6198,12 +6222,16 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
                   ? ShapeDecoration(
                       color: _panel, shape: _NotchCardBorder(tl: 16.0 * away))
                   : BoxDecoration(
+                      color: fill,
                       border: Border.all(color: lc, width: 0.5),
-                      borderRadius: BorderRadius.only(
-                          topLeft: Radius.circular(16.0 * away),
-                          topRight: const Radius.circular(16.0),
-                          bottomLeft: const Radius.circular(16.0),
-                          bottomRight: const Radius.circular(16.0)),
+                      // แฟ้มชิดขอบจอ (มี inset): มุมตัวแฟ้มเหลี่ยม ไม่มีรอยโค้งเล็ก ๆ ที่ขอบจอ
+                      borderRadius: inset > 0.0
+                          ? BorderRadius.zero
+                          : BorderRadius.only(
+                              topLeft: Radius.circular(16.0 * away),
+                              topRight: const Radius.circular(16.0),
+                              bottomLeft: const Radius.circular(16.0),
+                              bottomRight: const Radius.circular(16.0)),
                     ),
               // สลับแท็บ: เนื้อหาจาง + เลื่อนตามทิศ (ขวา→ซ้าย เมื่อไปแท็บถัดไป) · ความสูงยืดตามนุ่ม ๆ
               // ไม่มี AnimatedSize: จัด layout ทั้งแฟ้มทุกเฟรม = กระตุก · สลับแบบจาง+เลื่อนสั้น ๆ
@@ -6238,8 +6266,13 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
                 width: f,
                 child: Opacity(
                     opacity: away,
-                    child: const CustomPaint(
-                        painter: _TabFillet(th: th, color: lc, left: true))),
+                    child: CustomPaint(
+                        painter: _TabFillet(
+                            th: th,
+                            color: lc,
+                            left: true,
+                            outer: page ?? _panel,
+                            bg: fill ?? _panel))),
               ),
               Positioned(
                 left: f,
@@ -6259,14 +6292,18 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
                 top: 0.0,
                 bottom: 0.0,
                 width: f,
-                child:
-                    const CustomPaint(painter: _TabFillet(th: th, color: lc)),
+                child: CustomPaint(
+                    painter: _TabFillet(
+                        th: th,
+                        color: lc,
+                        outer: page ?? _panel,
+                        bg: fill ?? _panel)),
               ),
             ]),
           ),
           // ชิ้นที่อยู่กับตัวแฟ้ม ไม่สลับตามแท็บ (เช่น ภาพประกอบมุมขวาบน)
           // แท็บต้องบีบ (แผงแคบ) = ซ่อนภาพประกอบ ไม่ทับชื่อแท็บ
-          if (!squeeze) ...overlays,
+          if (!squeeze || keepOverlays) ...overlays,
           labels,
           if (notch != null)
             Positioned(
@@ -23580,10 +23617,14 @@ class _TabFillet extends CustomPainter {
       {required this.th,
       required this.color,
       this.left = false,
-      this.bg = _panel});
+      this.bg = _panel,
+      this.outer = _panel});
   final double th;
   final Color color;
   final bool left;
+
+  /// สีนอกมุมเว้า = พื้นหน้ารอบแฟ้ม (ค่าเดิม = สีแผงขาว)
+  final Color outer;
 
   /// พื้นในแฟ้มใต้มุมเว้า (สีเดียวกับพื้นแท็บ เช่น โทนอุ่นของค่าผิดปกติ) · นอกมุมเว้า = สีแผง
   final Color bg;
@@ -23592,8 +23633,8 @@ class _TabFillet extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final f = size.width;
     canvas.drawRect(
-        Rect.fromLTWH(0.0, th - f, f, f + 1.0), Paint()..color = _panel);
-    if (bg != _panel) {
+        Rect.fromLTWH(0.0, th - f, f, f + 1.0), Paint()..color = outer);
+    if (bg != outer) {
       canvas.drawPath(
           left
               ? (Path()
@@ -23634,7 +23675,11 @@ class _TabFillet extends CustomPainter {
 
   @override
   bool shouldRepaint(_TabFillet o) =>
-      o.th != th || o.color != color || o.left != left || o.bg != bg;
+      o.th != th ||
+      o.color != color ||
+      o.left != left ||
+      o.bg != bg ||
+      o.outer != outer;
 }
 
 /// เวลาที่ยืนยันแต่ละรายการ (ระดับไฟล์: hot reload ได้) ใช้ตัดสินว่าเล่น motion หรือไม่

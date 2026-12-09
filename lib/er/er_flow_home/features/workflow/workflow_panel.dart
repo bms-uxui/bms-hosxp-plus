@@ -63,6 +63,8 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
   /// ไม่ระบุขั้น = ขั้นแรกที่แสดง (แพทย์ข้ามขั้นทบทวนเคสที่ซ่อนไว้)
   void _openSpeech({int? step}) {
     if (_viewOnly) return _viewOnlyNotice();
+    // มือถือ: เปิด/เลือกขั้น = แผ่นกรอกขยายเต็ม (ไม่ค้างโหมดย่อ)
+    _ptWfMini.value = false;
     if (_speechHn != _caseP().hn) {
       _resetSpeechCase();
       _speechHn = _caseP().hn;

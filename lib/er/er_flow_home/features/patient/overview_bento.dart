@@ -51,12 +51,19 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
   Widget _clyBento() => LayoutBuilder(builder: (context, box) {
         // ขอบล่างการ์ดสัญญาณชีพ (พิกัดเลื่อน) ผ่านแถบด้านบน = แถบค่อย ๆ ขึ้นมาแทน
         void pin(double px) {
+          // มือถือ: สัญญาณชีพอยู่แท็บของตัวเองแล้ว ไม่มีแถบค่าติดบน
+          if (_ptPhone) return;
           final ro = _vsCardKey.currentContext?.findRenderObject();
           final h = ro is RenderBox && ro.hasSize ? ro.size.height : 600.0;
           final t = ((px - (12.0 + h - 84.0)) / 40.0).clamp(0.0, 1.0);
           if (t != _vsPinT.value) _vsPinT.value = t;
         }
 
+        // มือถือ: การ์ดมีกรอบเว้นขอบจอ 16 (ผู้ใช้ 2026-12-08 "ชิดขอบไปหมด") · สัญญาณชีพไม่มีกรอบ ชิดขอบได้
+        Widget _bentoSide(Widget w) => _ptPhone
+            ? Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16.0), child: w)
+            : w;
         return NotificationListener<Notification>(
           onNotification: (n) {
             // เลื่อน + โหลดหน้าใหม่ (เปลี่ยนผู้ป่วย/เมตริกเปลี่ยน) = คำนวณใหม่ ไม่ค้างค่ารอบก่อน
@@ -72,33 +79,52 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
             return false;
           },
           child: Stack(children: [
+            // มือถือ: พื้นเทาอ่อน การ์ดขาวลอย แยกหัวข้อชัด (ผู้ใช้ 2026-12-09 ข้อ 1)
             ListView(
-              padding: const EdgeInsets.all(12.0),
+              // มือถือ: ไม่เว้นขอบนอก ให้เนื้อหาในการ์ดห่างขอบจอ 16 (ขอบในการ์ด) · ล่างเว้นปุ่มลอยบันทึกการตรวจ
+              // (ผู้ใช้ 2026-12-08 "content ในการ์ดห่างจากขอบจอ 16")
+              // ล่าง = พ้นแถบปุ่มลอย (สูง 48 + ห่างขอบล่าง 12 + ขอบเครื่อง) + 12 ไม่มีพื้นที่ว่างเกิน
+              // (bottom padding principle ผู้ใช้ 2026-12-08: การ์ดสุดท้ายไม่ถูกปุ่มบัง)
+              // ไม่มีแฟ้มแท็บ: บนไม่เว้น (ช่อง 10 ใต้ส่วนสัญญาณชีพพอ) ผู้ใช้ 2026-12-09
+              padding: _ptPhone
+                  ? EdgeInsets.fromLTRB(0.0, _ptFolderTabs ? 12.0 : 0.0, 0.0,
+                      48.0 + 12.0 + MediaQuery.paddingOf(context).bottom + 12.0)
+                  : const EdgeInsets.all(12.0),
               // สร้างการ์ดทั้งหน้าไว้ (หน้ายาวไม่กี่จอ): ลิงก์ใน AI Overview เลื่อนไปหาการ์ดคำสั่งได้
               cacheExtent: 4000.0,
               children: _appearAll([
-                KeyedSubtree(key: _vsCardKey, child: _clyVitals()),
-                const SizedBox(height: 10.0),
-                // แบนเนอร์ AI อยู่ใต้สัญญาณชีพ (สัญญาณชีพขึ้นก่อนเป็นอย่างแรกของหน้า)
-                if (_aovOn) ...[
-                  _aiOverview(),
+                // มือถือ: สัญญาณชีพย้ายไปแท็บของตัวเอง (ผู้ใช้ 2026-12-09)
+                if (!_ptPhone) ...[
+                  KeyedSubtree(key: _vsCardKey, child: _clyVitals()),
                   const SizedBox(height: 10.0),
                 ],
+                // แบนเนอร์ AI อยู่ใต้สัญญาณชีพ (สัญญาณชีพขึ้นก่อนเป็นอย่างแรกของหน้า)
+                // มือถือ: ปุ่มขอสรุป AI อยู่ปุ่มขวาสุดของการ์ดโปรไฟล์ (ผู้ใช้ 2026-12-09)
+                // ยังไม่ได้ขอ = ไม่แสดงแบนเนอร์ · ขอแล้ว = การ์ดสรุปขึ้นตรงนี้
+                // มือถือ: ไม่แสดง AI Overview ไปก่อน (ผู้ใช้ 2026-12-09)
+                if (_aovOn && !_ptPhone) ...[
+                  _bentoSide(_aiOverview()),
+                  const SizedBox(height: 10.0),
+                ],
+                // มือถือ: การ์ดเนื้อหาเป็นกองการ์ดซ้อนแบบของเรา แตะแล้วค่อยกาง (ผู้ใช้ 2026-12-09)
+                if (_ptPhone) _ptStack(),
                 // fast track ที่เปิดอยู่ (ไม่มี = ไม่แสดงช่องนี้)
-                if (_ftOf(_caseP().hn).isNotEmpty) ...[
-                  _bentoFastTrack(),
+                if (!_ptPhone && _ftOf(_caseP().hn).isNotEmpty) ...[
+                  _bentoSide(_bentoFastTrack()),
                   const SizedBox(height: 10.0),
                 ],
                 // แถวเดียวทุกความกว้าง (ไม่แบ่งสองคอลัมน์): อาการ → คำสั่งแพทย์ → ผลแล็บ → X-ray → วินิจฉัย
-                _clyCc(),
-                const SizedBox(height: 10.0),
-                _bentoTasks(),
-                const SizedBox(height: 10.0),
-                _clyLabs(),
-                const SizedBox(height: 10.0),
-                _bentoXray(),
-                const SizedBox(height: 10.0),
-                _bentoDx(),
+                if (!_ptPhone) ...[
+                  _bentoSide(_clyCc()),
+                  const SizedBox(height: 10.0),
+                  _bentoSide(_bentoTasks()),
+                  const SizedBox(height: 10.0),
+                  _bentoSide(_clyLabs()),
+                  const SizedBox(height: 10.0),
+                  _bentoSide(_bentoXray()),
+                  const SizedBox(height: 10.0),
+                  _bentoSide(_bentoDx()),
+                ],
               ]),
             ),
             // แถบสัญญาณชีพที่ยุบแล้ว: ติดด้านบน ลอยเหนือเนื้อหา · แตะ = เลื่อนกลับไปการ์ดเต็ม
@@ -801,6 +827,206 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
               children: children))
       : Row(crossAxisAlignment: CrossAxisAlignment.start, children: children);
 
+  /// มือถือ: กองการ์ดซ้อน (แนวคิดจากภาพอ้างอิงผู้ใช้ 2026-12-09 แต่หน้าตาแบบการ์ดของเรา)
+  /// ยุบ = หัวการ์ด (ชื่อ 17 + คำอธิบายคงที่ + ภาพมุมขวาบน) ใบล่างทับขอบล่างใบบน
+  /// แตะ = กางเป็นการ์ดเต็มของเดิม (ไม่ซ้อนทับ) · ใต้การ์ดที่กาง = ปุ่มเต็มกว้าง "ย่อ"
+  Widget _ptStack() {
+    Widget img(String a) => Image.asset(a,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (c, e, st) => const SizedBox.shrink());
+    // อาการสำคัญ + HPI = ข้อมูลของแท็บซักประวัติ แสดงเต็มในหน้า (ผู้ใช้ 2026-12-09)
+    // ที่เหลือ = ปุ่ม bento แตะแล้วไปแท็บนั้น ๆ (ชื่อ, คำอธิบาย, ภาพ, แท็บ)
+    final items = <(String, String, Widget, int)>[
+      // ถัดไป = หน้าอาการสำคัญ + HPI (subtitle คงที่ บอกว่าการ์ดคืออะไร)
+      (
+        'อาการสำคัญและ HPI',
+        'อาการที่พามาและประวัติปัจจุบัน',
+        const _CcArt(),
+        _ptHxPage
+      ),
+      // คำสั่งแพทย์เด่นสุด = ใบสูงใบแรกของ bento พื้นกรมท่า (ผู้ใช้ 2026-12-09 "ต้องเด่น" "should be bento")
+      (
+        'คำสั่งแพทย์',
+        'คำสั่งการรักษาจาก Order sheet ของแพทย์',
+        img('assets/images/er_hero_standing_order.png'),
+        3
+      ),
+      if (_ftOf(_caseP().hn).isNotEmpty)
+        (
+          'Fast track',
+          'เวลาที่ต้องบันทึกตามทางด่วนของเคส',
+          // นาฬิกาจับเวลาชุดเดียวกับการ์ด Fast track เต็ม · ท่านิ่งสุดท้าย ไม่มี idle motion
+          Padding(
+              padding: const EdgeInsets.fromLTRB(14.0, 6.0, 0.0, 0.0),
+              child: Transform(
+                  transform: Matrix4.translationValues(12.0, 4.0, 0.0),
+                  child: Transform.scale(
+                      scale: 1.3,
+                      child: CustomPaint(
+                          painter:
+                              const _StopwatchArt(1.0, yaw: -0.55, zap: 0.0),
+                          size: Size.infinite)))),
+          _ftTab
+        ),
+      (
+        'ผลแล็บ',
+        // คำอธิบายสั้น ใบเล็กสามใบไม่ตัด … (ผู้ใช้ 2026-12-09)
+        'ผลตรวจห้องแล็บ',
+        img('assets/images/er_os_lab.png'),
+        6
+      ),
+      (
+        'X-ray',
+        'ภาพรังสีและผลอ่าน',
+        img('assets/images/er_os_xray.png'),
+        _xrayTab
+      ),
+      (
+        'วินิจฉัย',
+        'คำวินิจฉัยและ ICD-10',
+        img('assets/images/er_dx_doctor_t.png'),
+        _reDiagTab
+      ),
+    ];
+    // bento (ผู้ใช้ 2026-12-09 "bento"): กลุ่ม 3 ใบ = ใบสูง 1 + ใบเล็กซ้อน 2 (สลับข้างทีละกลุ่ม)
+    // เศษ = แถวคู่ · 4 ใบ = คู่ 2 แถว
+    const gap = 10.0, small = 124.0;
+    Widget tile(int i, {bool tall = false}) {
+      final (title, sub, art, tab) = items[i];
+      return _ptBentoTile(title, sub, art, tab, tall: tall, hero: tab == 3);
+    }
+
+    // จัดใหม่ (ผู้ใช้ 2026-12-09 "cc hpi ต้องมาก่อน" "lab ใหญ่ไป"):
+    // บน = ซ้ายซ้อน 2 ใบ (อาการสำคัญ/HPI ก่อน แล้ว Fast track หรือใบถัดไป) · ขวา = คำสั่งแพทย์ใบสูงพื้นกรมท่า
+    // ล่าง = ใบที่เหลือเล็กเท่ากันแถวเดียว (Lab · X-ray · วินิจฉัย)
+    final oi = items.indexWhere((e) => e.$4 == 3);
+    final others = [
+      for (var k = 0; k < items.length; k++)
+        if (k != oi) k
+    ];
+    final rows = <Widget>[
+      SizedBox(
+        height: small * 2 + gap,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                Expanded(child: tile(others[0])),
+                const SizedBox(height: gap),
+                Expanded(child: tile(others[1])),
+              ])),
+          const SizedBox(width: gap),
+          Expanded(child: tile(oi, tall: true)),
+        ]),
+      ),
+      if (others.length > 2) ...[
+        const SizedBox(height: gap),
+        SizedBox(
+          height: small,
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final (k, ix) in others.skip(2).indexed) ...[
+              if (k > 0) const SizedBox(width: gap),
+              Expanded(child: tile(ix)),
+            ],
+          ]),
+        ),
+      ],
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12.0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // อาการสำคัญ + HPI แยกเป็นหน้าของตัวเอง เปิดจากไทล์แรกในเมนู (ผู้ใช้ 2026-12-09)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16.0),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            // หัวข้อแบบเดียวกับ "น้ำหนักและส่วนสูง" (ผู้ใช้ 2026-12-09)
+            Text('เมนูทั้งหมด',
+                key: _ptIdxKeys[2], style: _t(14.0, color: _ink)),
+            const SizedBox(height: 8.0),
+            ...rows,
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  /// ช่อง bento เมนู: ชื่อ + คำอธิบายบนซ้าย · ภาพประกอบชิดล่างขวา (ใบสูง = ภาพใหญ่)
+  Widget _ptBentoTile(String title, String sub, Widget art, int tab,
+          {bool tall = false, bool hero = false}) =>
+      _Press(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            // ไปแท็บของเมนูนั้น (เลื่อนแท็บ/หัวตามการเปลี่ยนแท็บปกติ)
+            _ptDetGo(tab);
+          },
+          child: Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              // ใบเด่น = พื้นขาว (ภาพมีพื้นขาวในตัว)
+              color: _ptWhite,
+              borderRadius: BorderRadius.circular(16.0),
+              // ไม่มีเส้นกรมท่า (ผู้ใช้ 2026-12-09) เด่นด้วยขนาด + ชื่อกรมท่า + ภาพใหญ่
+              border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+            ),
+            child: Stack(children: [
+              Positioned(
+                // ใบเด่น: ขอบขวาภาพชนขอบการ์ด (รอยตัดภาพกลืนกับขอบการ์ด)
+                right: hero ? -20.0 : 10.0,
+                bottom: hero ? 0.0 : 10.0,
+                width: hero ? 150.0 : (tall ? 112.0 : 52.0),
+                height: hero ? 112.0 : (tall ? 84.0 : 39.0),
+                child: IgnorePointer(
+                  // ภาพหมอเดิมหัวขาดที่ขอบบนภาพ: วาดผมต่อขึ้นไปให้ครบหัว (ผู้ใช้ 2026-12-09 "วาดหัวหมอเพิ่ม")
+                  child: hero
+                      ? FittedBox(
+                          fit: BoxFit.contain,
+                          child: SizedBox(
+                              width: 96.0,
+                              height: 72.0,
+                              child: Stack(clipBehavior: Clip.none, children: [
+                                Positioned.fill(child: art),
+                                const Positioned.fill(
+                                    child:
+                                        CustomPaint(painter: _PtDocHeadTop())),
+                              ])))
+                      : FittedBox(
+                          fit: BoxFit.contain,
+                          child:
+                              SizedBox(width: 96.0, height: 72.0, child: art)),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14.0, 12.0, 12.0, 12.0),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _t(hero ? 18.0 : 16.0,
+                              // ชื่อสีปกติ ไม่ต้องกรมท่า (ผู้ใช้ 2026-12-09)
+                              color: _inkTitle,
+                              weight: FontWeight.w700)),
+                      const SizedBox(height: 2.0),
+                      SizedBox(
+                        width: hero ? 190.0 : null,
+                        child: Text(sub,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: _t(12.0,
+                                color: _ink2, weight: FontWeight.w500)),
+                      ),
+                    ]),
+              ),
+            ]),
+          ),
+        ),
+      );
+
   /// ปุ่มในรอยเว้ามุมขวาล่าง (แบบปุ่มคัดลอกการ์ดอาการสำคัญ): pill tonal กรมท่า
   Widget _notchMore(String label, VoidCallback onTap) => Align(
         alignment: Alignment.bottomRight,
@@ -855,7 +1081,8 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
     VoidCallback? onMore,
   }) =>
       LayoutBuilder(builder: (context, box) {
-        final narrowArt = box.maxWidth < 380.0;
+        // มือถือ (การ์ดกว้าง ~330) ยังมีที่พอให้ภาพ: ซ่อนเฉพาะแผงที่แคบจริง (ผู้ใช้ 2026-12-08 "ไล่ทำให้หมด")
+        final narrowArt = box.maxWidth < (_ptPhone ? 280.0 : 380.0);
         return Stack(children: [
           Container(
             padding: EdgeInsets.fromLTRB(
@@ -879,16 +1106,22 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
               // แผงแคบ (< 380) = ซ่อนภาพประกอบ ข้อความใช้ความกว้างเต็ม
               if ((art != null || artChild != null) && !narrowArt)
                 Positioned(
-                  right: smallArt ? 4.0 : -6.0,
-                  top: smallArt ? -2.0 : -10.0,
+                  // มือถือ: ภาพเล็กชิดมุมขวาบนของการ์ด (ทับระยะขอบ 14 · ตัดตามมุมโค้ง) ผู้ใช้ 2026-12-08
+                  right: smallArt ? (_ptPhone ? -14.0 : 4.0) : -6.0,
+                  top: smallArt ? (_ptPhone ? -14.0 : -2.0) : -10.0,
                   width: smallArt ? 72.0 : 96.0,
                   height: smallArt ? 52.0 : 66.0,
                   child: IgnorePointer(
-                    child: _dxArtFade(artChild ??
-                        Image.asset(art!,
-                            fit: BoxFit.contain,
-                            alignment: Alignment.topRight,
-                            filterQuality: FilterQuality.medium)),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.only(
+                          topRight: Radius.circular(
+                              smallArt && _ptPhone ? 16.0 : 0.0)),
+                      child: _dxArtFade(artChild ??
+                          Image.asset(art!,
+                              fit: BoxFit.contain,
+                              alignment: Alignment.topRight,
+                              filterQuality: FilterQuality.medium)),
+                    ),
                   ),
                 ),
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -1005,7 +1238,8 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
   /// แท็บ = ชื่อ + จำนวนที่ค้าง + วงความคืบหน้า · หัวการ์ด (ชื่อ + คำอธิบายคงที่) + ภาพมุมขวา
   /// แถว = เหรียญสถานะ 2.5D · ชื่อ (ด่วน = ป้ายแดง) · รอบ/เวลา · ท้าย = ปุ่ม pill ดูทั้งหมด
   Widget _bentoTasks() => LayoutBuilder(
-      builder: (context, box) => _bentoTasksBody(box.maxWidth < 380.0));
+      builder: (context, box) =>
+          _bentoTasksBody(box.maxWidth < (_ptPhone ? 280.0 : 380.0)));
 
   /// [narrow] = แผงแคบ: ซ่อนภาพประกอบ (ไม่ทับแท็บ/หัวการ์ด) ข้อความใช้ความกว้างเต็ม
   Widget _bentoTasksBody(bool narrow) {
@@ -1068,7 +1302,9 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
           // เกณฑ์เดียวกับหน้ารับคำสั่ง: ชื่อมี ×N
           if (!fast && RegExp(r'×\d+').hasMatch(t.title))
             Padding(
-              padding: const EdgeInsets.fromLTRB(52.0, 0.0, 4.0, 12.0),
+              // มือถือ: แถบรอบเต็มความกว้างการ์ด ไม่เยื้องตามชื่อ (ผู้ใช้ 2026-12-08 "fill ไปเลย")
+              padding: EdgeInsets.fromLTRB(
+                  _ptPhone ? 0.0 : 52.0, 0.0, _ptPhone ? 0.0 : 4.0, 12.0),
               child: _soRoundTrackOf(_caseP().hn, t.title),
             ),
         ],
@@ -1149,7 +1385,10 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
           () => _bentoFastTab ? 1 : 0,
           (i) => setState(() => _bentoFastTab = i == 1),
         ),
-        overlays: [if (!narrow) art(40.0 + 6.0)],
+        // มือถือ: ภาพกระดาษอยู่ในตัวแฟ้มใต้แถวแท็บ ไม่ยื่นขึ้นไปในแถวแท็บ (แบบการ์ดอาการสำคัญ/HPI บนมือถือ)
+        overlays: [
+          if (!narrow) art(40.0 + 6.0 + (_ptPhone && !onFast ? 26.0 : 0.0))
+        ],
         notch: () => more(onFast),
       ),
     );
@@ -3174,4 +3413,38 @@ class _FtLanePainter extends CustomPainter {
       o.end != end ||
       o.target != target ||
       o.nowLine != nowLine;
+}
+
+/// ต่อหัวหมอ (ภาพ er_hero_standing_order ถูกตัดที่ขอบบน): วาดผมทรงรีสีเดียวกับผมในภาพ
+/// เฉพาะส่วนเหนือขอบบนภาพ · พิกัดในกล่อง 96×72 ที่ภาพสี่เหลี่ยมจัตุรัส 72 อยู่กลาง (x 12–84)
+class _PtDocHeadTop extends CustomPainter {
+  const _PtDocHeadTop();
+
+  @override
+  void paint(Canvas cv, Size s) {
+    const px = 72.0 / 1024.0; // พิกเซลภาพต้นฉบับ → กล่อง
+    const ox = 12.0;
+    cv.save();
+    // เฉพาะเหนือขอบบนภาพ (ในภาพมีผมอยู่แล้ว)
+    cv.clipRect(Rect.fromLTRB(-200.0, -200.0, s.width + 200.0, 0.6));
+    // หัวกลม (ผู้ใช้ 2026-12-09 "หัวแบนงี้หรอ"): วงกลมขนาดเท่าความกว้างผมที่ขอบภาพ (x 490–1024)
+    // + ไฮไลต์โค้งบาง ๆ ด้านบนซ้าย ให้ผมมีวอลุ่ม ไม่เป็นหมวกแบน
+    const c = Offset(ox + 800.0 * px, 70.0 * px);
+    const r = 318.0 * px;
+    cv.drawCircle(c, r, Paint()..color = const Color(0xFF222E48));
+    cv.drawArc(
+        Rect.fromCircle(center: c, radius: r * 0.78),
+        3.6,
+        0.9,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = r * 0.1
+          ..strokeCap = StrokeCap.round
+          ..color = const Color(0xFF34436A));
+    cv.restore();
+  }
+
+  @override
+  bool shouldRepaint(_PtDocHeadTop o) => false;
 }

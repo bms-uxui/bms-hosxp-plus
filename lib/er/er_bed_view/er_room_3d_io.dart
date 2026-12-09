@@ -37,6 +37,8 @@ class ErRoom3D extends StatefulWidget {
     this.layer = 'skin',
     this.highlight = const [],
     this.dark = false,
+    this.ghost = false,
+    this.lockTouch = false,
     this.pageBg = 0xFFFFFF,
     this.zoom = 1.0,
     this.zoomTick = 0,
@@ -121,6 +123,13 @@ class ErRoom3D extends StatefulWidget {
 
   /// โหมดสรุปเคส: พื้นมืด หุ่นเอกซเรย์
   final bool dark;
+
+  /// หุ่นสีเทาจาง (ผิว/ชุดเป็นเงา) ให้จุดที่เน้น (อวัยวะ กระดูก โซนความร้อน หมุด) เด่น
+  /// ใช้ตอนหน้าผู้ป่วยมือถือซูมทีละจุด · ค่าเริ่มต้นปิด (แท็บเล็ตไม่เปลี่ยน)
+  final bool ghost;
+
+  /// ล็อกการหมุน/ซูมหุ่นด้วยนิ้ว (มือถือ) · การวาดบนหุ่นยังใช้ได้
+  final bool lockTouch;
 
   /// สีพื้นของหน้าตอนมองจากบน (RGB) ให้กลืนกับพื้นหลังของหน้าที่วางฉาก
   final int pageBg;
@@ -237,6 +246,8 @@ class _ErRoom3DState extends State<ErRoom3D> {
     if (old.layer != widget.layer) _pushLayer();
     if (!listEquals(old.highlight, widget.highlight)) _pushHighlight();
     if (old.dark != widget.dark) _pushDark();
+    if (old.ghost != widget.ghost) _pushGhost();
+    if (old.lockTouch != widget.lockTouch) _pushLock();
     if (old.pageBg != widget.pageBg) _pushBg();
     if (old.zoomTick != widget.zoomTick) _pushZoom();
     if (old.pickMode != widget.pickMode) _pushPick();
@@ -433,6 +444,8 @@ class _ErRoom3DState extends State<ErRoom3D> {
         // ชั้นที่เลือกไว้ (เช่น กระดูก) ต้องส่งซ้ำหลังหน้าโหลดใหม่ ไม่งั้นกลับเป็นผิวหนัง
         _pushLayer();
         _pushDark();
+        _pushGhost();
+        _pushLock();
         _pushBg();
         if (widget.zoomTick > 0) _pushZoom();
         _pushPick();
@@ -534,6 +547,16 @@ class _ErRoom3DState extends State<ErRoom3D> {
   void _pushDark() {
     if (!_ready || (_web == null && _frame == null)) return;
     _js('window.erSetDark && window.erSetDark(${widget.dark})');
+  }
+
+  void _pushLock() {
+    if (!_ready || (_web == null && _frame == null)) return;
+    _js('window.erLockTouch = ${widget.lockTouch}');
+  }
+
+  void _pushGhost() {
+    if (!_ready || (_web == null && _frame == null)) return;
+    _js('window.erSetGhost && window.erSetGhost(${widget.ghost})');
   }
 
   void _pushBg() {
@@ -1052,6 +1075,8 @@ window.erSetPageBg = function (hex) {
 // โหมดสรุปเคส: พื้นมืด หุ่นเป็นเอกซเรย์ฟ้า อวัยวะเรืองแดง
 const BG_DARK = new THREE.Color(0x0A0E1A);
 let darkMode = false;
+// หุ่นเทาจาง: จุดที่เน้นเด่นบนตัวสีเทาโปร่ง (หน้าผู้ป่วยมือถือ)
+let ghostMode = false;
 function applyEnvFade() {
   const f = envFade();
   for (let i = 0; i < envMats.length; i++) {
@@ -1888,6 +1913,16 @@ setInterval(function () {
     if (!live) blinkLids.splice(i, 1);
   }
   if (!blinkLids.length) return;
+  // โหมดซูมจุด (มือถือ): ไม่กระพริบ · เปลือกตาสีเรียบไม่มีแสงเงา เห็นชัดตอนซูมหน้า ดูแปลก
+  if (ghostMode) {
+    if (blinkT0 >= 0) {
+      blinkLids.forEach(function (l) { l.visible = false; });
+      blinkT0 = -1;
+      markDirty(2);
+    }
+    blinkAt = performance.now() + 4500;
+    return;
+  }
   const now = performance.now();
   if (blinkT0 < 0 && now >= blinkAt) blinkT0 = now;
   if (blinkT0 < 0) return;
@@ -2068,6 +2103,10 @@ const XR = {
   xrB: { value: Array.from({ length: XR_MAX }, function () { return new THREE.Vector3(); }) },
   xrR: { value: new Array(XR_MAX).fill(0) },
   xrN: { value: 0 },
+  // หุ่นเทานอกจุดที่ดู (ghost): ศูนย์กลาง/รัศมีส่วนที่คงสีจริง · gfOn 0–1 ค่อย ๆ เปลี่ยน
+  gfP: { value: new THREE.Vector3() },
+  gfR: { value: 0.2 },
+  gfOn: { value: 0 },
 };
 function patchXray(mat) {
   if (mat.userData.xrPatched) return;
@@ -2081,6 +2120,7 @@ function patchXray(mat) {
     if (prev) prev.call(mat, sh, r);
     sh.uniforms.xrA = XR.xrA; sh.uniforms.xrB = XR.xrB;
     sh.uniforms.xrR = XR.xrR; sh.uniforms.xrN = XR.xrN;
+    sh.uniforms.gfP = XR.gfP; sh.uniforms.gfR = XR.gfR; sh.uniforms.gfOn = XR.gfOn;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vXrW;')
       .replace('#include <project_vertex>',
@@ -2088,7 +2128,8 @@ function patchXray(mat) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vXrW;\n' +
           'uniform vec3 xrA[' + XR_MAX + '];\nuniform vec3 xrB[' + XR_MAX + '];\n' +
-          'uniform float xrR[' + XR_MAX + '];\nuniform int xrN;')
+          'uniform float xrR[' + XR_MAX + '];\nuniform int xrN;\n' +
+          'uniform vec3 gfP;\nuniform float gfR;\nuniform float gfOn;')
       .replace('#include <dithering_fragment>',
           '#include <dithering_fragment>\n' +
           'float xr = 1.0;\n' +
@@ -2101,7 +2142,14 @@ function patchXray(mat) {
           '}\n' +
           'float edge = (1.0 - xr) * xr * 4.0;\n' +
           'gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.62, 0.80, 1.0), (1.0 - xr) * 0.45 + edge * 0.35);\n' +
-          'gl_FragColor.a *= mix(0.07, 1.0, xr);');
+          'gl_FragColor.a *= mix(0.07, 1.0, xr);\n' +
+          // นอกจุดที่ดู = เทาอ่อน · ในรัศมีคงสีจริง ขอบไล่นุ่ม
+          'if (gfOn > 0.001) {\n' +
+          '  float gin = 1.0 - smoothstep(gfR, gfR * 1.9, length(vXrW - gfP));\n' +
+          '  float lum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));\n' +
+          '  vec3 grey = mix(vec3(lum), vec3(0.86, 0.87, 0.89), 0.55);\n' +
+          '  gl_FragColor.rgb = mix(gl_FragColor.rgb, grey, gfOn * (1.0 - gin));\n' +
+          '}');
   };
   mat.needsUpdate = true;
 }
@@ -2300,6 +2348,12 @@ function applyLayer() {
     if (moving) markDirty(2);
   });
 }
+
+window.erSetGhost = function (on) {
+  ghostMode = !!on;
+  applyLayer();
+  markDirty(10);
+};
 
 window.erSetDark = function (on) {
   darkMode = !!on;
@@ -5262,7 +5316,23 @@ window.erFocus = function (f) {
   zoomWant = Math.min(2.0, Math.max(0.3, f.zoom || 1));
   markDirty(90);
 };
+function ghostFollow() {
+  const want = ghostMode && focusAim && detailMode() ? 1 : 0;
+  const g = XR.gfOn;
+  if (Math.abs(want - g.value) > 0.001) {
+    g.value += (want - g.value) * 0.12;
+    if (Math.abs(want - g.value) < 0.002) g.value = want;
+    markDirty(2);
+  }
+  if (focusAim) {
+    // ศูนย์กลางสีจริง = จุดที่กล้องเล็ง · รัศมีตามระยะซูม (ซูมใกล้ = ส่วนเล็ก)
+    XR.gfP.value.set(targetPos.x, focusY == null ? 0 : focusY, targetPos.z);
+    XR.gfR.value = 0.24 * Math.max(0.5, Math.min(1.2, zoomWant));
+  }
+}
+
 function aimFollow() {
+  ghostFollow();
   if (!focusAim || !detailMode()) return;
   const pivot = bodies[selected];
   const fig = pivot && pivot !== 'loading' ? skinOf(pivot) : null;
@@ -5406,6 +5476,8 @@ renderer.domElement.addEventListener('pointermove', function (e) {
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   }
   if (drawMove(e)) { dragX = null; dragY = null; return; }
+  // มือถือ: ล็อกการหมุน/ซูมด้วยนิ้ว (window.erLockTouch จาก Flutter)
+  if (window.erLockTouch) { dragX = null; dragY = null; return; }
   if (e.buttons === 0 && pointers.size === 0) {
     dragX = null; dragY = null; return;
   }
