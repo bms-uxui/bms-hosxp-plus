@@ -2919,6 +2919,10 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
   /// แคปซูลลอยตอนแผ่นกรอกย่อ (ผู้ใช้ 2026-12-08 compact "ไม่ creative"): ชุดเดียวกับปุ่มแถบล่าง (ขาว เงานุ่ม สูง 60)
   /// ซ้าย = ไอคอนขั้น (ชุดรางขั้นตอนแท็บเล็ต) ในวงความคืบหน้า · กลาง = ชื่อขั้น + สถานะ · ขวา = ปุ่มกรมท่าขยายกลับ
   /// แตะทั้งแคปซูล / ปัดขึ้น = ขยาย
+  // ขนาดป้ายในแคปซูล: จอปกติ 85% จอแคบ (LG 360) 75% ให้ชื่อขั้นไม่ถูกตัด
+  double get _ptCapSignK =>
+      MediaQuery.sizeOf(context).width >= 380.0 ? 0.85 : 0.75;
+
   Widget _ptWfCapsule() {
     final label = _steps[_speechStep].$2;
     final (ok, n) = _clyStep(_speechStep);
@@ -2947,6 +2951,16 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
       final (page, (_, fin)) = shown[k];
       final here = page == cur;
       final on = here || fin;
+      // สีตามสถานะ ชุดเดียวกับแถบขั้นหน้ากรอก (ผู้ใช้ 2026-12-10 "ทำไม stepper มีสีเดียว"):
+      // กรอกครบ = เขียว · ผ่านแล้วยังขาด = ส้ม · กำลังกรอก = กรมท่า + วง · ยังไม่ถึง = เทา
+      final hereIdx = shown.indexWhere((x) => x.$1 == cur);
+      final fill = fin
+          ? _green
+          : here
+              ? _blue
+              : k < hereIdx
+                  ? const Color(0xFFF29900)
+                  : const Color(0xFFE3E6EA);
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         // แตะเลข = ไปหน้านั้น (หน้าสรุปด้วย) แล้วขยายแผ่นกรอก
@@ -2961,14 +2975,17 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
           height: dot,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: on ? _blue : const Color(0xFFE3E6EA),
+            color: fill,
             border: here
                 ? Border.all(color: const Color(0xFFDBE5FC), width: 3.0)
                 : null,
           ),
           alignment: Alignment.center,
           child: Text('${k + 1}',
-              style: _num(13.0, color: on ? Colors.white : _ink3)),
+              style: _num(13.0,
+                  color: on || fill != const Color(0xFFE3E6EA)
+                      ? Colors.white
+                      : _ink3)),
         ),
       );
     }
@@ -3003,6 +3020,30 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
             ],
           ),
           child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              width: slim ? 0.0 : _ptCapSignK * 220.0 - 42.0,
+              height: slim ? 40.0 : 84.0,
+              // ภาพประกอบ = ป้ายแขวนของขั้น ชุดเดียวกับ hero หน้ากรอก (ผู้ใช้ 2026-12-10 "รูปประกอบเปลี่ยนเป็นป้าย")
+              // สลิงห้อยจากขอบบนการ์ด (เลยช่องว่างบน 12 ขึ้นไป ถูกตัดที่ขอบการ์ด) · ป้ายย่อ 85% (ผู้ใช้ 2026-12-10 "ป้ายเล็กไป" จาก 70%)
+              // หุบ (เลื่อนอยู่) = ไม่มีป้าย · ป้ายอยู่ซ้าย (ผู้ใช้ 2026-12-10 "เอาป้ายไว้ซ้าย")
+              child: slim
+                  ? null
+                  : Stack(clipBehavior: Clip.none, children: [
+                      Positioned(
+                        left: -16.0,
+                        top: -12.0,
+                        width: 220.0 * _ptCapSignK,
+                        height: (44.0 + 62.0) * _ptCapSignK,
+                        child: FittedBox(
+                          fit: BoxFit.fill,
+                          child: _ptSignFor(_speechStep, 220.0, cable: 44.0),
+                        ),
+                      ),
+                    ]),
+            ),
+            if (!slim) const SizedBox(width: 8.0),
             Expanded(
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -3047,24 +3088,21 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                                       style: _t(12.5, color: _ink3)),
                                   const SizedBox(height: 10.0),
                                   // แถวเลขหน้าในฟอร์ม + เส้นเชื่อม (กรมท่าเมื่อหน้าก่อนหน้ากรอกแล้ว)
-                                  SingleChildScrollView(
-                                    scrollDirection: Axis.horizontal,
-                                    child: Row(children: [
-                                      for (var k = 0;
-                                          k < shown.length;
-                                          k++) ...[
-                                        if (k > 0)
-                                          Container(
-                                            width: 10.0,
+                                  // ยืดเต็มความกว้าง: เส้นเชื่อมยืดตามพื้นที่ (ผู้ใช้ 2026-12-10 "stepper fill width")
+                                  Row(children: [
+                                    for (var k = 0; k < shown.length; k++) ...[
+                                      if (k > 0)
+                                        Expanded(
+                                          child: Container(
                                             height: 3.0,
                                             color: shown[k - 1].$2.$2
-                                                ? _blue
+                                                ? _green
                                                 : const Color(0xFFE3E6EA),
                                           ),
-                                        pageDot(k),
-                                      ],
-                                    ]),
-                                  ),
+                                        ),
+                                      pageDot(k),
+                                    ],
+                                  ]),
                                 ]),
                     ),
                   ]),
@@ -3075,29 +3113,6 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
               Text('$ok/$n', style: _num(15.0, color: _ink2)),
               const SizedBox(width: 8.0),
             ],
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 260),
-              curve: Curves.easeOutCubic,
-              width: slim ? 0.0 : 150.0,
-              height: slim ? 40.0 : 84.0,
-              // ภาพประกอบ = ป้ายแขวนของขั้น ชุดเดียวกับ hero หน้ากรอก (ผู้ใช้ 2026-12-10 "รูปประกอบเปลี่ยนเป็นป้าย")
-              // สลิงห้อยจากขอบบนการ์ด (เลยช่องว่างบน 12 ขึ้นไป ถูกตัดที่ขอบการ์ด) · ป้ายแคบกว่า hero ย่อ 70%
-              // หุบ (เลื่อนอยู่) = ไม่มีป้าย
-              child: slim
-                  ? null
-                  : Stack(clipBehavior: Clip.none, children: [
-                      Positioned(
-                        right: -12.0,
-                        top: -12.0,
-                        width: 220.0 * 0.7,
-                        height: (44.0 + 62.0) * 0.7,
-                        child: FittedBox(
-                          fit: BoxFit.fill,
-                          child: _ptSignFor(_speechStep, 220.0, cable: 44.0),
-                        ),
-                      ),
-                    ]),
-            ),
           ]),
         ),
       ),
@@ -4490,29 +4505,64 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
     }
 
     return ColoredBox(
-      color: _detailTab == _ptHxPage ? _panel : _ptPageGrey,
-      // หัวค้างไม่ทับเนื้อหา: absorber วัดความสูงหัวที่เห็นจริง → เว้นบนเนื้อหาเท่านั้น
-      child: NestedScrollView(
-        headerSliverBuilder: (context, inner) => [
-          SliverOverlapAbsorber(
-            handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
-            sliver: SliverPersistentHeader(
-              pinned: true,
-              delegate: _PtHeroDelegate(minH, maxH, hero),
-            ),
+        color: _detailTab == _ptHxPage ? _panel : _ptPageGrey,
+        // เลื่อนในหน้าย่อย = สัญญาณเดียวกับหน้าหลัก: ลากอยู่ = แคปซูลกำลังกรอก/แถบล่างหุบ · หยุด = กางกลับ
+        // (ผู้ใช้ 2026-12-10 "มันไม่ compact ตอน scroll")
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (n) {
+            if (n.metrics.axis != Axis.vertical) return false;
+            if (n is ScrollUpdateNotification &&
+                n.dragDetails != null &&
+                (n.scrollDelta ?? 0.0).abs() > 2.0) {
+              _ptDetBarShow?.cancel();
+              _ptDetBarHide.value = true;
+            } else if (n is ScrollEndNotification) {
+              _ptDetBarShow?.cancel();
+              _ptDetBarShow = Timer(const Duration(milliseconds: 450),
+                  () => _ptDetBarHide.value = false);
+            }
+            return false;
+          },
+          child: NestedScrollView(
+            headerSliverBuilder: (context, inner) => [
+              SliverOverlapAbsorber(
+                handle:
+                    NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                sliver: SliverPersistentHeader(
+                  pinned: true,
+                  delegate: _PtHeroDelegate(minH, maxH, hero),
+                ),
+              ),
+            ],
+            body: Builder(
+                builder: (context) => _PtOverlapPad(
+                      handle: NestedScrollView.sliverOverlapAbsorberHandleFor(
+                          context),
+                      child: MediaQuery.removePadding(
+                          context: context,
+                          removeTop: true,
+                          // bottom padding principle: แคปซูลกำลังกรอกลอยล่างจอ = เพิ่มระยะล่างของเนื้อหาในตัวเลื่อน
+                          // (ผ่าน MediaQuery.padding ที่หน้าย่อยใช้เว้นท้ายอยู่แล้ว) ไม่หดกรอบ = เนื้อหาเลื่อนลอดใต้แคปซูลได้
+                          // แต่เลื่อนสุดแล้วท้ายสุดอยู่เหนือแคปซูล (ผู้ใช้ 2026-12-10 "ไม่ควรบังแบบนี้")
+                          child: ValueListenableBuilder<bool>(
+                            valueListenable: _ptWfMini,
+                            builder: (context, mini, child) {
+                              final mq = MediaQuery.of(context);
+                              return MediaQuery(
+                                data: mq.copyWith(
+                                    padding: mq.padding.copyWith(
+                                        bottom: mq.padding.bottom +
+                                            (_speechOpen && mini
+                                                ? 112.0
+                                                : 0.0))),
+                                child: child!,
+                              );
+                            },
+                            child: _PtSubHeroScope(child: body),
+                          )),
+                    )),
           ),
-        ],
-        body: Builder(
-            builder: (context) => _PtOverlapPad(
-                  handle:
-                      NestedScrollView.sliverOverlapAbsorberHandleFor(context),
-                  child: MediaQuery.removePadding(
-                      context: context,
-                      removeTop: true,
-                      child: _PtSubHeroScope(child: body)),
-                )),
-      ),
-    );
+        ));
   }
 
   Widget _ptVitalsCompact() {
