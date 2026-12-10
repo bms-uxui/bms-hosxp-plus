@@ -298,144 +298,296 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
       secs.insert(0, (stepName, rest));
     }
 
-    Widget card(String name, List<(String, String, bool, String)> rows) =>
-        Container(
-          margin: const EdgeInsets.only(bottom: 12.0),
-          padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 8.0),
-          decoration: BoxDecoration(
-            color: _panel,
-            borderRadius: BorderRadius.circular(12.0),
-            border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
-          ),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(name,
-                style: _t(15.0, color: _inkTitle, weight: FontWeight.w600)),
-            const SizedBox(height: 4.0),
-            // แตะแถว = กลับไปแก้ช่องนั้น
-            for (final (k, v, ok, edit) in rows)
-              // ข้อความยาว (ประโยค เช่น HPI) = หัวข้อบน ค่าใต้หัวข้อ เต็มความกว้าง ชิดซ้าย
-              // (คอลัมน์ขวาแคบ + ชิดขวา อ่านยาก)
-              if (k.isNotEmpty &&
-                  _summaryStatusKind(v) == null &&
-                  (v.length > 48 || v.contains('\n') && v.length > 30))
-                InkWell(
-                  onTap: () => editAt(edit),
-                  borderRadius: BorderRadius.circular(8.0),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6.0),
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(k,
-                              style: _t(13.0,
-                                  color: _ink2, weight: FontWeight.w500)),
-                          const SizedBox(height: 4.0),
-                          Text.rich(_richSpan(
-                              v,
-                              _t(13.5,
-                                  color: ok ? _inkTitle : _red,
-                                  height: 1.5,
-                                  weight: FontWeight.w500))),
-                        ]),
-                  ),
-                )
-              else
-                InkWell(
-                  onTap: () => editAt(edit),
-                  borderRadius: BorderRadius.circular(8.0),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6.0),
-                    child: Row(
+    // มือถือ (ผู้ใช้ 2026-12-10 "ไม่เลิศ" รอบสอง): กล่องพื้นอ่อนต่อหมวด แบบกล่อง HPI ในหน้ากรอก
+    // หัวกล่อง = ชื่อหมวด + ป้ายสถานะ (ครบแล้ว เขียว / ขาด n ส้ม) + ปุ่ม "แก้ไข"
+    // ช่องเดียวหรือชื่อช่องซ้ำชื่อหมวด (เช่น HPI) = ไม่แสดงชื่อช่องซ้ำ · ค่าตัว 15 บรรทัดโปร่ง · แตะแถว = แก้ช่องนั้น
+    Widget phoneCard(String name, List<(String, String, bool, String)> rows) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 12.0),
+        // ไม่อยู่ในกล่อง/การ์ด (ผู้ใช้ 2026-12-10 "ไม่ต้องอยู่ในการ์ด") · เนื้อหาบนพื้นขาวเลย
+        padding: const EdgeInsets.only(bottom: 4.0),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(
+                child: Text(name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _t(15.0, color: _inkTitle))),
+            // ไม่มีป้ายสถานะ/ปุ่มแก้ไข (ผู้ใช้ 2026-12-10) · ช่องที่ยังขาดเห็นจากค่าสีแดง "ยังไม่ได้กรอก" · แตะแถว = แก้
+          ]),
+          for (final (i, (k, v, ok, edit)) in rows.indexed)
+            InkWell(
+              onTap: () => editAt(edit),
+              borderRadius: BorderRadius.circular(8.0),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(0.0, 10.0, 8.0, 8.0),
+                decoration: BoxDecoration(
+                  border: i == 0
+                      ? null
+                      : const Border(top: BorderSide(color: _line, width: 0.5)),
+                ),
+                child: () {
+                  final kind = k.isEmpty ? null : _summaryStatusKind(v);
+                  final valStyle = _t(15.0,
+                          color: ok ? _inkTitle : _red,
+                          weight: FontWeight.w400,
+                          height: 1.55)
+                      .copyWith(
+                          fontWeight: FontWeight
+                              .w400) /* บาง: ข้ามตัวดัน w500 ของ _t (ผู้ใช้ "message เอา thin") */;
+                  // แสดงหัวข้อช่องเสมอ (เช่น HPI) แบบแถวหน้าสรุป (ผู้ใช้ 2026-12-10 "message hpi ด้วย")
+                  final showKey = k.isNotEmpty;
+                  if (kind != null) {
+                    final lines = v.trim().split('\n');
+                    final (fg, bg) = switch (kind) {
+                      0 => (_green, _green.withValues(alpha: 0.1)),
+                      1 => (_peWarnInk, _peWarn.withValues(alpha: 0.14)),
+                      _ when !ok => (_red, _red.withValues(alpha: 0.1)),
+                      _ => (_ink2, Colors.white),
+                    };
+                    return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (k.isNotEmpty)
-                            SizedBox(
-                              width: 160.0,
-                              child: Text(k,
-                                  style: _t(13.0,
-                                      color: _ink2, weight: FontWeight.w500)),
+                          Row(children: [
+                            Expanded(
+                                child:
+                                    Text(k, style: _t(14.5, color: _inkTitle))),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10.0, vertical: 2.0),
+                              decoration: BoxDecoration(
+                                  color: bg,
+                                  borderRadius: BorderRadius.circular(100.0)),
+                              child: Text(lines.first.trim(),
+                                  style: _t(12.5, color: fg)),
                             ),
-                          if (k.isNotEmpty) const SizedBox(width: 12.0),
-                          Expanded(
-                            // ค่า rich text (HPI ฯลฯ) แสดงรูปแบบจริง ไม่เห็นเครื่องหมาย # **
-                            // ค่าชิดขวา (ทุกหน้าสรุปก่อนบันทึก) · ค่าสถานะ = คำอยู่ในป้าย (บรรทัดถัดไป = รายละเอียด)
-                            child: () {
-                              final style = _t(13.5,
-                                  color: ok ? _inkTitle : _red,
-                                  height: 1.4,
-                                  weight: FontWeight.w600);
-                              final kind =
-                                  k.isEmpty ? null : _summaryStatusKind(v);
-                              if (kind == null) {
-                                return Text.rich(
-                                    textAlign: k.isEmpty
-                                        ? TextAlign.start
-                                        : TextAlign.right,
-                                    _richSpan(v, style));
-                              }
-                              final lines = v.trim().split('\n');
-                              final rest = lines.skip(1).join('\n').trim();
-                              final (fg, bg) = switch (kind) {
-                                0 => (_green, _green.withValues(alpha: 0.1)),
-                                1 => (
-                                    _peWarnInk,
-                                    _peWarn.withValues(alpha: 0.14)
-                                  ),
-                                // ช่องที่ต้องกรอกแต่ยังว่าง = ป้ายแดงให้เด่น · ไม่ได้ตรวจ (ไม่บังคับ) = เทา
-                                _ when !ok => (
-                                    _red,
-                                    _red.withValues(alpha: 0.1)
-                                  ),
-                                _ => (_ink2, const Color(0xFFF1F3F4)),
-                              };
-                              return Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 10.0, vertical: 2.0),
-                                      decoration: BoxDecoration(
-                                        color: bg,
-                                        borderRadius:
-                                            BorderRadius.circular(100.0),
-                                      ),
-                                      child: Text(lines.first.trim(),
-                                          style: _t(12.5,
-                                              color: fg,
-                                              weight: FontWeight.w600)),
-                                    ),
-                                    if (rest.isNotEmpty)
-                                      Padding(
-                                        padding:
-                                            const EdgeInsets.only(top: 4.0),
-                                        child: Text.rich(
-                                            textAlign: TextAlign.right,
-                                            _richSpan(rest, style)),
-                                      ),
-                                  ]);
-                            }(),
+                          ]),
+                          if (lines.length > 1)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4.0),
+                              child: Text.rich(_richSpan(
+                                  lines.skip(1).join('\n').trim(), valStyle)),
+                            ),
+                        ]);
+                  }
+                  // ผู้บันทึกของช่อง (ย้ายมาจากหน้ากรอก · ไม่แสดงเวลา ผู้ใช้ 2026-12-10) ใต้ค่า ตัวเล็กสีเทา
+                  final by = _byMap(edit)[edit];
+                  // ข้อความช่อง กับ ผู้บันทึก = การ์ด surface แยกกัน (ผู้ใช้ 2026-12-10 "เอาอยู่คนละ card")
+                  BoxDecoration surf() => BoxDecoration(
+                        color: _panelSoft,
+                        borderRadius: BorderRadius.circular(12.0),
+                      );
+                  return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          padding:
+                              const EdgeInsets.fromLTRB(14.0, 12.0, 14.0, 12.0),
+                          decoration: surf(),
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (showKey) ...[
+                                  Text(k, style: _t(14.0, color: _ink2)),
+                                  const SizedBox(height: 6.0),
+                                ],
+                                Text.rich(_richSpan(v, valStyle)),
+                              ]),
+                        ),
+                        if (by != null) ...[
+                          const SizedBox(height: 8.0),
+                          Container(
+                            padding: const EdgeInsets.fromLTRB(
+                                14.0, 12.0, 14.0, 12.0),
+                            decoration: surf(),
+                            child: Row(children: [
+                              Text('ผู้บันทึก', style: _t(14.0, color: _ink2)),
+                              const SizedBox(width: 12.0),
+                              Expanded(
+                                child: Text(by,
+                                    textAlign: TextAlign.right,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: _t(14.0, color: _inkTitle)),
+                              ),
+                            ]),
                           ),
-                        ]),
-                  ),
+                        ],
+                      ]);
+                }(),
+              ),
+            ),
+        ]),
+      );
+    }
+
+    Widget card(String name, List<(String, String, bool, String)> rows) =>
+        _ptPhone
+            ? phoneCard(name, rows)
+            : Container(
+                margin: const EdgeInsets.only(bottom: 12.0),
+                padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 8.0),
+                decoration: BoxDecoration(
+                  color: _panel,
+                  borderRadius: BorderRadius.circular(12.0),
+                  border:
+                      Border.all(color: const Color(0xFFDADCE0), width: 0.5),
                 ),
-          ]),
-        );
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(name,
+                          style: _t(15.0,
+                              color: _inkTitle, weight: FontWeight.w600)),
+                      const SizedBox(height: 4.0),
+                      // แตะแถว = กลับไปแก้ช่องนั้น
+                      for (final (k, v, ok, edit) in rows)
+                        // ข้อความยาว (ประโยค เช่น HPI) = หัวข้อบน ค่าใต้หัวข้อ เต็มความกว้าง ชิดซ้าย
+                        // (คอลัมน์ขวาแคบ + ชิดขวา อ่านยาก)
+                        if (k.isNotEmpty &&
+                            _summaryStatusKind(v) == null &&
+                            (v.length > 48 ||
+                                v.contains('\n') && v.length > 30))
+                          InkWell(
+                            onTap: () => editAt(edit),
+                            borderRadius: BorderRadius.circular(8.0),
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 6.0),
+                              child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Text(k,
+                                        style: _t(13.0,
+                                            color: _ink2,
+                                            weight: FontWeight.w500)),
+                                    const SizedBox(height: 4.0),
+                                    Text.rich(_richSpan(
+                                        v,
+                                        _t(13.5,
+                                            color: ok ? _inkTitle : _red,
+                                            height: 1.5,
+                                            weight: FontWeight.w500))),
+                                  ]),
+                            ),
+                          )
+                        else
+                          InkWell(
+                            onTap: () => editAt(edit),
+                            borderRadius: BorderRadius.circular(8.0),
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 6.0),
+                              child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (k.isNotEmpty)
+                                      SizedBox(
+                                        width: 160.0,
+                                        child: Text(k,
+                                            style: _t(13.0,
+                                                color: _ink2,
+                                                weight: FontWeight.w500)),
+                                      ),
+                                    if (k.isNotEmpty)
+                                      const SizedBox(width: 12.0),
+                                    Expanded(
+                                      // ค่า rich text (HPI ฯลฯ) แสดงรูปแบบจริง ไม่เห็นเครื่องหมาย # **
+                                      // ค่าชิดขวา (ทุกหน้าสรุปก่อนบันทึก) · ค่าสถานะ = คำอยู่ในป้าย (บรรทัดถัดไป = รายละเอียด)
+                                      child: () {
+                                        final style = _t(13.5,
+                                            color: ok ? _inkTitle : _red,
+                                            height: 1.4,
+                                            weight: FontWeight.w600);
+                                        final kind = k.isEmpty
+                                            ? null
+                                            : _summaryStatusKind(v);
+                                        if (kind == null) {
+                                          return Text.rich(
+                                              textAlign: k.isEmpty
+                                                  ? TextAlign.start
+                                                  : TextAlign.right,
+                                              _richSpan(v, style));
+                                        }
+                                        final lines = v.trim().split('\n');
+                                        final rest =
+                                            lines.skip(1).join('\n').trim();
+                                        final (fg, bg) = switch (kind) {
+                                          0 => (
+                                              _green,
+                                              _green.withValues(alpha: 0.1)
+                                            ),
+                                          1 => (
+                                              _peWarnInk,
+                                              _peWarn.withValues(alpha: 0.14)
+                                            ),
+                                          // ช่องที่ต้องกรอกแต่ยังว่าง = ป้ายแดงให้เด่น · ไม่ได้ตรวจ (ไม่บังคับ) = เทา
+                                          _ when !ok => (
+                                              _red,
+                                              _red.withValues(alpha: 0.1)
+                                            ),
+                                          _ => (_ink2, const Color(0xFFF1F3F4)),
+                                        };
+                                        return Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.end,
+                                            children: [
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 10.0,
+                                                        vertical: 2.0),
+                                                decoration: BoxDecoration(
+                                                  color: bg,
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          100.0),
+                                                ),
+                                                child: Text(lines.first.trim(),
+                                                    style: _t(12.5,
+                                                        color: fg,
+                                                        weight:
+                                                            FontWeight.w600)),
+                                              ),
+                                              if (rest.isNotEmpty)
+                                                Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                          top: 4.0),
+                                                  child: Text.rich(
+                                                      textAlign:
+                                                          TextAlign.right,
+                                                      _richSpan(rest, style)),
+                                                ),
+                                            ]);
+                                      }(),
+                                    ),
+                                  ]),
+                            ),
+                          ),
+                    ]),
+              );
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('สรุปก่อนบันทึก',
-            style: _t(20.0, color: _inkTitle, weight: FontWeight.w700)),
-        const SizedBox(height: 2.0),
-        Text(
-            done
-                ? 'ตรวจทานข้อมูล${_stepShown(stepName)} แตะรายการเพื่อแก้'
-                : 'ยังขาด ${missing.length} ช่อง แตะรายการเพื่อกรอก',
-            style:
-                _t(12.5, color: done ? _ink3 : _blue, weight: FontWeight.w500)),
-        const SizedBox(height: 16.0),
+        // มือถือ: หัว "สรุปก่อนบันทึก" อยู่บน hero ของหน้าแล้ว (ไม่ซ้ำในเนื้อหา)
+        if (!_ptPhone) ...[
+          Text('สรุปก่อนบันทึก',
+              style: _t(20.0, color: _inkTitle, weight: FontWeight.w700)),
+          const SizedBox(height: 2.0),
+          Text(
+              done
+                  ? 'ตรวจทานข้อมูล${_stepShown(stepName)} แตะรายการเพื่อแก้'
+                  : 'ยังขาด ${missing.length} ช่อง แตะรายการเพื่อกรอก',
+              style: _t(12.5,
+                  color: done ? _ink3 : _blue, weight: FontWeight.w500)),
+          const SizedBox(height: 16.0),
+        ] else
+          const SizedBox(height: 12.0),
         Flexible(
           child: SingleChildScrollView(
             // เลื่อนการ์ดสุดท้ายขึ้นพ้นปุ่ม footer ที่ลอยทับได้
@@ -2988,7 +3140,10 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
       atFull?.call();
     }
 
-    final panel = _wfRectOf(_wfPanelKey);
+    // มือถือ: หน้าบันทึกสำเร็จเต็มจอ (ผู้ใช้ 2026-12-10 "เอาเต็มหน้า") · แท็บเล็ต = เต็มแผงกรอก
+    final panel = _ptPhone
+        ? Offset.zero & MediaQuery.sizeOf(context)
+        : _wfRectOf(_wfPanelKey);
     final btn = _wfRectOf(_wfSaveBtnKey);
     if (panel == null || btn == null) {
       _wfSaving = false;
@@ -3023,7 +3178,12 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
                 'วินิจฉัย' || 'การวินิจฉัย' => _reDiagTab,
                 _ => 9,
               };
-              if (tab == 0) {
+              // มือถือ: ซักประวัติ/HPI = เปิดหน้าอาการสำคัญและ HPI ที่แท็บนั้น (ผู้ใช้ 2026-12-10)
+              if (tab == 0 && _ptPhone) {
+                _ptHxTab.value = name == 'ประวัติ HPI' ? 1 : 0;
+                if (_speechOpen) _closeSpeech();
+                setState(() => _detailTab = _ptHxPage);
+              } else if (tab == 0) {
                 _showHpiHistory();
               } else {
                 setState(() => _detailTab = tab);

@@ -222,6 +222,9 @@ extension _FeaturesWorkflowStepIntroPart on _ErFlowHomeWidgetState {
   Widget _stepSign() {
     final step = _speechStep;
     return _waySignHero(
+      // มือถือ: ไม่มี motion ไล่ชื่อจากขั้นก่อน (text swap) · key แยกต่อขั้น ป้ายขึ้นชื่อขั้นนี้ทันที
+      // (ผู้ใช้ 2026-12-10)
+      key: _ptPhone ? ValueKey('sign-step-$step') : null,
       name: _stepShown(_steps[step].$2),
       names: [for (final i in _stepOrder) _stepShown(_steps[i].$2)],
       icons: [for (final i in _stepOrder) _steps[i].$1],
@@ -236,6 +239,7 @@ extension _FeaturesWorkflowStepIntroPart on _ErFlowHomeWidgetState {
 
   /// ป้ายบอกทางขนาด hero (ใช้ร่วมกับฟอร์มที่ไม่ได้อยู่ใน _steps เช่น อุบัติเหตุ)
   Widget _waySignHero({
+    Key? key,
     required String name,
     required List<String> names,
     required List<IconData> icons,
@@ -259,7 +263,7 @@ extension _FeaturesWorkflowStepIntroPart on _ErFlowHomeWidgetState {
             ..layout();
           final k = ((box.maxWidth / 1.12 - fixed) / tp.width).clamp(0.6, 1.0);
           return _WaySign(
-            key: const ValueKey('sign-steps'),
+            key: key ?? const ValueKey('sign-steps'),
             names: names,
             icons: icons,
             iconPaths: iconPaths,
@@ -419,39 +423,42 @@ extension _FeaturesWorkflowStepIntroPart on _ErFlowHomeWidgetState {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        // การ์ด hero: ป้ายบอกทางของขั้น (แขวนจากขอบบน) แยกจากการ์ดคำแนะนำ
-        Container(
-          height: 104.0,
-          padding: const EdgeInsets.symmetric(horizontal: 16.0),
-          decoration: BoxDecoration(
-            color: _panelSoft,
-            borderRadius: BorderRadius.circular(14.0),
-          ),
-          clipBehavior: Clip.antiAlias,
-          alignment: Alignment.topLeft,
-          // มุมขวา: ไอคอนเมนูของขั้นตัวใหญ่จาง ๆ ล้นขอบการ์ด (ลายพื้น ไม่แย่งป้าย)
-          // Stack เต็มการ์ด: ไอคอนชิดขวาล่าง (เลื่อนลงล้นขอบ) · ป้ายชิดซ้ายบน
-          child:
-              Stack(fit: StackFit.expand, clipBehavior: Clip.none, children: [
-            Positioned(
-              right: -4.0,
-              bottom: -30.0,
-              // จางลงจากบนลงล่าง ใส 0 ที่ขอบล่างการ์ด (ส่วนที่ล้นขอบถูกตัดอยู่แล้ว)
-              child: ShaderMask(
-                blendMode: BlendMode.dstIn,
-                shaderCallback: (r) => const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Colors.white, Colors.transparent],
-                  stops: [0.0, 0.73],
-                ).createShader(r),
-                child: mark,
-              ),
+        // มือถือ: ป้ายย้ายไปเป็น hero ของหน้าแล้ว (ผู้ใช้ 2026-12-10) ไม่ซ้ำในเนื้อหา
+        if (!_ptPhone) ...[
+          // การ์ด hero: ป้ายบอกทางของขั้น (แขวนจากขอบบน) แยกจากการ์ดคำแนะนำ
+          Container(
+            height: 104.0,
+            padding: const EdgeInsets.symmetric(horizontal: 16.0),
+            decoration: BoxDecoration(
+              color: _panelSoft,
+              borderRadius: BorderRadius.circular(14.0),
             ),
-            Align(alignment: Alignment.topLeft, child: sign),
-          ]),
-        ),
-        const SizedBox(height: 12.0),
+            clipBehavior: Clip.antiAlias,
+            alignment: Alignment.topLeft,
+            // มุมขวา: ไอคอนเมนูของขั้นตัวใหญ่จาง ๆ ล้นขอบการ์ด (ลายพื้น ไม่แย่งป้าย)
+            // Stack เต็มการ์ด: ไอคอนชิดขวาล่าง (เลื่อนลงล้นขอบ) · ป้ายชิดซ้ายบน
+            child:
+                Stack(fit: StackFit.expand, clipBehavior: Clip.none, children: [
+              Positioned(
+                right: -4.0,
+                bottom: -30.0,
+                // จางลงจากบนลงล่าง ใส 0 ที่ขอบล่างการ์ด (ส่วนที่ล้นขอบถูกตัดอยู่แล้ว)
+                child: ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (r) => const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.white, Colors.transparent],
+                    stops: [0.0, 0.73],
+                  ).createShader(r),
+                  child: mark,
+                ),
+              ),
+              Align(alignment: Alignment.topLeft, child: sign),
+            ]),
+          ),
+          const SizedBox(height: 12.0),
+        ],
         _stepIntroList(items),
         if (extra != null) ...[const SizedBox(height: 16.0), extra],
       ],

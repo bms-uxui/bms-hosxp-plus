@@ -112,7 +112,7 @@ const double _ptFoldTrim = 12.0;
 /// ส่วนที่กำลังดู = หัวข้อสุดท้ายที่เลื่อนขึ้นถึงใต้สารบัญแล้ว
 void _ptIdxSync() {
   var on = 0;
-  for (var i = 0; i < _ptIdxKeys.length; i++) {
+  for (var i = 0; i < _ptIdxNames.length; i++) {
     final ro = _ptIdxKeys[i].currentContext?.findRenderObject();
     if (ro is RenderBox && ro.attached && ro.hasSize) {
       if (ro.localToGlobal(Offset.zero).dy <=
@@ -124,7 +124,7 @@ void _ptIdxSync() {
   // เลื่อนสุดหน้าแล้ว = ส่วนสุดท้าย (หัวข้อสุดท้ายขึ้นไม่ถึงใต้สารบัญเพราะหน้าจบก่อน)
   if (_ptDetScroll.positions.isNotEmpty) {
     final pos = _ptDetScroll.positions.last;
-    if (pos.pixels >= pos.maxScrollExtent - 2.0) on = _ptIdxKeys.length - 1;
+    if (pos.pixels >= pos.maxScrollExtent - 2.0) on = _ptIdxNames.length - 1;
   }
   if (_ptIdxOn.value != on) _ptIdxOn.value = on;
 }
@@ -228,6 +228,25 @@ bool _ptStatsTab = false;
 
 /// เมนูลัดใต้ hero กางอยู่ (ลูกศร ⌄ หุบ/กาง)
 bool _ptMenuOpen = true;
+
+/// เมนูตารางจากปุ่มลอย + (มือถือ) เปิดอยู่
+final _ptAddOpen = ValueNotifier<bool>(false);
+
+/// การ์ดที่กำลังขยายเป็นแผ่นกรอก (ตำแหน่งเริ่ม, ขั้น)
+final _ptMorph = ValueNotifier<(Rect, int)?>(null);
+
+final List<GlobalKey> _ptIntroKeys = List.generate(16, (_) => GlobalKey());
+final GlobalKey _ptFabHostKey = GlobalKey();
+
+/// ตำแหน่งการ์ดเมนูตรวจรักษา (สร้างใหม่ทุกครั้งที่กาง = เริ่มที่ขั้นแรกที่ยังไม่ครบ)
+PageController _ptIntroPc = PageController(viewportFraction: 0.8);
+
+/// ครั้งที่กางเมนูตรวจรักษา (เปลี่ยน = การ์ดเล่น appear ใหม่)
+int _ptAddSeq = 0;
+
+/// แผ่นแนะนำการย่อหน้ากรอกแสดงไปแล้วในการเปิดแอปครั้งนี้
+bool _ptPipHintDone = false;
+DateTime _ptAddAt = DateTime(2000);
 
 /// เมนูลัดกางแค่ไหน (0 หุบ · 1 กาง) ไล่ค่าตอนกดหุบ/กาง (ผู้ใช้ 2026-12-03 "ตอนหุบเมนูลัดไม่มี motion")
 double _ptMenuK = 1.0;
@@ -371,49 +390,22 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                 ),
         ),
       ),
-      // ปุ่มลอยปุ่มเดียว = ไอคอนบันทึกการตรวจ มุมขวาล่าง (ผู้ใช้ 2026-12-09 เอา pill + ⋮ ออก)
-      // แสดงตลอด ไม่ซ่อนตอนเลื่อน · ระยะจากขอบขวาเท่าระยะจากขอบล่าง (พ้นแถบ home)
+      // ปุ่มลอยปุ่มเดียว มุมขวาล่าง (ผู้ใช้ 2026-12-09 เอา pill + ⋮ ออก) · แสดงตลอด ไม่ซ่อนตอนเลื่อน
+      // แตะ = กางเมนูตารางขั้นตอนบันทึกข้างปุ่ม · + หมุนเป็น × (ผู้ใช้ 2026-12-10 "เอาแบบนี้")
       if (!_speechOpen && !_viewOnly)
-        Positioned(
-          right: 20.0,
-          bottom: math.max(20.0, inset + 4.0),
-          child: Semantics(
-            button: true,
-            label: 'บันทึกการตรวจ',
-            child: Tooltip(
-              message: 'บันทึกการตรวจ',
-              child: _Press(
-                radius: 100.0,
-                child: GestureDetector(
-                  onTap: _ptStepSheet,
-                  child: Container(
-                    width: 56.0,
-                    height: 56.0,
-                    decoration: const BoxDecoration(
-                      color: _blue,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                            color: Color(0x33000A2E),
-                            blurRadius: 16.0,
-                            offset: Offset(0.0, 6.0)),
-                      ],
-                    ),
-                    child: const Icon(Icons.edit_note_rounded,
-                        size: 26.0, color: Colors.white),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
+        Positioned.fill(
+            key: const ValueKey('pt-fab-layer'),
+            child: _ptFabLayer(math.max(20.0, inset + 4.0), top)),
       // แผ่นกรอก workflow (compact mode ผู้ใช้ 2026-12-08): เต็ม = ขึ้นเกือบเต็มจอ · ย่อ = เหลือแถบหัวล่างจอ
       // ย่อแล้วหน้าผู้ป่วยข้างหลังเลื่อน/สลับแท็บดูประวัติได้ · ฟอร์มยังอยู่ (เลื่อนแผ่นลงนอกจอ ไม่สร้างใหม่)
       if (_speechOpen)
         Positioned.fill(
+          // key: เลเยอร์ก่อนหน้าถูกถอดตอน morph จบ แผ่นกรอกต้องไม่ถูกจับคู่ผิดช่องแล้วสร้างใหม่
+          key: const ValueKey('pt-speech-layer'),
           child: LayoutBuilder(builder: (context, box) {
-            final fullTop = top + 8.0;
-            final sheetH = box.maxHeight - fullTop;
+            // มือถือ = หน้าใหม่เต็มจอ (ไม่ใช่แผ่นล่าง) เลื่อนเข้าจากขวา (ผู้ใช้ 2026-12-10)
+            const fullTop = 0.0;
+            final sheetH = box.maxHeight;
             return ValueListenableBuilder<bool>(
               valueListenable: _ptWfMini,
               builder: (context, mini, child) => Stack(children: [
@@ -439,7 +431,17 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                   right: 0.0,
                   top: mini ? box.maxHeight + 24.0 : fullTop,
                   height: sheetH,
-                  child: IgnorePointer(ignoring: mini, child: child!),
+                  child: IgnorePointer(
+                    ignoring: mini,
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 1.0, end: 0.0),
+                      duration: const Duration(milliseconds: 320),
+                      curve: Curves.easeOutCubic,
+                      child: child!,
+                      builder: (context, v, child) => FractionalTranslation(
+                          translation: Offset(v, 0.0), child: child),
+                    ),
+                  ),
                 ),
                 // แคปซูลกำลังกรอก (แบบ mini player): ไอคอนขั้น + วงความคืบหน้า · ชื่อขั้น + สถานะ · ปุ่มขยาย
                 Positioned(
@@ -2261,30 +2263,609 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
     );
   }
 
-  /// รายการขั้นตอนบันทึก (แทนรางขวา): สถานะเหรียญ 2.5D · แตะ = เปิดขั้นนั้นเต็มจอ
+  /// ปุ่มลอย + เมนูตรวจรักษาแบบการ์ดหน้าแนะนำ (Figma 1625-2 ผู้ใช้ 2026-12-10)
+  /// "มันคือหน้า instruction เหมือนของ tablet แต่เอามาเป็นเมนูให้เลือก พอกดแล้ว morph card shape to page"
+  /// กด + = หน้าผู้ป่วยเบลอ · การ์ดหน้าแนะนำของแต่ละขั้นเรียงแนวนอน ปัดซ้ายขวา (ใบถัดไปโผล่ขวา)
+  /// แตะการ์ด / เริ่มกรอก = การ์ดขยายรูปร่างเป็นแผ่นกรอกเต็มจอ แล้วเปิดขั้นนั้น (หน้าแนะนำของขั้น)
+  /// ปุ่ม: ปิด = วงกรมท่า + · เปิด = วงขาว × (หมุน + 45°)
+  Widget _ptFabLayer(double bottom, double top) => ValueListenableBuilder<bool>(
+        valueListenable: _ptAddOpen,
+        builder: (context, on, _) => ValueListenableBuilder<(Rect, int)?>(
+          valueListenable: _ptMorph,
+          builder: (context, morph, _) =>
+              _ptFabLayerBody(on, morph, bottom, top),
+        ),
+      );
+
+  Widget _ptFabLayerBody(
+      bool on, (Rect, int)? morph, double bottom, double top) {
+    void close() => _ptAddOpen.value = false;
+    final steps = [
+      for (final i in _stepOrder)
+        if (!_hxSubHidden(i)) i
+    ];
+    bool isDone(int i) {
+      final (ok, n) = _clyStep(i);
+      return n > 0 && ok == n;
+    }
+
+    const fab = 56.0, cardH = 320.0;
+    final firstOpen = steps.indexWhere((i) => !isDone(i));
+
+    // แตะการ์ด = ปิดเมนู แล้วเปิดขั้นนั้นเป็นหน้าใหม่เต็มจอ (ผู้ใช้ 2026-12-10 "ไม่ต้องมี morph" "เป็นหน้าใหม่")
+    void go(int k) {
+      HapticFeedback.selectionClick();
+      final i = steps[k];
+      _ptAddOpen.value = false;
+      if (i != _speechStep) _tplOpen = null;
+      _accPaneDrop();
+      _openSpeech(step: i);
+      _ptSkipIntro();
+      // ครั้งแรก: บอกว่าย่อหน้ากรอกได้ (หลังหน้าเลื่อนเข้าเสร็จ)
+      Future.delayed(const Duration(milliseconds: 520), _ptPipHint);
+    }
+
+    // การ์ดแบบ Figma 1625-2: ป้ายขั้น (hero เล็ก) · รายการหัวข้อ (วงเลข + ชื่อ + คำอธิบาย) · ปุ่มเส้นขอบล่างสุด
+    // กว้างครึ่งจอ เห็น 2 ใบ ไม่มีหัว "เกี่ยวกับแบบฟอร์มนี้" (ซ้ำทุกใบ)
+    Widget card(int k) {
+      final i = steps[k];
+      final name = _steps[i].$2;
+      final ok = isDone(i);
+      final items = _stepHowTo[name] ?? const <(IconData, String, String)>[];
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => go(k),
+        child: Container(
+          key: _ptIntroKeys[k],
+          decoration: BoxDecoration(
+            color: _panel,
+            borderRadius: BorderRadius.circular(20.0),
+            boxShadow: const [
+              BoxShadow(
+                  color: Color(0x1A000A2E),
+                  blurRadius: 20.0,
+                  offset: Offset(0.0, 6.0)),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 8.0),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            // hero = ป้ายแขวนของขั้นอย่างเดียว สลิงห้อยจากขอบบนการ์ด ไม่มีกรอบ/ไอคอนจาง (ผู้ใช้ 2026-12-10)
+            SizedBox(
+              height: 84.0,
+              child: Stack(clipBehavior: Clip.none, children: [
+                // ป้าย 91% ของขนาดจริง (ผู้ใช้ปรับ เล็กไป > ใหญ่ไปนิด > เล็กไปนิด) · ส่วนว่างขวาล้นแล้วถูกขอบการ์ดตัด
+                Positioned.fill(
+                  child: LayoutBuilder(
+                    builder: (_, box) => FittedBox(
+                      alignment: Alignment.topLeft,
+                      child:
+                          _ptSignFor(i, (box.maxWidth + 8.0) / (84.0 / 92.0)),
+                    ),
+                  ),
+                ),
+                if (ok)
+                  const Positioned(
+                    right: 4.0,
+                    top: 10.0,
+                    child: SizedBox.square(
+                        dimension: 22.0,
+                        child: FittedBox(child: _SoStatusCoin.done())),
+                  ),
+              ]),
+            ),
+            const SizedBox(height: 12.0),
+            // รายการไม่เลื่อนในการ์ด (ListView ซ้อนแย่งท่าปัดแนวนอนบน Android "ไม่ตามนิ้ว")
+            // ไม่มี ShaderMask (saveLayer ทุกเฟรมตอนปัด) · ยาวเกินการ์ด = ตัดที่ขอบ
+            Expanded(
+              child: ClipRect(
+                child: OverflowBox(
+                  alignment: Alignment.topCenter,
+                  maxHeight: double.infinity,
+                  child: Padding(
+                    // อ่านง่ายบนมือถือ (ผู้ใช้ 2026-12-10 "restyle instruction focus on readability"):
+                    // หัวรายการบอกว่าคืออะไร · เลขกรมท่าตัวเปล่า (ไม่มีวง) · ตัว 15 บรรทัดโปร่ง 1.4 · เส้นคั่นบาง
+                    padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 12.0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text('สิ่งที่ต้องบันทึก',
+                            style: _t(12.5, color: _ink3)),
+                        const SizedBox(height: 2.0),
+                        for (final (n, (_, t, _)) in items.indexed)
+                          Container(
+                            padding: const EdgeInsets.symmetric(vertical: 10.0),
+                            decoration: BoxDecoration(
+                              border: n == 0
+                                  ? null
+                                  : const Border(
+                                      top:
+                                          BorderSide(color: _line, width: 0.5)),
+                            ),
+                            child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SizedBox(
+                                    width: 22.0,
+                                    child: Text('${n + 1}',
+                                        style: _num(15.0, color: _blue)
+                                            .copyWith(height: 1.4)),
+                                  ),
+                                  Expanded(
+                                    child: Text(t,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: _t(15.0,
+                                            color: _inkTitle, height: 1.4)),
+                                  ),
+                                ]),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            _Press(
+              radius: 100.0,
+              child: GestureDetector(
+                onTap: () => go(k),
+                child: Container(
+                  height: 40.0,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: _panel,
+                    borderRadius: BorderRadius.circular(100.0),
+                    border:
+                        Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+                  ),
+                  child: Text(ok ? 'ดูและแก้ไข' : 'เริ่มกรอก',
+                      style: _t(14.0, color: _blue)),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      key: _ptFabHostKey,
+      builder: (context, box) {
+        return Stack(children: [
+          // หน้าผู้ป่วยข้างหลังเบลอ + ม่านจาง · แตะ = ปิด
+          Positioned.fill(
+            child: IgnorePointer(
+              ignoring: !on,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: close,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(end: on ? 1.0 : 0.0),
+                  // ปิด: ม่านจางช้ากว่า รอการ์ดจมลงก่อน
+                  duration: Duration(milliseconds: on ? 260 : 440),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, v, __) => v == 0.0
+                      ? const SizedBox.expand()
+                      // ไม่เบลอทั้งจอ · ฟุ้งดำจากล่างขึ้นมาแค่ช่วงการ์ด (Figma 1625-2 ผู้ใช้ 2026-12-10)
+                      : DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                const Color(0x00000000),
+                                const Color(0x00000000),
+                                Colors.black.withValues(alpha: 0.55 * v),
+                                Colors.black.withValues(alpha: 0.7 * v),
+                              ],
+                              stops: const [0.0, 0.36, 0.52, 1.0],
+                            ),
+                          ),
+                          child: const SizedBox.expand(),
+                        ),
+                ),
+              ),
+            ),
+          ),
+          // หัว + การ์ดเรียงแนวนอน (ใบถัดไปโผล่ขวา) อยู่เหนือปุ่มลอย
+          Positioned(
+            left: 0.0,
+            right: 0.0,
+            // การ์ดชิดล่างจอ (Figma 1625-2) · ปุ่มลอยหลบไปตอนกาง ปิดด้วยแตะพื้นหลัง
+            bottom: bottom - 6.0,
+            height: cardH + 40.0,
+            child: IgnorePointer(
+              ignoring: !on || morph != null,
+              // เปิด/ปิด = การ์ดและหัวเล่น motion เอง (_PtRise): เปิดลอยขึ้นทีละใบ · ปิดย้อนลำดับ จมลง
+              // (ผู้ใช้ 2026-12-10 "ทำให้ตอน collapse สอดคล้องกับ appear")
+              child: Opacity(
+                opacity: 1.0,
+                child: Padding(
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _PtRise(
+                          key: ValueKey('pt-add-title-$_ptAddSeq'),
+                          delay: 140,
+                          lift: 24.0,
+                          closeDelay: () => 0,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                                20.0, 0.0, 20.0, 12.0),
+                            child: Row(children: [
+                              Expanded(
+                                child: Text('เมนูตรวจรักษา',
+                                    style: _t(16.0, color: Colors.white)),
+                              ),
+                              Text(
+                                  'บันทึกแล้ว ${steps.where(isDone).length} จาก ${steps.length} ขั้น',
+                                  style:
+                                      _t(12.5, color: const Color(0xD9FFFFFF))),
+                            ]),
+                          ),
+                        ),
+                        SizedBox(
+                          height: cardH,
+                          child: PageView.builder(
+                            key: ValueKey('pt-add-$_ptAddSeq'),
+                            // ไม่ตัดขอบบน: การ์ดเด้งเกินขึ้นไปตอน appear ได้ (ผู้ใช้ 2026-12-10)
+                            clipBehavior: Clip.none,
+                            controller: _ptIntroPc,
+                            // ปัดสุดขอบไม่เด้ง (ผู้ใช้ 2026-12-10 "ตอน scroll ไม่ต้องมีเด้ง")
+                            physics: const PageScrollPhysics(
+                                parent: ClampingScrollPhysics()),
+                            padEnds: false,
+                            itemCount: steps.length,
+                            // การ์ดลอยขึ้นจากล่างทีละใบแบบสปริง (ใบที่เห็นก่อน = ขึ้นก่อน)
+                            itemBuilder: (_, k) => _PtRise(
+                              key: ValueKey('pt-add-$_ptAddSeq-$k'),
+                              // การ์ดที่โผล่เพราะปัดภายหลัง = ขึ้นทันที ไม่ลอยขึ้นใหม่
+                              play: DateTime.now().difference(_ptAddAt) <
+                                  const Duration(milliseconds: 700),
+                              delay: 70 *
+                                  (k - math.max(0, firstOpen))
+                                      .clamp(0, 3)
+                                      .toInt(),
+                              lift: 180.0,
+                              // ปิด: ย้อนลำดับของตอนเปิด (หัวก่อน > ใบขวา > ใบซ้าย)
+                              closeDelay: () => (k -
+                                          (_ptIntroPc.hasClients
+                                                  ? _ptIntroPc.page ?? 0.0
+                                                  : 0.0)
+                                              .round()) >=
+                                      1
+                                  ? 40
+                                  : 90,
+                              child: Padding(
+                                padding: EdgeInsets.only(
+                                    left: 12.0,
+                                    right: k == steps.length - 1 ? 12.0 : 0.0),
+                                child: card(k),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ]),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 20.0,
+            bottom: bottom,
+            child: IgnorePointer(
+              ignoring: on,
+              child: AnimatedScale(
+                // ปิดเมนู: ปุ่มกลับมาหลังการ์ดจมลงแล้ว (ไม่ซ้อนกับการ์ด)
+                scale: on ? 0.6 : 1.0,
+                duration: Duration(milliseconds: on ? 200 : 520),
+                curve: on
+                    ? Curves.easeIn
+                    : const Interval(0.55, 1.0, curve: Curves.easeOutBack),
+                child: AnimatedOpacity(
+                  opacity: on ? 0.0 : 1.0,
+                  duration: Duration(milliseconds: on ? 160 : 520),
+                  curve: on
+                      ? Curves.easeIn
+                      : const Interval(0.55, 1.0, curve: Curves.easeOut),
+                  child: Semantics(
+                    button: true,
+                    label: on ? 'ปิดเมนู' : 'บันทึกการตรวจ',
+                    child: Tooltip(
+                      message: on ? 'ปิดเมนู' : 'บันทึกการตรวจ',
+                      child: _Press(
+                        radius: 100.0,
+                        child: GestureDetector(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            if (!on) {
+                              _ptAddSeq++;
+                              _ptAddAt = DateTime.now();
+                              if (!_ptIntroPc.hasClients) _ptIntroPc.dispose();
+                              _ptIntroPc = PageController(
+                                  viewportFraction: 0.8,
+                                  initialPage: math.max(0, firstOpen));
+                            }
+                            _ptAddOpen.value = !on;
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 220),
+                            width: fab,
+                            height: fab,
+                            decoration: BoxDecoration(
+                              color: on ? _panel : _blue,
+                              shape: BoxShape.circle,
+                              boxShadow: const [
+                                BoxShadow(
+                                    color: Color(0x33000A2E),
+                                    blurRadius: 16.0,
+                                    offset: Offset(0.0, 6.0)),
+                              ],
+                            ),
+                            child: AnimatedRotation(
+                              turns: on ? 0.125 : 0.0,
+                              duration: const Duration(milliseconds: 240),
+                              curve: Curves.easeOutCubic,
+                              child: TweenAnimationBuilder<Color?>(
+                                tween: ColorTween(
+                                    end: on ? _inkTitle : Colors.white),
+                                duration: const Duration(milliseconds: 220),
+                                builder: (_, c, __) => Icon(Icons.add_rounded,
+                                    size: 30.0, color: c),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ]);
+      },
+    );
+  }
+
+  /// ป้ายบอกทางของขั้น [step] (แบบ _stepSign/_waySignHero แต่เลือกขั้นและความกว้างเองได้)
+  /// ใช้ในการ์ดเมนูตรวจรักษา: แผ่นป้ายยืดเต็ม [w] (ผู้ใช้ 2026-12-10 "เอาป้ายกว้างกว่านี้")
+  Widget _ptSignFor(int step, double w, {double cable = 30.0}) {
+    const rowH = 50.0;
+    final base = _t(16.0, color: Colors.white, weight: FontWeight.w700);
+    return SizedBox(
+      width: w,
+      height: cable + 62.0,
+      child: ClipRect(
+        child: _WaySign(
+          // key แยกต่อขั้น: ไม่มี motion ไล่ชื่อจากขั้นอื่น (ผู้ใช้ 2026-12-10)
+          key: ValueKey('pt-sign-$step'),
+          names: [for (final i in _stepOrder) _stepShown(_steps[i].$2)],
+          icons: [for (final i in _stepOrder) _steps[i].$1],
+          iconPaths: [
+            for (final i in _stepOrder) _solarSteps[_steps[i].$2]?.$2
+          ],
+          done: [
+            for (final i in _stepOrder)
+              _clyStep(i).$2 > 0 && _clyStep(i).$1 == _clyStep(i).$2
+          ],
+          at: _stepPos(step),
+          busy: false,
+          rowH: rowH,
+          cable: cable,
+          tilt: 0.75,
+          depth: 0.0022,
+          style: base,
+          numStyle: _num(9.5, color: Colors.white),
+        ),
+      ),
+    );
+  }
+
+  /// รายการขั้นตอนบันทึก (แทนรางขวา) แบบ stepper แนวตั้ง (ผู้ใช้ 2026-12-10 "ทำไงให้เลิศ")
+  /// หัว = ชื่อ + บันทึกแล้วกี่ขั้น + แถบแบ่งช่องตามจำนวนขั้น
+  /// ขั้นถัดไป (ขั้นแรกที่ยังไม่ครบ) = การ์ดเด่น + ปุ่มหลักปุ่มเดียวของแผ่น · ขั้นอื่น = แถวเรียบ
+  /// ครบ = เหรียญ 2.5D (_SoStatusCoin.done) · ยังไม่ครบ = ไอคอนขั้นชุดรางแท็บเล็ตในวง #DBE5FC
+  /// เส้นเชื่อมแนวตั้งระหว่างไอคอน · ความสูงแผ่นพอดีเนื้อหา
   void _ptStepSheet() {
     HapticFeedback.selectionClick();
     final steps = [
       for (final i in _stepOrder)
         if (!_hxSubHidden(i)) i
     ];
-    // แผ่นล่างมือถือตามแบบของแอป (ผู้ใช้ 2026-12-08 "ไม่เลิศ"): ลากได้ ครึ่งจอ ขีดจับ · หัว + คำอธิบาย
-    // แถว = ไอคอนขั้นชุดเดียวกับรางขั้นตอนแท็บเล็ต (_solarSteps) + วงความคืบหน้ารอบไอคอน
-    // ครบ = เครื่องหมายถูก · บรรทัดรองบอกสถานะเป็นคำ (ไม่ใช่ 0/1)
+    bool isDone(int i) {
+      final (ok, n) = _clyStep(i);
+      return n > 0 && ok == n;
+    }
+
+    final doneN = steps.where(isDone).length;
+    final nextAt = steps.indexWhere((i) => !isDone(i));
+    const rail = Color(0xFFE3E6EA);
+
+    void open(BuildContext ctx, int i) {
+      HapticFeedback.selectionClick();
+      Navigator.of(ctx).pop();
+      if (i != _speechStep) _tplOpen = null;
+      _accPaneDrop();
+      _openSpeech(step: i);
+      _ptSkipIntro();
+    }
+
+    Widget icon(int i) {
+      final (ok, n) = _clyStep(i);
+      final label = _steps[i].$2;
+      final sol = _solarSteps[label];
+      if (isDone(i)) {
+        return const SizedBox.square(
+            dimension: 40.0,
+            child: Center(
+                child: SizedBox.square(
+                    dimension: 30.0,
+                    child: FittedBox(child: _SoStatusCoin.done()))));
+      }
+      return SizedBox.square(
+        dimension: 40.0,
+        child: Stack(alignment: Alignment.center, children: [
+          Container(
+            decoration: const BoxDecoration(
+                shape: BoxShape.circle, color: Color(0xFFDBE5FC)),
+          ),
+          if (n > 0 && ok > 0)
+            SizedBox.expand(
+              child: CircularProgressIndicator(
+                value: ok / n,
+                strokeWidth: 2.0,
+                strokeCap: StrokeCap.round,
+                color: _blue,
+              ),
+            ),
+          if (sol != null)
+            _SolarIcon(label,
+                size: 22.0, stroke: 1.5, color: _blue, paths: sol.$1)
+          else
+            const Icon(Icons.edit_note_rounded, size: 22.0, color: _blue),
+        ]),
+      );
+    }
+
+    String status(int i) {
+      final (ok, n) = _clyStep(i);
+      return n == 0
+          ? 'ยังไม่มีรายการ'
+          : ok == n
+              ? 'บันทึกครบแล้ว'
+              : ok == 0
+                  ? 'ยังไม่ได้บันทึก'
+                  : 'บันทึกแล้ว $ok จาก $n รายการ';
+    }
+
+    // ช่องไอคอนซ้าย + เส้นเชื่อมบน/ล่าง · top = ระยะจากขอบบนแถวถึงไอคอน
+    Widget lane(int k, double top) => SizedBox(
+          width: 40.0,
+          child: Column(children: [
+            Container(
+                width: 2.0,
+                height: top,
+                color: k > 0 ? rail : Colors.transparent),
+            icon(steps[k]),
+            Expanded(
+              child: Container(
+                  width: 2.0,
+                  color: k < steps.length - 1 ? rail : Colors.transparent),
+            ),
+          ]),
+        );
+
+    Widget row(BuildContext ctx, int k) {
+      final i = steps[k];
+      final done = isDone(i);
+      return InkWell(
+        onTap: () => open(ctx, i),
+        child: IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            lane(k, 12.0),
+            const SizedBox(width: 12.0),
+            Expanded(
+              child: SizedBox(
+                height: 64.0,
+                child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_stepShown(_steps[i].$2),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _t(15.0, color: _inkTitle)),
+                      const SizedBox(height: 2.0),
+                      Text(status(i),
+                          style: _t(12.5, color: done ? _green : _ink3)),
+                    ]),
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded, size: 20.0, color: _ink3),
+          ]),
+        ),
+      );
+    }
+
+    // ขั้นถัดไป: การ์ดซ้อน (ขาว + เส้นขอบ 0.5) ชื่อ + สถานะ + ปุ่มกรมท่าเต็มกว้าง
+    Widget nextCard(BuildContext ctx, int k) {
+      final i = steps[k];
+      final (ok, _) = _clyStep(i);
+      return IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          lane(k, 22.0),
+          const SizedBox(width: 12.0),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8.0),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(14.0, 12.0, 14.0, 14.0),
+                decoration: BoxDecoration(
+                  color: _panel,
+                  borderRadius: BorderRadius.circular(16.0),
+                  border:
+                      Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+                  boxShadow: const [
+                    BoxShadow(
+                        color: Color(0x14000000),
+                        blurRadius: 12.0,
+                        offset: Offset(0.0, 4.0)),
+                  ],
+                ),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('ขั้นถัดไป', style: _t(12.0, color: _blue)),
+                      const SizedBox(height: 2.0),
+                      Text(_stepShown(_steps[i].$2),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _t(16.0, color: _inkTitle)),
+                      const SizedBox(height: 2.0),
+                      Text(status(i), style: _t(12.5, color: _ink3)),
+                      const SizedBox(height: 12.0),
+                      _Press(
+                        radius: 100.0,
+                        child: Material(
+                          color: _blue,
+                          borderRadius: BorderRadius.circular(100.0),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => open(ctx, i),
+                            child: SizedBox(
+                              height: 44.0,
+                              width: double.infinity,
+                              child: Center(
+                                child: Text(
+                                    ok > 0 ? 'บันทึกต่อ' : 'เริ่มบันทึก',
+                                    style: _t(14.5, color: Colors.white)),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ]),
+              ),
+            ),
+          ),
+        ]),
+      );
+    }
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: _panel,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20.0))),
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.6,
-        minChildSize: 0.3,
-        maxChildSize: 0.92,
-        snap: true,
-        snapSizes: const [0.6],
-        builder: (c, sc) => Column(children: [
+      builder: (ctx) => ConstrainedBox(
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.92),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(height: 8.0),
           Container(
             width: 36.0,
@@ -2294,97 +2875,38 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
               borderRadius: BorderRadius.circular(100.0),
             ),
           ),
-          Expanded(
+          Flexible(
             child: ListView(
-              controller: sc,
+              shrinkWrap: true,
               padding: EdgeInsets.fromLTRB(
                   16.0, 12.0, 16.0, 16.0 + MediaQuery.paddingOf(ctx).bottom),
               children: [
                 Text('บันทึกการตรวจ', style: _t(18.0, color: _inkTitle)),
                 const SizedBox(height: 2.0),
-                Text('เลือกขั้นตอนที่ต้องการบันทึก',
+                Text(
+                    doneN == steps.length
+                        ? 'บันทึกครบทุกขั้นแล้ว'
+                        : 'บันทึกแล้ว $doneN จาก ${steps.length} ขั้น',
                     style: _t(13.0, color: _ink3)),
-                const SizedBox(height: 8.0),
-                for (final (k, i) in steps.indexed) ...[
-                  if (k > 0)
-                    const Divider(height: 1.0, indent: 52.0, color: _line),
-                  Builder(builder: (_) {
-                    final (ok, n) = _clyStep(i);
-                    final done = n > 0 && ok == n;
-                    final label = _steps[i].$2;
-                    final sol = _solarSteps[label];
-                    final ink = done ? _green : _blue;
-                    return InkWell(
-                      onTap: () {
-                        Navigator.of(ctx).pop();
-                        if (i != _speechStep) _tplOpen = null;
-                        _accPaneDrop();
-                        _openSpeech(step: i);
-                      },
-                      child: SizedBox(
-                        height: 64.0,
-                        child: Row(children: [
-                          SizedBox.square(
-                            dimension: 40.0,
-                            child:
-                                Stack(alignment: Alignment.center, children: [
-                              if (n > 0 && !done)
-                                SizedBox.expand(
-                                  child: CircularProgressIndicator(
-                                    value: ok / n,
-                                    strokeWidth: 2.0,
-                                    strokeCap: StrokeCap.round,
-                                    backgroundColor: _line,
-                                    color: _blue,
-                                  ),
-                                ),
-                              if (done)
-                                _SolarIcon('ถูกต้อง',
-                                    size: 26.0,
-                                    stroke: 1.5,
-                                    color: ink,
-                                    paths: _solarSteps['ถูกต้อง']!.$2)
-                              else if (sol != null)
-                                _SolarIcon(label,
-                                    size: 22.0,
-                                    stroke: 1.5,
-                                    color: ink,
-                                    paths: sol.$1)
-                              else
-                                Icon(Icons.edit_note_rounded,
-                                    size: 22.0, color: ink),
-                            ]),
-                          ),
-                          const SizedBox(width: 12.0),
-                          Expanded(
-                            child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(_stepShown(label),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: _t(15.0, color: _inkTitle)),
-                                  const SizedBox(height: 2.0),
-                                  Text(
-                                      n == 0
-                                          ? 'ยังไม่มีรายการ'
-                                          : done
-                                              ? 'บันทึกครบแล้ว'
-                                              : ok == 0
-                                                  ? 'ยังไม่ได้บันทึก'
-                                                  : 'บันทึกแล้ว $ok จาก $n รายการ',
-                                      style: _t(12.5,
-                                          color: done ? _green : _ink3)),
-                                ]),
-                          ),
-                          const Icon(Icons.chevron_right_rounded,
-                              size: 20.0, color: _ink3),
-                        ]),
+                const SizedBox(height: 10.0),
+                // แถบความคืบหน้าแบ่งช่องตามจำนวนขั้น (ครบ = กรมท่า)
+                Row(children: [
+                  for (final (k, i) in steps.indexed) ...[
+                    if (k > 0) const SizedBox(width: 4.0),
+                    Expanded(
+                      child: Container(
+                        height: 6.0,
+                        decoration: BoxDecoration(
+                          color: isDone(i) ? _blue : rail,
+                          borderRadius: BorderRadius.circular(100.0),
+                        ),
                       ),
-                    );
-                  }),
-                ],
+                    ),
+                  ],
+                ]),
+                const SizedBox(height: 12.0),
+                for (final (k, _) in steps.indexed)
+                  if (k == nextAt) nextCard(ctx, k) else row(ctx, k),
               ],
             ),
           ),
@@ -2397,6 +2919,10 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
   /// แคปซูลลอยตอนแผ่นกรอกย่อ (ผู้ใช้ 2026-12-08 compact "ไม่ creative"): ชุดเดียวกับปุ่มแถบล่าง (ขาว เงานุ่ม สูง 60)
   /// ซ้าย = ไอคอนขั้น (ชุดรางขั้นตอนแท็บเล็ต) ในวงความคืบหน้า · กลาง = ชื่อขั้น + สถานะ · ขวา = ปุ่มกรมท่าขยายกลับ
   /// แตะทั้งแคปซูล / ปัดขึ้น = ขยาย
+  // ขนาดป้ายในแคปซูล: จอปกติ 85% จอแคบ (LG 360) 75% ให้ชื่อขั้นไม่ถูกตัด
+  double get _ptCapSignK =>
+      MediaQuery.sizeOf(context).width >= 380.0 ? 0.85 : 0.75;
+
   Widget _ptWfCapsule() {
     final label = _steps[_speechStep].$2;
     final (ok, n) = _clyStep(_speechStep);
@@ -2425,6 +2951,16 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
       final (page, (_, fin)) = shown[k];
       final here = page == cur;
       final on = here || fin;
+      // สีตามสถานะ ชุดเดียวกับแถบขั้นหน้ากรอก (ผู้ใช้ 2026-12-10 "ทำไม stepper มีสีเดียว"):
+      // กรอกครบ = เขียว · ผ่านแล้วยังขาด = ส้ม · กำลังกรอก = กรมท่า + วง · ยังไม่ถึง = เทา
+      final hereIdx = shown.indexWhere((x) => x.$1 == cur);
+      final fill = fin
+          ? _green
+          : here
+              ? _blue
+              : k < hereIdx
+                  ? const Color(0xFFF29900)
+                  : const Color(0xFFE3E6EA);
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         // แตะเลข = ไปหน้านั้น (หน้าสรุปด้วย) แล้วขยายแผ่นกรอก
@@ -2439,14 +2975,17 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
           height: dot,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: on ? _blue : const Color(0xFFE3E6EA),
+            color: fill,
             border: here
                 ? Border.all(color: const Color(0xFFDBE5FC), width: 3.0)
                 : null,
           ),
           alignment: Alignment.center,
           child: Text('${k + 1}',
-              style: _num(13.0, color: on ? Colors.white : _ink3)),
+              style: _num(13.0,
+                  color: on || fill != const Color(0xFFE3E6EA)
+                      ? Colors.white
+                      : _ink3)),
         ),
       );
     }
@@ -2467,6 +3006,8 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
           padding: slim
               ? const EdgeInsets.fromLTRB(16.0, 6.0, 10.0, 6.0)
               : const EdgeInsets.fromLTRB(16.0, 12.0, 12.0, 12.0),
+          // ตัดป้าย/สลิงที่ล้นตามขอบมนการ์ด
+          clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color: _panel,
             borderRadius: BorderRadius.circular(24.0),
@@ -2479,6 +3020,30 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
             ],
           ),
           child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              width: slim ? 0.0 : _ptCapSignK * 220.0 - 42.0,
+              height: slim ? 40.0 : 84.0,
+              // ภาพประกอบ = ป้ายแขวนของขั้น ชุดเดียวกับ hero หน้ากรอก (ผู้ใช้ 2026-12-10 "รูปประกอบเปลี่ยนเป็นป้าย")
+              // สลิงห้อยจากขอบบนการ์ด (เลยช่องว่างบน 12 ขึ้นไป ถูกตัดที่ขอบการ์ด) · ป้ายย่อ 85% (ผู้ใช้ 2026-12-10 "ป้ายเล็กไป" จาก 70%)
+              // หุบ (เลื่อนอยู่) = ไม่มีป้าย · ป้ายอยู่ซ้าย (ผู้ใช้ 2026-12-10 "เอาป้ายไว้ซ้าย")
+              child: slim
+                  ? null
+                  : Stack(clipBehavior: Clip.none, children: [
+                      Positioned(
+                        left: -16.0,
+                        top: -12.0,
+                        width: 220.0 * _ptCapSignK,
+                        height: (44.0 + 62.0) * _ptCapSignK,
+                        child: FittedBox(
+                          fit: BoxFit.fill,
+                          child: _ptSignFor(_speechStep, 220.0, cable: 44.0),
+                        ),
+                      ),
+                    ]),
+            ),
+            if (!slim) const SizedBox(width: 8.0),
             Expanded(
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -2523,24 +3088,21 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                                       style: _t(12.5, color: _ink3)),
                                   const SizedBox(height: 10.0),
                                   // แถวเลขหน้าในฟอร์ม + เส้นเชื่อม (กรมท่าเมื่อหน้าก่อนหน้ากรอกแล้ว)
-                                  SingleChildScrollView(
-                                    scrollDirection: Axis.horizontal,
-                                    child: Row(children: [
-                                      for (var k = 0;
-                                          k < shown.length;
-                                          k++) ...[
-                                        if (k > 0)
-                                          Container(
-                                            width: 10.0,
+                                  // ยืดเต็มความกว้าง: เส้นเชื่อมยืดตามพื้นที่ (ผู้ใช้ 2026-12-10 "stepper fill width")
+                                  Row(children: [
+                                    for (var k = 0; k < shown.length; k++) ...[
+                                      if (k > 0)
+                                        Expanded(
+                                          child: Container(
                                             height: 3.0,
                                             color: shown[k - 1].$2.$2
-                                                ? _blue
+                                                ? _green
                                                 : const Color(0xFFE3E6EA),
                                           ),
-                                        pageDot(k),
-                                      ],
-                                    ]),
-                                  ),
+                                        ),
+                                      pageDot(k),
+                                    ],
+                                  ]),
                                 ]),
                     ),
                   ]),
@@ -2551,18 +3113,435 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
               Text('$ok/$n', style: _num(15.0, color: _ink2)),
               const SizedBox(width: 8.0),
             ],
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 260),
-              curve: Curves.easeOutCubic,
-              width: slim ? 40.0 : 84.0,
-              height: slim ? 40.0 : 84.0,
-              // ภาพกระดาษปลาย stepper ของแผ่นกรอก (_StepPaper) · เปลี่ยนหน้า = พลิกแผ่นใหม่เข้ามา
-              // (ผู้ใช้ 2026-12-08 "เคยมี motion ที่ stepper ใน workflow panel")
-              child: const _PtPaperFill(),
-            ),
           ]),
         ),
       ),
+    );
+  }
+
+  /// แผ่นล่างแนะนำการย่อหน้ากรอก (ผู้ใช้ 2026-12-10 "เอาเป็น bottom sheet และเพิ่มปุ่มไม่ต้องแสดงอีก")
+  /// แสดงครั้งเดียวต่อการเปิดแอป · "ไม่ต้องแสดงอีก" = จำในเครื่อง ไม่แสดงอีกเลย
+  /// ภาพเคลื่อนไหว: หน้ากรอกเต็มจอ > แตะปุ่มย่อ > ย่อเป็นการ์ดล่างจอ > แตะการ์ด > กลับเต็มหน้า วนซ้ำ
+  Future<void> _ptPipHint() async {
+    if (!mounted || !_speechOpen || _ptWfMini.value || _ptPipHintDone) return;
+    const key = 'er_pt_pip_hint_off2';
+    try {
+      final pref = await SharedPreferences.getInstance();
+      if (pref.getBool(key) ?? false) return;
+    } catch (_) {}
+    if (!mounted || !_speechOpen) return;
+    _ptPipHintDone = true;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: _panel,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20.0))),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+            20.0, 8.0, 20.0, 12.0 + MediaQuery.paddingOf(ctx).bottom),
+        child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 36.0,
+                  height: 4.0,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDADCE0),
+                    borderRadius: BorderRadius.circular(100.0),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16.0),
+              Container(
+                height: 196.0,
+                decoration: BoxDecoration(
+                  color: _panelSoft,
+                  borderRadius: BorderRadius.circular(16.0),
+                ),
+                child: const Center(
+                    child: SizedBox(
+                        width: 200.0, height: 180.0, child: _PtPipStory())),
+              ),
+              const SizedBox(height: 16.0),
+              // UX writing (ผู้ใช้ 2026-12-10 "improve ux writing"): หัวบอกประโยชน์ · 3 ขั้นสั้น อ่านกวาดตาได้
+              Text('ดูข้อมูลผู้ป่วยระหว่างกรอกได้',
+                  style: _t(18.0, color: _inkTitle)),
+              const SizedBox(height: 12.0),
+              for (final (n, (lead, bold, tail)) in const [
+                ('แตะ ', 'ย่อหน้าต่างนี้', ' มุมขวาบน'),
+                ('ดูข้อมูลผู้ป่วยได้ตามปกติ ', 'สิ่งที่กรอกไว้ไม่หาย', ''),
+                ('แตะ', 'การ์ดล่างจอ', 'เมื่อพร้อมกรอกต่อ'),
+              ].indexed)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8.0),
+                  child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 22.0,
+                          child: Text('${n + 1}',
+                              style: _num(15.0, color: _blue)
+                                  .copyWith(height: 1.4)),
+                        ),
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(children: [
+                              TextSpan(text: lead),
+                              TextSpan(
+                                  text: bold,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w500,
+                                      color: _inkTitle)),
+                              TextSpan(text: tail),
+                            ]),
+                            style: _t(14.5, color: _ink2, height: 1.4),
+                          ),
+                        ),
+                      ]),
+                ),
+              const SizedBox(height: 12.0),
+              _Press(
+                radius: 100.0,
+                child: Material(
+                  color: _blue,
+                  borderRadius: BorderRadius.circular(100.0),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => Navigator.of(ctx).pop(),
+                    child: SizedBox(
+                      height: 48.0,
+                      child: Center(
+                        child: Text('เข้าใจแล้ว',
+                            style: _t(15.0, color: Colors.white)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4.0),
+              // ปุ่มรอง: ข้อความเปล่า ใต้ปุ่มหลัก
+              TextButton(
+                onPressed: () async {
+                  Navigator.of(ctx).pop();
+                  try {
+                    final pref = await SharedPreferences.getInstance();
+                    await pref.setBool(key, true);
+                  } catch (_) {}
+                },
+                style: TextButton.styleFrom(
+                    minimumSize: const Size.fromHeight(44.0)),
+                child: Text('ไม่ต้องแสดงอีก', style: _t(14.0, color: _ink2)),
+              ),
+            ]),
+      ),
+    );
+  }
+
+  /// hero ของหน้ากรอกขั้น (มือถือ) = ป้ายแขวนของขั้น (ผู้ใช้ 2026-12-10 "เอาป้ายไปเป็น hero")
+  /// พื้นเทาอ่อนแบบกล่อง hero หน้าแนะนำแท็บเล็ต เต็มกว้าง · สลิงห้อยจากขอบบนจอ · ไอคอนขั้นจางมุมขวาล่าง
+  /// ปุ่มกลับ/ย่อ วงขาวบนพื้นอ่อน · แตะป้าย = เลือกขั้น
+  /// มือถือ: ข้ามหน้าแนะนำของขั้น เข้าหน้ากรอกเลย (การ์ดในเมนูตรวจรักษาบอกเนื้อหาแล้ว)
+  /// (ผู้ใช้ 2026-12-10 "skip หน้านี้ไปเลย") · พยาบาลสั่งการรักษาแทน = คงหน้าแนะนำ (ต้องระบุแพทย์ผู้สั่งก่อน)
+  void _ptSkipIntro() {
+    void tryGo([int left = 6]) {
+      if (!mounted || !_speechOpen) return;
+      final seq = _wfReady ? _uiSeq : const <ErUiBlock>[];
+      if (seq.length < 2) {
+        if (left > 0) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => tryGo(left - 1));
+        }
+        return;
+      }
+      if (!_ptWfOnIntro) return;
+      if (_steps[_speechStep].$2 == 'สั่งการรักษา' &&
+          ErSession.instance.isNurse) {
+        return;
+      }
+      _pageGo(seq, 1);
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => tryGo());
+  }
+
+  /// อยู่หน้าแนะนำของขั้น (บล็อก brief intro) หรือยัง
+  bool get _ptWfOnIntro {
+    final seq = _uiSeq;
+    if (_uiIdx < 0 || _uiIdx >= seq.length) return true;
+    final b = seq[_uiIdx];
+    return b.type == ErUiType.brief && b.data['intro'] == true;
+  }
+
+  /// ภาพประกอบของการ์ดฟอร์มในขั้นนั้น (ใช้เป็น hero ตอนเข้าขั้นแล้ว) · ไม่มี = ใช้ป้ายต่อ
+  String? _ptWfArt(String label) => switch (label) {
+        'ประวัติ HPI' => 'assets/images/er_hpi_doctor.png',
+        'วินิจฉัย' => 'assets/images/er_dx_doctor_t.png',
+        'หัตถการ' => 'assets/images/er_hero_nurse_act.png',
+        'สังเกตอาการ' => 'assets/images/er_obs_bed.png',
+        _ => null,
+      };
+
+  /// stepper หน้าของขั้นใน hero (ผู้ใช้ 2026-12-10 "add stepper"): ชุดเดียวกับในแคปซูลย่อ (_wfStepperMeta)
+  /// วงเลข + เส้นเชื่อม · หน้านี้/กรอกแล้ว = กรมท่า · หน้านี้มีวงฟ้าอ่อนรอบ · ท้ายสุด = หน้าสรุป · แตะ = ไปหน้านั้น
+  Widget _ptWfStepper() {
+    final seq = _wfReady ? _uiSeq : const <ErUiBlock>[];
+    final shown =
+        seq.isEmpty ? const <(int, (String, bool))>[] : _wfStepperMeta(seq);
+    if (shown.length < 2) return const SizedBox.shrink();
+    final cur = _pageAt(seq);
+    final here = math.max(0, shown.indexWhere((x) => x.$1 == cur));
+    // ตามภาพอ้างอิง: แคปซูลกรมท่ายืดจากหน้าแรกถึงหน้าที่อยู่ (ปลายแคปซูล = หน้าที่อยู่ จุดขาวกลาง)
+    // สถานะในแคปซูล (ผู้ใช้ 2026-12-10): กรอกครบ = จุดขาว · ยังขาด = จุดส้ม · กำลังกรอก = จุดขาวที่ปลาย
+    // หน้าที่ยังไม่ถึง = จุดเทานอกแคปซูล · แตะจุด = ไปหน้านั้น
+    const gap = 20.0, h = 20.0;
+    final n = shown.length;
+    return SizedBox(
+      width: (n - 1) * gap + h,
+      height: 28.0,
+      child: Stack(alignment: Alignment.centerLeft, children: [
+        // แคปซูลสีเดียวทั้งแท่งแบบภาพอ้างอิง สีบอกสถานะรวมของหน้าที่ผ่านมา (ผู้ใช้ 2026-12-10):
+        // มีหน้าที่ผ่านแล้วยังขาด = ส้ม · ทุกหน้าถึงตอนนี้กรอกครบ = เขียว · กำลังกรอก = กรมท่า
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+          width: here * gap + h,
+          height: h,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(100.0),
+            color:
+                [for (var k = 0; k < here; k++) shown[k].$2.$2].contains(false)
+                    ? const Color(0xFFF29900)
+                    : [for (var k = 0; k <= here; k++) shown[k].$2.$2]
+                            .every((x) => x)
+                        ? _green
+                        : _blue,
+          ),
+        ),
+        for (var k = 0; k < n; k++)
+          Positioned(
+            left: k * gap + h / 2 - 14.0,
+            top: 0.0,
+            width: 28.0,
+            height: 28.0,
+            child: Tooltip(
+              message: k == here
+                  ? 'กำลังกรอก'
+                  : shown[k].$2.$2
+                      ? 'กรอกครบ'
+                      : k < here
+                          ? 'ยังขาด'
+                          : 'ยังไม่ได้กรอก',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  _pageGo(seq, shown[k].$1);
+                },
+                child: Center(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 260),
+                    width: k > here
+                        ? 7.0
+                        : (k < here && !shown[k].$2.$2 ? 7.0 : 5.5),
+                    height: k > here
+                        ? 7.0
+                        : (k < here && !shown[k].$2.$2 ? 7.0 : 5.5),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: k > here ? const Color(0xFFCDD2DA) : Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+
+  /// ชื่อ + คำบรรยายบน hero ตามหน้าที่อยู่ (ผู้ใช้ 2026-12-10 "title hero ให้เปลี่ยนไปตาม step")
+  /// หน้าสรุป = "สรุปก่อนบันทึก" · ขั้นที่มีหลายหน้า = ชื่อหน้านั้น · หน้าเดียว = ชื่อขั้น
+  (String, String) _ptWfHeroText(String label) {
+    const fill = 'กรุณากรอกข้อมูลให้ครบถ้วนถูกต้อง';
+    final seq = _wfReady ? _uiSeq : const <ErUiBlock>[];
+    if (seq.isEmpty || _uiIdx < 0 || _uiIdx >= seq.length) {
+      return (_stepShown(label), fill);
+    }
+    final b = seq[_uiIdx];
+    if (b.type == ErUiType.nextStep && b.data['review'] == true) {
+      final missing = [
+        for (final l in _stepLabels(_speechStep))
+          if (!_fieldDone(_speechStep, l)) l
+      ];
+      return (
+        'สรุปก่อนบันทึก',
+        missing.isEmpty
+            ? 'ตรวจทานข้อมูล${_stepShown(label)} แตะรายการเพื่อแก้'
+            : 'ยังขาด ${missing.length} ช่อง แตะรายการเพื่อกรอก'
+      );
+    }
+    final shown = _wfStepperMeta(seq);
+    final forms = shown.length - 1;
+    final cur = _pageAt(seq);
+    final here = shown.indexWhere((x) => x.$1 == cur);
+    if (forms > 1 && here >= 0) return (shown[here].$2.$1, fill);
+    return (_stepShown(label), fill);
+  }
+
+  Widget _ptWfHero(double top, String title, VoidCallback toggle) {
+    final label = _steps[_speechStep].$2;
+    final sol = _solarSteps[label];
+    // เข้าขั้นแล้ว (พ้นหน้าแนะนำ) = hero เปลี่ยนจากป้ายเป็นภาพของการ์ดฟอร์ม + ชื่อขั้น
+    // (ผู้ใช้ 2026-12-10 "เวลาเข้า step ให้เปลี่ยน Hero ตามรูปการ์ด")
+    final art = _ptWfOnIntro ? null : _ptWfArt(label);
+    Widget roundBtn(IconData ic, VoidCallback onTap) => _Press(
+          radius: 100.0,
+          child: GestureDetector(
+            onTap: onTap,
+            child: Container(
+              width: 44.0,
+              height: 44.0,
+              decoration: BoxDecoration(
+                color: _panel,
+                shape: BoxShape.circle,
+                border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+              ),
+              child: Icon(ic, size: 22.0, color: _inkTitle),
+            ),
+          ),
+        );
+    final barTop = top + 8.0;
+    // ป้ายอยู่ใต้แถวปุ่ม: แผ่นป้ายเริ่มที่ barTop + 56 · สลิงยาวขึ้นไปถึงขอบบนจอ
+    final cable = barTop + 56.0;
+    // ภาพการ์ด = hero แบบหน้าย่อย (ภาพใหญ่ขวาล่าง อยู่หลังแถวปุ่ม · ชื่อใหญ่ซ้ายล่าง) สูงเท่า hero หน้าย่อย
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+      height: art == null ? cable + 50.0 + 20.0 : barTop + 44.0 + 92.0,
+      clipBehavior: Clip.hardEdge,
+      decoration: const BoxDecoration(
+        color: _panelSoft,
+        border: Border(bottom: BorderSide(color: _line)),
+      ),
+      child: Stack(clipBehavior: Clip.none, children: [
+        if (art == null)
+          Positioned(
+            right: -4.0,
+            bottom: -30.0,
+            child: IgnorePointer(
+              child: sol != null
+                  ? _SolarIcon('',
+                      size: 112.0,
+                      color: _blue.withValues(alpha: 0.1),
+                      paths: sol.$2)
+                  : Icon(_steps[_speechStep].$1,
+                      size: 112.0, color: _blue.withValues(alpha: 0.1)),
+            ),
+          ),
+        Positioned.fill(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 280),
+            switchInCurve: Curves.easeOutCubic,
+            child: art == null
+                ? Stack(key: const ValueKey('wf-hero-sign'), children: [
+                    Positioned(
+                      left: 16.0,
+                      top: 0.0,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _ptStepSheet,
+                        child: _ptSignFor(_speechStep, 300.0, cable: cable),
+                      ),
+                    ),
+                  ])
+                : Stack(key: ValueKey('wf-hero-$art'), children: [
+                    // ภาพการ์ดชิดขวาล่างของ hero
+                    Positioned(
+                      right: -20.0,
+                      bottom: -22.0,
+                      width: 170.0,
+                      height: 136.0,
+                      child: IgnorePointer(
+                        child: Image.asset(art,
+                            fit: BoxFit.contain,
+                            alignment: Alignment.bottomRight,
+                            filterQuality: FilterQuality.medium),
+                      ),
+                    ),
+                    // ชื่อขั้นเป็นหัวเรื่องธรรมดา ไม่มีลูกศร ⌄ แบบปุ่มเลือก (ผู้ใช้ 2026-12-10)
+                    // ชื่อขั้นกลางแนวตั้งในช่วงใต้แถวปุ่มถึงขอบล่าง hero (ผู้ใช้ "alignment แปลก")
+                    Positioned(
+                      left: 16.0,
+                      right: 150.0,
+                      top: barTop + 44.0,
+                      bottom: 0.0,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        // ชื่อขั้น + คำบรรยาย (ผู้ใช้ 2026-12-10)
+                        child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(_ptWfHeroText(label).$1,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _t(26.0,
+                                          color: _inkTitle,
+                                          weight: FontWeight.w700)
+                                      .copyWith(height: 1.2)),
+                              const SizedBox(height: 4.0),
+                              Text(_ptWfHeroText(label).$2,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _t(13.5, color: _ink3)),
+                            ]),
+                      ),
+                    ),
+                  ]),
+          ),
+        ),
+        Positioned(
+          left: 16.0,
+          right: 16.0,
+          top: barTop,
+          height: 44.0,
+          child: Row(children: [
+            roundBtn(Icons.close_rounded, _closeSpeech),
+            const Spacer(),
+            // ย่อ = ไปดูหน้าอื่นระหว่างกรอก (แคปซูลลอย) · ขยาย = กลับมากรอกต่อ
+            // ปุ่มไอคอนอย่างเดียว วงเดียวกับปุ่มปิด (ผู้ใช้ 2026-12-10 "เอา text ออก") · ชื่อปุ่มอยู่ใน tooltip
+            ValueListenableBuilder<bool>(
+              valueListenable: _ptWfMini,
+              builder: (context, mini, _) => Tooltip(
+                message: mini ? 'กรอกต่อ' : 'ย่อหน้าต่างนี้',
+                child: _Press(
+                  radius: 100.0,
+                  child: GestureDetector(
+                    onTap: toggle,
+                    child: Container(
+                      width: 44.0,
+                      height: 44.0,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: _panel,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                            color: const Color(0xFFDADCE0), width: 0.5),
+                      ),
+                      child: const SizedBox.square(
+                          dimension: 22.0,
+                          child: CustomPaint(
+                              painter: _PtPipMobileIcon(_inkTitle))),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      ]),
     );
   }
 
@@ -2583,107 +3562,53 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
       setState(() {});
     }
 
-    return Material(
-      color: _panel,
-      clipBehavior: Clip.antiAlias,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20.0))),
-      elevation: 12.0,
-      shadowColor: const Color(0x55000A2E),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        // หัวแผ่น: ขีดจับ · ปิด · ชื่อขั้น (แตะ = เลือกขั้น) · ย่อ/ขยาย · ลากขึ้นลง = ขยาย/ย่อ
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onVerticalDragEnd: (d) {
-            final v = d.primaryVelocity ?? 0.0;
-            if (v > 150.0 && !_ptWfMini.value) toggle();
-            if (v < -150.0 && _ptWfMini.value) toggle();
-          },
-          onTap: () {
-            if (_ptWfMini.value) toggle();
-          },
-          child: Container(
-            height: _PtWfHead.h,
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: _line)),
-            ),
-            child: Column(children: [
-              const SizedBox(height: 6.0),
-              Container(
-                width: 36.0,
-                height: 4.0,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFDADCE0),
-                  borderRadius: BorderRadius.circular(100.0),
-                ),
-              ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                  child: Row(children: [
-                    _topIcon(Icons.close_rounded, false, _closeSpeech),
-                    const SizedBox(width: 6.0),
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: _ptStepSheet,
-                        child: Row(children: [
-                          Flexible(
-                            child: Text(title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: _t(17.0, color: _inkTitle)),
+    // หน้าเต็มจอ: ไม่มีมุมมน/ขีดจับ · หัวหน้าเว้นแถบสถานะ · ปุ่มซ้าย = ย้อนกลับ
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.dark,
+        child: Material(
+          color: _panel,
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            // page structure แบบหน้าย่อยของมือถือ (ผู้ใช้ 2026-12-10 "page structure"):
+            // hero กรมท่า = ปุ่มกลับ · ปุ่มย่อ · ชื่อขั้นใหญ่ (แตะ = เลือกขั้น) · ไอคอนขั้นจาง ๆ มุมขวาล่าง
+            _ptWfHero(top, title, toggle),
+            Expanded(
+              // เว้นแถบ home ให้ปุ่ม footer ของฟอร์ม (ลอยทับเนื้อหา)
+              child: Padding(
+                padding: EdgeInsets.only(bottom: inset),
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeTop: true,
+                  removeBottom: true,
+                  child: !_wfReady
+                      ? const SizedBox.expand()
+                      : Stack(children: [
+                          Positioned.fill(
+                            child: IgnorePointer(
+                                child: SizedBox(key: _wfPanelKey)),
                           ),
-                          const SizedBox(width: 4.0),
-                          const Icon(Icons.expand_more_rounded,
-                              size: 22.0, color: _ink2),
+                          Positioned.fill(
+                              child: _accPane != null
+                                  ? (_mcPaneOn
+                                      ? KeyedSubtree(
+                                          key: _accPane!.key,
+                                          child: _mcTabBody(edit: true))
+                                      : _accPane!)
+                                  : (_tplOn ? _tplBody() : _clyGuideBody())),
+                          // stepper จุดเหนือปุ่มล่าง (ผู้ใช้ 2026-12-10 ภาพอ้างอิง onboarding dots)
+                          if (_accPane == null && !_tplOn)
+                            Positioned(
+                              left: 0.0,
+                              right: 0.0,
+                              bottom: _wfFootH - 6.0,
+                              child: Center(child: _ptWfStepper()),
+                            ),
                         ]),
-                      ),
-                    ),
-                    // ย่อ = ไปดูหน้าอื่นระหว่างกรอก · ขยาย = กลับมากรอกต่อ
-                    ValueListenableBuilder<bool>(
-                      valueListenable: _ptWfMini,
-                      builder: (context, mini, _) => _topIcon(
-                          mini
-                              ? Icons.open_in_full_rounded
-                              : Icons.close_fullscreen_rounded,
-                          false,
-                          toggle),
-                    ),
-                  ]),
                 ),
               ),
-            ]),
-          ),
-        ),
-        Expanded(
-          // เว้นแถบ home ให้ปุ่ม footer ของฟอร์ม (ลอยทับเนื้อหา)
-          child: Padding(
-            padding: EdgeInsets.only(bottom: inset),
-            child: MediaQuery.removePadding(
-              context: context,
-              removeTop: true,
-              removeBottom: true,
-              child: !_wfReady
-                  ? const SizedBox.expand()
-                  : Stack(children: [
-                      Positioned.fill(
-                        child: IgnorePointer(child: SizedBox(key: _wfPanelKey)),
-                      ),
-                      Positioned.fill(
-                          child: _accPane != null
-                              ? (_mcPaneOn
-                                  ? KeyedSubtree(
-                                      key: _accPane!.key,
-                                      child: _mcTabBody(edit: true))
-                                  : _accPane!)
-                              : (_tplOn ? _tplBody() : _clyGuideBody())),
-                    ]),
             ),
-          ),
-        ),
-      ]),
-    );
+          ]),
+        ));
   }
 
   bool get _portrait => MediaQuery.sizeOf(context).width < _ptBreak;
@@ -3580,29 +4505,64 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
     }
 
     return ColoredBox(
-      color: _detailTab == _ptHxPage ? _panel : _ptPageGrey,
-      // หัวค้างไม่ทับเนื้อหา: absorber วัดความสูงหัวที่เห็นจริง → เว้นบนเนื้อหาเท่านั้น
-      child: NestedScrollView(
-        headerSliverBuilder: (context, inner) => [
-          SliverOverlapAbsorber(
-            handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
-            sliver: SliverPersistentHeader(
-              pinned: true,
-              delegate: _PtHeroDelegate(minH, maxH, hero),
-            ),
+        color: _detailTab == _ptHxPage ? _panel : _ptPageGrey,
+        // เลื่อนในหน้าย่อย = สัญญาณเดียวกับหน้าหลัก: ลากอยู่ = แคปซูลกำลังกรอก/แถบล่างหุบ · หยุด = กางกลับ
+        // (ผู้ใช้ 2026-12-10 "มันไม่ compact ตอน scroll")
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (n) {
+            if (n.metrics.axis != Axis.vertical) return false;
+            if (n is ScrollUpdateNotification &&
+                n.dragDetails != null &&
+                (n.scrollDelta ?? 0.0).abs() > 2.0) {
+              _ptDetBarShow?.cancel();
+              _ptDetBarHide.value = true;
+            } else if (n is ScrollEndNotification) {
+              _ptDetBarShow?.cancel();
+              _ptDetBarShow = Timer(const Duration(milliseconds: 450),
+                  () => _ptDetBarHide.value = false);
+            }
+            return false;
+          },
+          child: NestedScrollView(
+            headerSliverBuilder: (context, inner) => [
+              SliverOverlapAbsorber(
+                handle:
+                    NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                sliver: SliverPersistentHeader(
+                  pinned: true,
+                  delegate: _PtHeroDelegate(minH, maxH, hero),
+                ),
+              ),
+            ],
+            body: Builder(
+                builder: (context) => _PtOverlapPad(
+                      handle: NestedScrollView.sliverOverlapAbsorberHandleFor(
+                          context),
+                      child: MediaQuery.removePadding(
+                          context: context,
+                          removeTop: true,
+                          // bottom padding principle: แคปซูลกำลังกรอกลอยล่างจอ = เพิ่มระยะล่างของเนื้อหาในตัวเลื่อน
+                          // (ผ่าน MediaQuery.padding ที่หน้าย่อยใช้เว้นท้ายอยู่แล้ว) ไม่หดกรอบ = เนื้อหาเลื่อนลอดใต้แคปซูลได้
+                          // แต่เลื่อนสุดแล้วท้ายสุดอยู่เหนือแคปซูล (ผู้ใช้ 2026-12-10 "ไม่ควรบังแบบนี้")
+                          child: ValueListenableBuilder<bool>(
+                            valueListenable: _ptWfMini,
+                            builder: (context, mini, child) {
+                              final mq = MediaQuery.of(context);
+                              return MediaQuery(
+                                data: mq.copyWith(
+                                    padding: mq.padding.copyWith(
+                                        bottom: mq.padding.bottom +
+                                            (_speechOpen && mini
+                                                ? 112.0
+                                                : 0.0))),
+                                child: child!,
+                              );
+                            },
+                            child: _PtSubHeroScope(child: body),
+                          )),
+                    )),
           ),
-        ],
-        body: Builder(
-            builder: (context) => _PtOverlapPad(
-                  handle:
-                      NestedScrollView.sliverOverlapAbsorberHandleFor(context),
-                  child: MediaQuery.removePadding(
-                      context: context,
-                      removeTop: true,
-                      child: _PtSubHeroScope(child: body)),
-                )),
-      ),
-    );
+        ));
   }
 
   Widget _ptVitalsCompact() {
@@ -6470,11 +7430,6 @@ class _PtNoLeftClip extends CustomClipper<Rect> {
   bool shouldReclip(_PtNoLeftClip old) => false;
 }
 
-/// ความสูงหัวแผ่นกรอก workflow มือถือ (ขีดจับ + แถวชื่อขั้น) = ความสูงตอนย่อ (ไม่รวมขอบล่างเครื่อง)
-class _PtWfHead {
-  static const double h = 66.0;
-}
-
 /// กระดาษในการ์ดกำลังบันทึก (ผู้ใช้ 2026-12-08): ชุดเดียวกับกระดาษปลาย stepper (_PaperLayerPainter)
 /// เข้ามา = มุมขวาล่างพับขึ้น (ท่าเดิม) · จากนั้นวนเติมบรรทัด skeleton ทีละเส้น แล้วจางเริ่มใหม่
 /// ไม่สลับแผ่น
@@ -7467,8 +8422,7 @@ extension _TabsPortraitHistoryPart on _ErFlowHomeWidgetState {
                       size: 14.0, color: Colors.white),
                 ),
                 const SizedBox(width: 5.0),
-                Text('สรุปโดย AI',
-                    style: _t(12.0, color: _ink2)),
+                Text('สรุปโดย AI', style: _t(12.0, color: _ink2)),
               ]),
             ),
           ),
@@ -8322,4 +9276,421 @@ class _PtOverlapPadState extends State<_PtOverlapPad> {
   @override
   Widget build(BuildContext context) =>
       Padding(padding: EdgeInsets.only(top: _pad), child: widget.child);
+}
+
+/// appear ของการ์ดเมนูตรวจรักษา: ลอยขึ้น [lift] แบบสปริง + ขยายจาก 0.94 + จางเข้า หลัง [delay] ms
+class _PtRise extends StatefulWidget {
+  const _PtRise(
+      {super.key,
+      required this.child,
+      this.delay = 0,
+      this.lift = 120.0,
+      this.play = true,
+      this.closeDelay});
+  final Widget child;
+  final int delay;
+  final bool play;
+
+  /// ระยะรอก่อนจมลงตอนปิดเมนู (คำนวณตอนปิด ตามหน้าที่ปัดอยู่) · null = ไม่เล่นตอนปิด
+  final int Function()? closeDelay;
+  final double lift;
+  @override
+  State<_PtRise> createState() => _PtRiseState();
+}
+
+class _PtRiseState extends State<_PtRise> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 520));
+  bool _closing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ptAddOpen.addListener(_onOpen);
+    // สร้างใหม่ตอนเมนูปิดอยู่ (เช่น กลับจากแผ่นกรอก) = ซ่อนไว้ ไม่ค้างบนจอ
+    if (!_ptAddOpen.value) return;
+    if (!widget.play) {
+      _c.value = 1.0;
+      return;
+    }
+    Future.delayed(Duration(milliseconds: widget.delay), () {
+      if (mounted) _c.forward();
+    });
+  }
+
+  // ปิดเมนู = เล่นย้อน (easeOutBack ย้อน = ยกขึ้นนิดแล้วจมลง) สั้นกว่าตอนเปิด
+  void _onOpen() {
+    if (_ptAddOpen.value || widget.closeDelay == null) return;
+    // จมลงตรง ๆ เร่งออก (ไม่ยกขึ้นก่อน) · จางช่วงท้าย · ย่อ 0.94 กลับ = ย้อนท่าตอนเปิด
+    Future.delayed(Duration(milliseconds: widget.closeDelay!()), () {
+      if (mounted) {
+        setState(() => _closing = true);
+        _c.animateBack(0.0,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeInCubic);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _ptAddOpen.removeListener(_onOpen);
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _c,
+        builder: (context, child) {
+          final t = _c.value;
+          final y = _closing ? t : Curves.easeOutBack.transform(t);
+          return Opacity(
+            opacity: _closing
+                ? (t / 0.5).clamp(0.0, 1.0)
+                : Curves.easeOut.transform((t / 0.35).clamp(0.0, 1.0)),
+            child: Transform.translate(
+              offset: Offset(0.0, widget.lift * (1.0 - y)),
+              child: Transform.scale(
+                  scale: 0.94 + 0.06 * Curves.easeOutCubic.transform(t),
+                  alignment: Alignment.bottomCenter,
+                  child: child),
+            ),
+          );
+        },
+        child: RepaintBoundary(child: widget.child),
+      );
+}
+
+/// Material Symbols Rounded "picture_in_picture" (FILL 0, wght 400) วาดจาก path ต้นฉบับ
+/// (ผู้ใช้ 2026-12-10 "icon picture in picture") · viewBox 0 -960 960 960
+/// จอนอนมุมมน 80 เจาะใน · กล่องจอย่อมุมขวาบน มุม 40 เจาะใน
+class _PtPipMobileIcon extends CustomPainter {
+  const _PtPipMobileIcon(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final k = size.width / 960.0;
+    Rect r(double l, double t, double rr, double b) =>
+        Rect.fromLTRB(l * k, (t + 960.0) * k, rr * k, (b + 960.0) * k);
+    final path = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRRect(RRect.fromRectAndRadius(
+          r(80.0, -800.0, 880.0, -160.0), Radius.circular(80.0 * k)))
+      ..addRect(r(160.0, -720.0, 800.0, -240.0))
+      ..addRRect(RRect.fromRectAndRadius(
+          r(440.0, -680.0, 760.0, -440.0), Radius.circular(40.0 * k)))
+      ..addRect(r(520.0, -600.0, 680.0, -520.0));
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_PtPipMobileIcon old) => old.color != color;
+}
+
+/// ภาพเคลื่อนไหวในหน้าต่างแนะนำการย่อ: มือถือ > หน้ากรอก (กล่องขาว) morph จากเต็มจอเป็นการ์ดล่างจอแล้วกลับ
+class _PtPipStory extends StatefulWidget {
+  const _PtPipStory();
+  @override
+  State<_PtPipStory> createState() => _PtPipStoryState();
+}
+
+class _PtPipStoryState extends State<_PtPipStory>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 6400))
+    ..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (context, _) =>
+              CustomPaint(painter: _PtPip3DPainter(_c.value)),
+        ),
+      );
+}
+
+/// ฉาก 3 มิติจริงของภาพแนะนำการย่อ (ผู้ใช้ 2026-12-10 "มิติปลอม ต้องของจริง"):
+/// จุดทุกจุดผ่านกล้อง perspective (Matrix4) แล้วหารด้วย w · ผนังข้างของกล่องมน = รูปสี่เหลี่ยมต่อขอบ
+/// ซ่อนผนังที่หันหนีกล้อง (ทิศการวนของรูปบนจอ) · ลงแสงตามทิศผนัง · หน้าบนวาดด้วย canvas.transform
+/// (perspective จริงบนระนาบ) แล้วใช้ตัววาดหน้าจอ/การ์ดเดิมวาดเนื้อบนหน้านั้น
+class _PtPip3DPainter extends CustomPainter {
+  const _PtPip3DPainter(this.t);
+  final double t;
+
+  static const double _w = 96.0, _h = 164.0, _d = 12.0;
+
+  static double _seg(double t, double a, double b) =>
+      ((t - a) / (b - a)).clamp(0.0, 1.0);
+
+  /// ขอบกล่องมนในระนาบ xy (ตามเข็มนาฬิกาบนจอ y ลง) · [n] จุดต่อมุม
+  static List<Offset> _outline(Rect r, double rad, {int n = 6}) {
+    final out = <Offset>[];
+    final cs = [
+      (Offset(r.right - rad, r.top + rad), -math.pi / 2),
+      (Offset(r.right - rad, r.bottom - rad), 0.0),
+      (Offset(r.left + rad, r.bottom - rad), math.pi / 2),
+      (Offset(r.left + rad, r.top + rad), math.pi),
+    ];
+    for (final (c, a0) in cs) {
+      for (var i = 0; i <= n; i++) {
+        final a = a0 + (math.pi / 2) * i / n;
+        out.add(c + Offset(math.cos(a), math.sin(a)) * rad);
+      }
+    }
+    return out;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shrink = Curves.easeInOutCubic.transform(_seg(t, 0.26, 0.48));
+    final grow = Curves.easeInOutCubic.transform(_seg(t, 0.80, 0.98));
+    final p = shrink * (1.0 - grow);
+
+    // กล้อง: เลื่อนจุดกลางเครื่องมากลางภาพ · perspective · เอนหลัง · หมุนในระนาบ
+    final cam = Matrix4.identity()
+      ..translate(size.width / 2, size.height / 2 - 6.0)
+      ..setEntry(3, 2, 0.0024)
+      ..rotateX(-0.72)
+      ..rotateZ(-0.58)
+      ..scale(1.06)
+      ..translate(-_w / 2, -_h / 2);
+    final m = cam.storage;
+    Offset pr(double x, double y, double z) {
+      final w = m[3] * x + m[7] * y + m[11] * z + m[15];
+      return Offset((m[0] * x + m[4] * y + m[8] * z + m[12]) / w,
+          (m[1] * x + m[5] * y + m[9] * z + m[13]) / w);
+    }
+
+    // แสงจากซ้ายบนหน้า (ทิศในพื้นที่วัตถุ ก่อนหมุนกล้อง)
+    double light(Offset n) {
+      final l = const Offset(-0.55, -0.35);
+      final d = (n.dx * l.dx + n.dy * l.dy) / l.distance;
+      return (0.5 + 0.5 * d).clamp(0.0, 1.0);
+    }
+
+    // กล่องมนหนาจริง: ผนัง (เฉพาะที่หันหากล้อง) + หน้าบน (เนื้อวาดด้วยตัววาด [face])
+    void box(Rect r, double rad, double zBase, double depth, Color wallDark,
+        Color wallLight, Color top, void Function(Canvas, Size)? face) {
+      final o = _outline(r, rad);
+      final zt = zBase - depth;
+      for (var i = 0; i < o.length; i++) {
+        final a = o[i], b = o[(i + 1) % o.length];
+        final q = [
+          pr(a.dx, a.dy, zBase),
+          pr(b.dx, b.dy, zBase),
+          pr(b.dx, b.dy, zt),
+          pr(a.dx, a.dy, zt)
+        ];
+        // ทิศการวนบนจอ: หันหากล้อง = พื้นที่มีเครื่องหมายเดียวกับหน้าบน (หน้าบนวนตามเข็ม)
+        var area = 0.0;
+        for (var k = 0; k < 4; k++) {
+          final u = q[k], v = q[(k + 1) % 4];
+          area += u.dx * v.dy - v.dx * u.dy;
+        }
+        if (area <= 0.0) continue;
+        final e = b - a;
+        final n = Offset(e.dy, -e.dx) / (e.distance == 0 ? 1.0 : e.distance);
+        final path = Path()..addPolygon(q, true);
+        canvas.drawPath(
+            path,
+            Paint()
+              ..color = Color.lerp(wallDark, wallLight, light(n))!
+              ..isAntiAlias = true);
+        canvas.drawPath(
+            path,
+            Paint()
+              ..color = Color.lerp(wallDark, wallLight, light(n))!
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 0.6);
+      }
+      // หน้าบน: วาดในระนาบ z = zt ผ่าน perspective จริง
+      canvas.save();
+      canvas.transform((cam.clone()..translate(0.0, 0.0, zt)).storage);
+      final rr = RRect.fromRectAndRadius(r, Radius.circular(rad));
+      canvas.drawRRect(rr, Paint()..color = top);
+      if (face != null) {
+        canvas.save();
+        canvas.clipRRect(rr);
+        canvas.translate(r.left, r.top);
+        face(canvas, r.size);
+        canvas.restore();
+      }
+      canvas.restore();
+    }
+
+    // เงาบนโต๊ะ (z = 0)
+    canvas.save();
+    canvas.transform(cam.storage);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            const Rect.fromLTWH(4.0, 6.0, _w, _h), const Radius.circular(20.0)),
+        Paint()
+          ..color = const Color(0x38000A2E)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12.0));
+    canvas.restore();
+
+    // ตัวเครื่อง: กรอบกรมท่า + จอ
+    const inset = 5.0;
+    box(
+        const Rect.fromLTWH(0, 0, _w, _h),
+        18.0,
+        0.0,
+        _d,
+        const Color(0xFF0B1A52),
+        const Color(0xFF3550B0),
+        const Color(0xFF243B8F), (c, sz) {
+      final scr = RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+              inset, inset, sz.width - inset * 2, sz.height - inset * 2),
+          const Radius.circular(13.0));
+      c.save();
+      c.clipRRect(scr);
+      c.translate(inset, inset);
+      const _PtPipScreenPainter().paint(c, scr.outerRect.size);
+      c.restore();
+    });
+
+    // การ์ดหน้ากรอก: เต็มจอ (ติดจอ) > ย่อเป็นการ์ดล่าง (ลอยขึ้นจากจอ)
+    final full = Rect.fromLTWH(inset, inset, _w - inset * 2, _h - inset * 2);
+    final compact = Rect.fromLTWH(10.0, _h - 34.0, _w - 20.0, 22.0);
+    final r = Rect.lerp(full, compact, p)!;
+    final lift = 0.5 + 12.0 * p;
+    final zScreen = -_d;
+    // เงาการ์ดบนจอ: ฟุ้งและห่างขึ้นตามระยะลอย
+    canvas.save();
+    canvas
+        .transform((cam.clone()..translate(0.0, 0.0, zScreen - 0.05)).storage);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(r.shift(Offset(lift * 0.4, lift * 0.7)),
+            const Radius.circular(10.0)),
+        Paint()
+          ..color = Color.fromRGBO(0, 10, 46, 0.10 + 0.16 * p)
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 2.0 + 5.0 * p));
+    canvas.restore();
+    box(
+        r,
+        12.0 - 4.0 * p,
+        zScreen - lift,
+        2.5,
+        const Color(0xFFB4BED0),
+        const Color(0xFFE6EAF1),
+        Colors.white,
+        (c, sz) => _PtPipCardPainter(p, t).paint(c, sz));
+  }
+
+  @override
+  bool shouldRepaint(_PtPip3DPainter old) => old.t != t;
+}
+
+/// หน้าจอเครื่อง: หน้าผู้ป่วย (โครงร่างการ์ด)
+class _PtPipScreenPainter extends CustomPainter {
+  const _PtPipScreenPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    const skel = Color(0xFFE3E7EE);
+    canvas.drawRect(
+        Offset.zero & size, Paint()..color = const Color(0xFFF4F6FA));
+    final s = Paint()..color = skel;
+    const l = 7.0;
+    final w = size.width - 14.0;
+    canvas.drawCircle(const Offset(l + 8.0, 16.0), 7.0, s);
+    canvas.drawRRect(
+        RRect.fromLTRBR(
+            l + 20.0, 12.0, l + w - 8.0, 16.0, const Radius.circular(3.0)),
+        s);
+    canvas.drawRRect(
+        RRect.fromLTRBR(
+            l + 20.0, 20.0, l + w - 28.0, 24.0, const Radius.circular(3.0)),
+        s);
+    for (var i = 0; i < 4; i++) {
+      final y = 34.0 + i * 24.0;
+      canvas.drawRRect(
+          RRect.fromLTRBR(
+              l, y, l + (w - 6) / 2, y + 18.0, const Radius.circular(5.0)),
+          Paint()..color = Colors.white);
+      canvas.drawRRect(
+          RRect.fromLTRBR(
+              l + (w + 6) / 2, y, l + w, y + 18.0, const Radius.circular(5.0)),
+          Paint()..color = Colors.white);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PtPipScreenPainter old) => false;
+}
+
+/// หน้าการ์ดหน้ากรอก: เนื้อหน้ากรอก (จางตอนย่อ) · เนื้อการ์ดล่างจอ (โผล่ตอนย่อ) · วงนิ้วแตะ
+class _PtPipCardPainter extends CustomPainter {
+  const _PtPipCardPainter(this.p, this.t);
+  final double p, t;
+
+  static double _seg(double t, double a, double b) =>
+      ((t - a) / (b - a)).clamp(0.0, 1.0);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const navy = Color(0xFF14309E);
+    const skel = Color(0xFFE3E7EE);
+    final w = size.width, h = size.height;
+    final fo = (1.0 - p * 1.6).clamp(0.0, 1.0);
+    if (fo > 0.0) {
+      final a = (fo * 255).round();
+      canvas.drawRect(
+          Rect.fromLTWH(0, 0, w, 38.0), Paint()..color = skel.withAlpha(a));
+      canvas.drawRRect(
+          RRect.fromLTRBR(8.0, 18.0, 56.0, 30.0, const Radius.circular(3.0)),
+          Paint()..color = navy.withAlpha(a));
+      canvas.drawRRect(
+          RRect.fromLTRBR(
+              w - 32.0, 6.0, w - 6.0, 15.0, const Radius.circular(5.0)),
+          Paint()..color = Colors.white.withAlpha(a));
+      for (var i = 0; i < 3; i++) {
+        final y = 50.0 + i * 15.0;
+        canvas.drawRRect(
+            RRect.fromLTRBR(9.0, y, w - 9.0 - i * 12.0, y + 6.0,
+                const Radius.circular(3.0)),
+            Paint()..color = skel.withAlpha(a));
+      }
+      canvas.drawRRect(
+          RRect.fromLTRBR(
+              8.0, h - 19.0, w - 8.0, h - 8.0, const Radius.circular(6.0)),
+          Paint()..color = navy.withAlpha(a));
+    }
+    final co = ((p - 0.6) / 0.4).clamp(0.0, 1.0);
+    if (co > 0.0) {
+      final a = (co * 255).round();
+      final cy = h / 2;
+      canvas.drawCircle(Offset(11.0, cy), 5.5,
+          Paint()..color = const Color(0xFFDBE5FC).withAlpha(a));
+      canvas.drawRRect(
+          RRect.fromLTRBR(
+              21.0, cy - 2.5, w - 24.0, cy + 2.5, const Radius.circular(3.0)),
+          Paint()..color = skel.withAlpha(a));
+      canvas.drawCircle(
+          Offset(w - 11.0, cy), 5.5, Paint()..color = navy.withAlpha(a));
+    }
+    void tap(Offset at, double k) {
+      if (k <= 0.0 || k >= 1.0) return;
+      final o = math.sin(k * math.pi);
+      canvas.drawCircle(
+          at, 6.0 + 6.0 * k, Paint()..color = navy.withValues(alpha: 0.22 * o));
+      canvas.drawCircle(
+          at, 4.5, Paint()..color = navy.withValues(alpha: 0.6 * o));
+    }
+
+    if (p < 0.05) tap(Offset(w - 19.0, 10.5), _seg(t, 0.10, 0.27));
+    if (p > 0.95) tap(Offset(w / 2, h / 2), _seg(t, 0.64, 0.81));
+  }
+
+  @override
+  bool shouldRepaint(_PtPipCardPainter old) => old.p != p || old.t != t;
 }
