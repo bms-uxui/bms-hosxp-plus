@@ -20521,8 +20521,9 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
       constraints: const BoxConstraints(maxWidth: 720.0),
       builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
         final cur = current;
-        // อยู่ในแผงขวาของ Form Builder: แคบ หมวดจึงเรียงเป็นแถวเหนือรายการ
-        final narrow = _soPanelNav?.currentState != null;
+        // อยู่ในแผงขวาของ Form Builder หรือบนมือถือ: แคบ หมวดจึงเรียงเป็นแถวเหนือรายการ
+        // (ผู้ใช้ 2026-12-10 "ทำสำหรับ mobile version ด้วย")
+        final narrow = _soPanelNav?.currentState != null || _ptPhone;
         final searching = q.trim().isNotEmpty;
         // ค้นหาแบบเป็นมิตร: ชื่อที่แสดง · รหัส/บรรทัดรอง · ชื่อหมวดที่อยู่ · ไม่สนช่องว่าง/จุด/ขีด
         // หลายคำ = ทุกคำต้องเจอ (ที่ไหนก็ได้) · พิมพ์ผิดเล็กน้อย = ตัวอักษรเรียงตามลำดับในชื่อก็นับ
@@ -20635,7 +20636,9 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
           ),
           child: SizedBox(
             height: narrow
-                ? double.infinity
+                ? (_ptPhone
+                    ? MediaQuery.of(ctx).size.height * 0.8
+                    : double.infinity)
                 : math.min(520.0, MediaQuery.of(ctx).size.height * 0.62),
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -20676,10 +20679,23 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
                             for (final (i, (title, _)) in cats.indexed)
                               Padding(
                                 padding: const EdgeInsets.only(right: 6.0),
+                                // ชิปหมวดแบบแอป: เลือก = กรมท่าตัวขาว · ไม่เลือก = ขาวขอบบาง
                                 child: ChoiceChip(
                                   label: Text(title),
                                   selected: i == sel && !searching,
                                   showCheckmark: false,
+                                  selectedColor: _blue,
+                                  backgroundColor: _panel,
+                                  shape: const StadiumBorder(),
+                                  side: BorderSide(
+                                      color: i == sel && !searching
+                                          ? _blue
+                                          : const Color(0xFFDADCE0),
+                                      width: 0.5),
+                                  labelStyle: _t(13.5,
+                                      color: i == sel && !searching
+                                          ? Colors.white
+                                          : _ink2),
                                   onSelected: (_) => set(() {
                                     sel = i;
                                     q = '';

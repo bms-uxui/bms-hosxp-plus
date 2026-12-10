@@ -254,6 +254,8 @@ HPI คือเอกสารที่ "โตขึ้นเรื่อย �
     }
 
     final by = _byMap(label)['HPI'];
+    // มือถือ: ไม่ใช้การ์ดซ้อนการ์ด + แผ่นปุ่ม 3 ช่องแบบแท็บเล็ต (ผู้ใช้ 2026-12-10 "ไม่เหมาะกับ mobile")
+    if (_ptPhone) return _hpiPhone(label, text, by, open);
     return SingleChildScrollView(
       padding: const EdgeInsets.only(bottom: _wfFootH + 8.0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -350,6 +352,148 @@ HPI คือเอกสารที่ "โตขึ้นเรื่อย �
       ]),
     );
   }
+
+  /// HPI บนมือถือ (ผู้ใช้ 2026-12-10 "ไม่เลิศ" รอบสอง):
+  /// ยังไม่มีข้อความ = หัวข้อ + คำอธิบาย + ปุ่มหลักเต็มกว้าง "เขียน HPI"
+  /// มีข้อความแล้ว = กล่องพื้นอ่อน: ผู้บันทึก/เวลาบนหัว + ข้อความตัว 15 บรรทัดโปร่ง (แตะ = แก้)
+  /// ทางเลือกรอง = ปุ่มแคปซูลเล็กแถวเดียว (แก้ไข · เทมเพลต · ประวัติ) แทนแถวใหญ่ 3 แถว
+  Widget _hpiPhone(String label, String text, String? by,
+      Future<void> Function() fullEditor) {
+    // เขียน/แก้ = แผ่นพิมพ์เล็กติดคีย์บอร์ด (แบบ Google Tasks)
+    Future<void> open() async {
+      final v = await _hpiQuickInput(text);
+      if (v == null || !mounted) return;
+      _hpiDraft = v;
+      _hpiEditSave();
+      // บันทึกแล้วไปหน้าสรุปตรวจทานเลย (ผู้ใช้ 2026-12-10)
+      final seq = _uiSeq;
+      final pages = _wfStepperMeta(seq);
+      if (pages.length > 1) _pageGo(seq, pages.last.$1);
+    }
+
+    Widget pill(IconData icon, String title, VoidCallback onTap) => _Press(
+          radius: 100.0,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: Container(
+              height: 40.0,
+              padding: const EdgeInsets.symmetric(horizontal: 14.0),
+              decoration: BoxDecoration(
+                color: _panel,
+                borderRadius: BorderRadius.circular(100.0),
+                border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(icon, size: 18.0, color: _blue),
+                const SizedBox(width: 6.0),
+                Text(title, style: _t(14.0, color: _inkTitle)),
+              ]),
+            ),
+          ),
+        );
+    final pills = Wrap(spacing: 8.0, runSpacing: 8.0, children: [
+      if (text.isNotEmpty) pill(Icons.edit_outlined, 'แก้ไข', open),
+      pill(Icons.post_add_rounded, 'เลือกเทมเพลต', _hpiPickTemplate),
+      pill(Icons.history_rounded, 'ประวัติ HPI', _showHpiHistory),
+    ]);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(0.0, 12.0, 0.0,
+          _wfFootH + 16.0), // แผ่นกรอกเว้นขอบให้แล้ว (ผู้ใช้ "too much margin")
+      child: _wfNudgeOn(
+          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (text.isEmpty) ...[
+              const SizedBox(height: 8.0),
+              Text('ประวัติอาการปัจจุบัน',
+                  textAlign: TextAlign.center,
+                  style: _t(18.0, color: _inkTitle)),
+              const SizedBox(height: 4.0),
+              Text('เล่าอาการตั้งแต่เริ่มจนมาถึงโรงพยาบาล',
+                  textAlign: TextAlign.center, style: _t(14.0, color: _ink3)),
+              const SizedBox(height: 20.0),
+              _Press(
+                radius: 100.0,
+                child: Material(
+                  color: _blue,
+                  borderRadius: BorderRadius.circular(100.0),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: open,
+                    child: SizedBox(
+                      height: 48.0,
+                      child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.add_rounded,
+                                size: 20.0, color: Colors.white),
+                            const SizedBox(width: 6.0),
+                            Text('เขียน HPI',
+                                style: _t(15.0, color: Colors.white)),
+                          ]),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16.0),
+              Center(child: pills),
+            ] else ...[
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: open,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 16.0),
+                  decoration: BoxDecoration(
+                    color: _panelSoft,
+                    borderRadius: BorderRadius.circular(16.0),
+                  ),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // ผู้บันทึก/เวลา ย้ายไปหน้าสรุป (ผู้ใช้ 2026-12-10)
+                        Text(text,
+                            style: _t(15.0,
+                                    color: _inkTitle,
+                                    weight: FontWeight.w400,
+                                    height: 1.6)
+                                .copyWith(
+                                    fontWeight: FontWeight
+                                        .w400) /* บาง: ข้ามตัวดัน w500 ของ _t (ผู้ใช้ "message เอา thin") */),
+                      ]),
+                ),
+              ),
+              const SizedBox(height: 14.0),
+              pills,
+            ],
+          ]),
+          const {"HPI"}),
+    );
+  }
+
+  /// แผ่นพิมพ์ HPI แบบเล็ก ติดขอบบนคีย์บอร์ด (แบบช่องเพิ่มงานของ Google Tasks)
+  /// ช่องพิมพ์ขยายตามข้อความ · ซ้ายล่าง = เปิดตัวแก้แบบเต็ม (AI เติมจากเคส/ไมค์) · ขวาล่าง = บันทึก
+  /// คืนข้อความเมื่อกดบันทึก · ปัดลง/แตะนอก = ยกเลิก (null)
+  Future<String?> _hpiQuickInput(String initial) =>
+      showModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: _panel,
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(16.0))),
+        // ตัวเก็บข้อความอยู่ใน widget ของแผ่นเอง: ทิ้งพร้อมแผ่น (เดิมทิ้งตอนแผ่นยังเลื่อนลง = จอแดง)
+        builder: (ctx) => _PtQuickText(
+          initial: initial,
+          hint: 'ประวัติอาการปัจจุบัน',
+          style: _t(16.0,
+                  color: _inkTitle, weight: FontWeight.w400, height: 1.45)
+              .copyWith(
+                  fontWeight: FontWeight
+                      .w400) /* บาง: ข้ามตัวดัน w500 ของ _t (ผู้ใช้ "message เอา thin") */,
+          hintStyle: _t(16.0, color: _ink3, weight: FontWeight.w400),
+          saveStyle: (on) => _t(16.0, color: on ? _blue : _ink3),
+          // ✦ = AI เติมจากเคสลงช่องเลย ไม่เปลี่ยนหน้า (ผู้ใช้ 2026-12-10 "ทำไมกดปุ่ม AI แล้วไปอีกหน้า")
+          aiRun: _hpiAiFillFromCase,
+        ),
+      );
 
   /// หน้าย่อยเขียน/แก้ HPI: คำอธิบาย + ช่องพิมพ์ยาว (ไมค์อยู่ footer)
   Widget _hpiEditPage(String label) => ListView(
@@ -1573,4 +1717,179 @@ class _TemplateBookArt extends CustomPainter {
 
   @override
   bool shouldRepaint(_TemplateBookArt old) => old.t != t;
+}
+
+/// แผ่นพิมพ์เล็กติดคีย์บอร์ด (มือถือ): ช่องพิมพ์ขยายตามข้อความ · ✦ = ตัวแก้แบบเต็ม · บันทึก = คืนข้อความ
+class _PtQuickText extends StatefulWidget {
+  const _PtQuickText({
+    required this.initial,
+    required this.hint,
+    required this.style,
+    required this.hintStyle,
+    required this.saveStyle,
+    required this.aiRun,
+  });
+  final String initial, hint;
+  final TextStyle style, hintStyle;
+  final TextStyle Function(bool on) saveStyle;
+  final Future<_FtAiOut?> Function(String cur) aiRun;
+  @override
+  State<_PtQuickText> createState() => _PtQuickTextState();
+}
+
+class _PtQuickTextState extends State<_PtQuickText>
+    with TickerProviderStateMixin {
+  // ตัวควบคุมข้อความแบบเดียวกับตัวแก้เต็มของแท็บเล็ต (_FtHiController): ไฮไลต์ส่วนที่ AI เติม
+  late final _FtHiController _c = _FtHiController(text: widget.initial);
+  // พิมพ์ทีละตัว (0.7–1.8 วิ ตามความยาว) แล้วไฮไลต์เขียวจางออก (ผู้ใช้ 2026-12-10 "ไม่มี animation เหมือน tablet")
+  late final AnimationController _rv = AnimationController(vsync: this);
+  late final AnimationController _glow = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1600));
+  bool _busy = false;
+  String? _undo;
+
+  void _playFill(String before, String t) {
+    _rv.stop();
+    _glow.stop();
+    final hi = _ftInserted(before, t);
+    final total = hi.fold<int>(0, (n, r) => n + (r.end - r.start));
+    void apply(int shown) {
+      final out = StringBuffer();
+      final ranges = <TextRange>[];
+      var left = shown, at = 0;
+      for (final h in hi) {
+        out.write(t.substring(at, h.start));
+        final take = math.min(left, h.end - h.start);
+        if (take > 0) {
+          final st = out.length;
+          out.write(t.substring(h.start, h.start + take));
+          ranges.add(TextRange(start: st, end: out.length));
+        }
+        left -= take;
+        at = h.end;
+      }
+      out.write(t.substring(at));
+      final txt = out.toString();
+      _c.hi = ranges;
+      _c.value = TextEditingValue(
+          text: txt, selection: TextSelection.collapsed(offset: txt.length));
+    }
+
+    _c.setGlow(1.0);
+    apply(0);
+    void fade() {
+      _glow
+        ..reset()
+        ..forward();
+    }
+
+    if (total == 0) {
+      fade();
+      return;
+    }
+    _rv.duration =
+        Duration(milliseconds: (total * 14).clamp(700, 1800).toInt());
+    void tick() => apply((_rv.value * total).round());
+    _rv.addListener(tick);
+    _rv.forward(from: 0.0).whenComplete(() {
+      _rv.removeListener(tick);
+      if (mounted) fade();
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _glow.addListener(() => _c.setGlow(1.0 - _glow.value));
+  }
+
+  // AI เติม/เรียบเรียงจากข้อมูลเคส (ช่องที่เคสไม่มีข้อมูลคง [คำใบ้] ไว้) · กันค้าง 45 วิ · ย้อนกลับได้
+  Future<void> _ai() async {
+    if (_busy) return;
+    final before = _c.text;
+    setState(() => _busy = true);
+    _FtAiOut? v;
+    try {
+      v = await widget.aiRun(before).timeout(const Duration(seconds: 45));
+    } catch (e) {
+      debugPrint('HPI AI เติมไม่สำเร็จ: $e');
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      final t = v?.text.trim() ?? '';
+      if (t.isNotEmpty && t != before.trim()) {
+        _undo = before;
+        _playFill(before, t);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _rv.dispose();
+    _glow.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final on = _c.text.trim().isNotEmpty || widget.initial.isNotEmpty;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20.0, 16.0, 20.0, 4.0),
+              child: TextField(
+                controller: _c,
+                autofocus: true,
+                minLines: 1,
+                maxLines: 8,
+                keyboardType: TextInputType.multiline,
+                onChanged: (_) => setState(() {}),
+                style: widget.style,
+                decoration: InputDecoration(
+                  isCollapsed: true,
+                  border: InputBorder.none,
+                  hintText: widget.hint,
+                  hintStyle: widget.hintStyle,
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8.0, 4.0, 12.0, 8.0),
+              child: Row(children: [
+                IconButton(
+                  tooltip: 'กรอกอัตโนมัติจากข้อมูลเคส',
+                  onPressed: _busy ? null : _ai,
+                  icon: _busy
+                      ? SizedBox.square(
+                          dimension: 20.0,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2.0, color: _blue))
+                      : Icon(Icons.auto_awesome_rounded,
+                          size: 22.0, color: _blue),
+                ),
+                if (_undo != null)
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _c.text = _undo!;
+                      _undo = null;
+                    }),
+                    child: Text('ย้อนกลับ', style: widget.saveStyle(false)),
+                  ),
+                const Spacer(),
+                TextButton(
+                  onPressed: on ? () => Navigator.pop(context, _c.text) : null,
+                  child: Text('บันทึก', style: widget.saveStyle(on)),
+                ),
+              ]),
+            ),
+          ]),
+    );
+  }
 }
