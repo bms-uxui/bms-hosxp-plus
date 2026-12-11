@@ -5,11 +5,17 @@ extension _TabsPhasePatientListPart on _ErFlowHomeWidgetState {
   /// รูปผู้ป่วยในรายชื่อแผงซ้าย: วงสี ESI และป้ายเลขระดับที่มุมล่าง
   /// ยังไม่คัดกรอง = วงเทา ป้าย "?"
   /// [light] = บนการ์ดขาว (แนวตั้ง): วงรอบรูปเทา ขอบป้ายเลขขาว
-  Widget _rowAvatar(_P p, {bool light = false}) {
+  /// [badgeK] = ย่อป้าย ESI/สายฟ้าที่มุม (รูปขยายใหญ่แต่ป้ายคงขนาดอ่านง่าย ไม่บังหน้า)
+  /// [ringColor] = สีวงรอบรูป (เช่น สีสถานะในการ์ดเรื่อง) · ไม่ระบุ = วงจางเดิม
+  Widget _rowAvatar(_P p,
+      {bool light = false,
+      double badgeK = 1.0,
+      Color? ringColor,
+      bool esiBadge = true}) {
     final esi = p.esi;
     final mci = _mciParse(p.name);
     // วงรอบรูปเป็นขาวจางทุกคน สี ESI เหลือแค่ป้ายเลขที่มุม (ลดสีในแผง)
-    final ring = light ? _line : _lpLine;
+    final ring = ringColor ?? (light ? _line : _lpLine);
     return SizedBox(
       width: 48.0,
       height: 48.0,
@@ -43,38 +49,50 @@ extension _TabsPhasePatientListPart on _ErFlowHomeWidgetState {
           // เคส fast track: สายฟ้าซ้อนหลังเลข ESI แบบ stacked avatar
           if (_ftOf(p.hn).isNotEmpty)
             Positioned(
-              right: 10.0,
+              // ระยะห่างจากป้าย ESI ย่อตามป้าย (ซ้อนกันเท่าเดิมเมื่อย่อ)
+              // ไม่มีป้าย ESI = สายฟ้าไปอยู่มุมแทนที่
+              right: esiBadge ? -6.0 + 16.0 * badgeK : -6.0,
               bottom: -6.0,
-              child: Tooltip(
-                message: [
-                  for (final id in _ftOf(p.hn).keys)
-                    erFastTrackById(id)?.name ?? id
-                ].join(' + '),
-                child: const _FtBolt(),
-              ),
-            ),
-          Positioned(
-            // ดันออกนอกขอบรูปมากขึ้น ไม่บังหน้า
-            right: -6.0,
-            bottom: -6.0,
-            child: Tooltip(
-              message: esi == null ? 'ยังไม่คัดกรอง' : esi.en,
-              child: Container(
-                width: 22.0,
-                height: 22.0,
+              child: Transform.scale(
+                scale: badgeK,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: esi == null ? _g5 : esi.hue,
-                  border: Border.all(
-                      color: light ? Colors.white : _blue, width: 1.5),
+                child: Tooltip(
+                  message: [
+                    for (final id in _ftOf(p.hn).keys)
+                      erFastTrackById(id)?.name ?? id
+                  ].join(' + '),
+                  child: const _FtBolt(),
                 ),
-                child: Text(esi == null ? '?' : '${esi.level}',
-                    style: _num(12.0,
-                        color: Colors.white, weight: FontWeight.w700)),
               ),
             ),
-          ),
+          // [esiBadge] false = ซ่อนป้ายเลข ESI (มี ESI แสดงที่อื่นแล้ว เช่น สายรัดข้อมือหลังชื่อ)
+          if (esiBadge)
+            Positioned(
+              // ดันออกนอกขอบรูปมากขึ้น ไม่บังหน้า
+              right: -6.0,
+              bottom: -6.0,
+              child: Transform.scale(
+                  scale: badgeK,
+                  // ย่อรอบกลางป้าย = ป้ายยังเกาะขอบวงรูปที่เดิม
+                  alignment: Alignment.center,
+                  child: Tooltip(
+                    message: esi == null ? 'ยังไม่คัดกรอง' : esi.en,
+                    child: Container(
+                      width: 22.0,
+                      height: 22.0,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: esi == null ? _g5 : esi.hue,
+                        border: Border.all(
+                            color: light ? Colors.white : _blue, width: 1.5),
+                      ),
+                      child: Text(esi == null ? '?' : '${esi.level}',
+                          style: _num(12.0,
+                              color: Colors.white, weight: FontWeight.w700)),
+                    ),
+                  )),
+            ),
         ],
       ),
     );

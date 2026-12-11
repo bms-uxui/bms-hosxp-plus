@@ -101,6 +101,14 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
   /// ภาพรวม = ฉากทั้งแผนกจากโมเดล Meshy (ย่อจาก 22.9 MB เหลือ 1.3 MB)
   /// เลือกช่วงงานแล้ว = ฉากเตียงชุดเดียวกับหน้าผังเตียง เห็นว่าใครอยู่เตียงไหน
   Widget _sceneFor(_Phase? phase) {
+    // มือถือ: ซิงก์สถานะฉากพร้อม (WebView ตัวใหม่ = ยังไม่พร้อม → หน้าจอโหลดคลุมช่องภาพ)
+    if (_ptPhone) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final cur = const GlobalObjectKey('er-room-3d').currentState;
+        final ok = cur != null && identical(cur, _ptRoomReadyOf);
+        if (_ptRoomReady.value != ok) _ptRoomReady.value = ok;
+      });
+    }
     if (phase == null) {
       // ภาพฉากกระแสงานจาก Figma (175:2979) เป็น PNG พื้นโปร่ง
       // จึงไม่มีปัญหาสีพื้นไม่ตรงกับพื้นแอปเหมือนตอนใช้วิดีโอ
@@ -178,6 +186,19 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
                     ].indexOf(sel.hn).clamp(0, 999)}'),
           // แนวตั้ง (หน้าช่วงงาน): ซูมเห็นครึ่งตัว ผู้ป่วยกลางจอ (ช่องฉากยาวลงใต้แผ่นรายชื่อ ดู _ptPhaseBody)
           cam: _portrait && !_detail && _open != null ? _ptRoomCam : _roomCam,
+          onReady: () {
+            // ready = โมเดลโหลดเสร็จ แต่กล้องยังบินจากในห้องเข้าหาเตียง (~2 วินาที เห็นผนังเทา)
+            // → ปิดหน้าจอโหลดหลังกล้องเข้าที่
+            final st = const GlobalObjectKey('er-room-3d').currentState;
+            Timer(const Duration(milliseconds: 2000), () {
+              if (!identical(
+                  st, const GlobalObjectKey('er-room-3d').currentState)) {
+                return;
+              }
+              _ptRoomReadyOf = st;
+              _ptRoomReady.value = true;
+            });
+          },
           onBedTap: (code) {
             // แนวตั้ง: ฉากอยู่ใต้การ์ด/ลูกศรเลือกผู้ป่วย คลิกจริงบน iOS ถึงฉากด้วย = เลือกเตียงทับการ์ด
             // → ปิดแตะเตียงในฉาก เลือกผู้ป่วยจากการ์ด/ลูกศรอย่างเดียว (ผู้ใช้ 2026-12-04 กดเปลี่ยนรายไม่ได้)
@@ -1830,6 +1851,29 @@ extension _SceneHostPart on _ErFlowHomeWidgetState {
                 else
                   _SceneFly(
                       id: info.id, rect: info.rect.shift(-o), child: scene),
+                // มือถือ หน้าช่วงงาน: หน้าจอโหลดฉากอยู่ชั้นเดียวกับฉาก (ใต้แถบบน/เนื้อหา) คลุมตั้งแต่ขอบบนจอ
+                // ถึงใต้ขอบแผ่นข้อมูล (ผู้ใช้ 2026-12-11 "loading grey ต้องยาวเลยไปบน")
+                if (_ptPhone && _open != null && !_detail)
+                  Positioned(
+                    left: 0.0,
+                    right: 0.0,
+                    top: 0.0,
+                    height: _ptBarTop + 60.0 + _ptPhaseHeroH(_open!) + 32.0,
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: _ptRoomReady,
+                      builder: (context, ready, _) => IgnorePointer(
+                        child: AnimatedOpacity(
+                          opacity: ready ? 0.0 : 1.0,
+                          duration: Duration(milliseconds: ready ? 420 : 0),
+                          curve: Curves.easeOut,
+                          child: TickerMode(
+                            enabled: !ready,
+                            child: const _PtRoomLoading(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
               ]);
             },
           );
