@@ -7264,7 +7264,9 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
         padding: const EdgeInsets.fromLTRB(0.0, 4.0, 0.0, 8.0),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          // จุดหมายของสารบัญ (แท็บกราฟเทียบ)
           Text('เทียบผลย้อนหลัง',
+              key: _labSecKey('c|${o.no}'),
               style: _t(17.0, color: _inkTitle, weight: FontWeight.w700)),
           const SizedBox(height: 10.0),
           Container(
@@ -7276,10 +7278,30 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // วันที่ที่ดูอยู่ (ค่าแต่ละรายการอยู่ในรายการใต้กราฟ)
-                  Text(dateText(vi), style: dateSt),
-                  const SizedBox(height: 12.0),
-                  // ปุ่มเต็มจอลอยมุมขวาบนของกราฟ (ผู้ใช้ 2026-12-11 "ให้อยู่บริเวณกราฟ")
+                  // วันที่ที่ดูอยู่ (ค่าแต่ละรายการอยู่ในรายการใต้กราฟ) · ปุ่มเต็มจอชิดขวาในแถวเดียวกัน
+                  // (เดิมลอยเหนือกราฟด้วย top ติดลบ = อยู่นอกกรอบของ Stack แตะไม่ติด ผู้ใช้ 2026-12-11 "บน iphone กด fullscreen ไม่ได้")
+                  Row(children: [
+                    Expanded(child: Text(dateText(vi), style: dateSt)),
+                    _Press(
+                      radius: 100.0,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: openFull,
+                        // ปุ่มไอคอนอย่างเดียว ลูกศรขยายทแยง · ขาวโปร่ง ไม่มีขอบ ไอคอนเทา
+                        child: Container(
+                          width: 32.0,
+                          height: 32.0,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.7),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.open_in_full_rounded,
+                              size: 15.0, color: _ink3),
+                        ),
+                      ),
+                    ),
+                  ]),
+                  const SizedBox(height: 4.0),
                   // กราฟล้นระยะในการ์ด 10 ต่อข้าง (ผู้ใช้ 2026-12-11 "margin side เยอะไป")
                   SizedBox(
                     height: 220.0,
@@ -7287,46 +7309,19 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
                         builder: (context, b) => OverflowBox(
                               minWidth: b.maxWidth + 20.0,
                               maxWidth: b.maxWidth + 20.0,
-                              child: Stack(clipBehavior: Clip.none, children: [
-                                Positioned.fill(child: chartW()),
-                                Positioned(
-                                  top:
-                                      -36.0, // มุมขวาบนของการ์ด ห่างขอบเท่าระยะในการ์ด (ผู้ใช้ 2026-12-11)
-                                  right: 10.0,
-                                  child: _Press(
-                                    radius: 100.0,
-                                    child: GestureDetector(
-                                      onTap: openFull,
-                                      // ปุ่มไอคอนอย่างเดียว ลูกศรขยายทแยง
-                                      child: Container(
-                                        // จางเหมาะกับวางทับกราฟ (ผู้ใช้ 2026-12-11): ขาวโปร่ง ไม่มีขอบ ไอคอนเทา
-                                        width: 32.0,
-                                        height: 32.0,
-                                        decoration: BoxDecoration(
-                                          color: Colors.white
-                                              .withValues(alpha: 0.7),
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: const Icon(
-                                            Icons.open_in_full_rounded,
-                                            size: 15.0,
-                                            color: _ink3),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ]),
+                              child: chartW(),
                             )),
                   ),
                   const SizedBox(height: 14.0),
                   // มือถือ: ชิปเลือกรายการ (มีค่า ณ วันที่เลือก) อยู่ใต้กราฟ (ผู้ใช้ 2026-12-11 "ย้ายไปไว้ใต้กราฟ")
                   // ไม่มีบรรทัดบอกจำนวนสูงสุด (ผู้ใช้ 2026-12-11) · เตือนเฉพาะตอนเลือกครบแล้ว
-                  if (sel.length >= _labChartMax) ...[
-                    Text(
-                        'เลือกครบ $_labChartMax รายการแล้ว เอารายการเดิมออกก่อนถึงจะเลือกเพิ่มได้',
-                        style: _t(13.0, color: _ink2, weight: FontWeight.w600)),
-                    const SizedBox(height: 10.0),
-                  ],
+                  // หัวกำกับรายการ (ผู้ใช้ 2026-12-11 "เพิ่ม label กำกับว่า เลือกรายการ")
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4.0, bottom: 8.0),
+                    child: Text('เลือกรายการ',
+                        style: _t(13.0, color: _ink2, weight: FontWeight.w500)),
+                  ),
+                  // ไม่มีข้อความเตือนตอนเลือกครบ (ผู้ใช้ 2026-12-11 "ไม่ต้องแจ้ง") · แถวที่เหลือจางและกดไม่ได้แทน
                   // แถวละรายการ (ผู้ใช้ 2026-12-11 "แสดงเป็น row บรรทัดของแต่ละอัน")
                   // จุดสี/วงกรอบ · ชื่อ · ค่า + หน่วยชิดขวา (ช่องคงที่) · ที่เลือก = พื้นขาว · แตะ = สลับเลือก
                   for (final (l, u) in cur)
@@ -7364,23 +7359,31 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
                             margin: const EdgeInsets.only(bottom: 4.0),
                             padding:
                                 const EdgeInsets.symmetric(horizontal: 12.0),
+                            // (ผู้ใช้ 2026-12-11 "outline" → "surface" → "เอา surface ออก" = โปร่ง ช่องติ๊กบอกสถานะแทน)
                             decoration: BoxDecoration(
                               color: on ? Colors.white : Colors.transparent,
                               borderRadius: BorderRadius.circular(10.0),
                             ),
                             child: Row(children: [
-                              Container(
-                                width: 10.0,
-                                height: 10.0,
+                              // ช่องติ๊ก (ผู้ใช้ 2026-12-11 "เพิ่ม icon checkbox"): ติ๊กแล้ว = สีของเส้นในกราฟ (เป็นคำอธิบายสีด้วย)
+                              // ยังไม่ติ๊ก = กรอบเทา
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                width: 20.0,
+                                height: 20.0,
                                 decoration: BoxDecoration(
-                                  color: on ? col : Colors.transparent,
-                                  shape: BoxShape.circle,
-                                  border: on
-                                      ? null
-                                      : Border.all(color: _ink3, width: 1.2),
+                                  color: on ? col : Colors.white,
+                                  borderRadius: BorderRadius.circular(6.0),
+                                  border: Border.all(
+                                      color: on ? col : const Color(0xFFB8BEC9),
+                                      width: 1.5),
                                 ),
+                                child: on
+                                    ? const Icon(Icons.check_rounded,
+                                        size: 15.0, color: Colors.white)
+                                    : null,
                               ),
-                              const SizedBox(width: 10.0),
+                              const SizedBox(width: 12.0),
                               Expanded(
                                 child: Text(id,
                                     maxLines: 1,
@@ -10490,8 +10493,10 @@ class _LabCmpChart extends StatefulWidget {
   State<_LabCmpChart> createState() => _LabCmpChartState();
 }
 
+// ตัวควบคุม 2 ตัว (วาดเส้น + ไหลเข้าจุดหลังลาก) = ต้องใช้ TickerProviderStateMixin
+// (Single… สร้างตัวที่สองไม่ได้ ลากแล้วพัง ผู้ใช้ 2026-12-11 "ทำไมมันลากไม่ไป")
 class _LabCmpChartState extends State<_LabCmpChart>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 520));
 
@@ -10555,6 +10560,7 @@ class _LabCmpChartState extends State<_LabCmpChart>
 
   @override
   void dispose() {
+    _tipT?.cancel();
     _snap.dispose();
     _c.dispose();
     super.dispose();
@@ -10572,6 +10578,7 @@ class _LabCmpChartState extends State<_LabCmpChart>
   int _hit(double x, double w) => _hitF(x, w).round();
 
   void _follow(double x, double w) {
+    _tipShow();
     _snap.stop();
     _snapFrom = null;
     final f = _hitF(x, w);
@@ -10579,41 +10586,184 @@ class _LabCmpChartState extends State<_LabCmpChart>
     if (f.round() != widget.at) widget.onAt(f.round());
   }
 
+  bool _tipOn = false;
+  Timer? _tipT;
+  void _tipShow() {
+    _tipT?.cancel();
+    if (!_tipOn) setState(() => _tipOn = true);
+  }
+
+  void _tipLater() {
+    _tipT?.cancel();
+    _tipT = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _tipOn = false);
+    });
+  }
+
   void _release() {
+    _tipLater();
     if (_f == null) return;
     _snapFrom = _f;
     _snap.forward(from: 0.0);
+  }
+
+  static String _fmt(double v) {
+    final t = v.toStringAsFixed(2);
+    return t.contains('.')
+        ? t.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '')
+        : t;
+  }
+
+  /// ป้ายค่า ณ วันที่ใกล้แถบที่สุด: วันที่ + ค่าทุกเส้น (จุดสีตามเส้น)
+  /// วางข้างแถบ ฝั่งที่มีที่ว่าง (ครึ่งซ้าย = ขวาของแถบ · ครึ่งขวา = ซ้ายของแถบ)
+  Widget _tip(double w) {
+    final n = widget.dates.length;
+    if (n == 0 || widget.series.isEmpty) return const SizedBox.shrink();
+    final p = (_f ?? widget.at.toDouble()).clamp(0.0, (n - 1).toDouble());
+    final i = p.round();
+    final bx = n <= 1 ? w / 2 : _padL + (w - _padL - _padR) * p / (n - 1);
+    final rows = [
+      for (final s in widget.series)
+        if (i < s.v.length && s.v[i] != null) (s, s.v[i]!)
+    ];
+    if (rows.isEmpty) return const SizedBox.shrink();
+    final right = bx < w / 2;
+    // สไตล์จากตัวกราฟ (คลาสนี้ไม่มี _t/_num ของหน้าหลัก)
+    final base = widget.dateStyle;
+    TextStyle st(double size, Color c, {bool bold = false}) => base.copyWith(
+        fontSize: size,
+        color: c,
+        fontWeight: bold ? FontWeight.w600 : FontWeight.w500);
+    // ตารางอ่านง่าย (ผู้ใช้ 2026-12-11 "แบบนี้อ่านไม่รู้เรื่อง"): คอลัมน์ ชื่อ | ค่า (ชิดขวา) | หน่วย
+    // ตัวเลขตรงหลักกัน · ห่างแถว 4 · ป้ายไม่ล้นขอบกราฟ
+    final card = Container(
+      padding: const EdgeInsets.fromLTRB(12.0, 10.0, 12.0, 10.0),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12.0),
+        border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x1F0B1B3F), blurRadius: 12.0, offset: Offset(0, 4)),
+        ],
+      ),
+      child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.dates[i], style: st(12.5, _ink2, bold: true)),
+            const SizedBox(height: 6.0),
+            Table(
+              defaultColumnWidth: const IntrinsicColumnWidth(),
+              defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+              children: [
+                for (final (s, v) in rows)
+                  TableRow(children: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6.0),
+                      child: Container(
+                          width: 8.0,
+                          height: 8.0,
+                          decoration: BoxDecoration(
+                              color: s.col, shape: BoxShape.circle)),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(0, 3.0, 12.0, 3.0),
+                      child: Text(s.id,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: st(12.5, _ink2)),
+                    ),
+                    Text(_fmt(v),
+                        textAlign: TextAlign.right,
+                        style: st(
+                            13.5, v < s.lo || v > s.hi ? _labWarn : _inkTitle,
+                            bold: true)),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4.0),
+                      child: Text(s.unit, style: st(11.0, _ink3)),
+                    ),
+                  ]),
+              ],
+            ),
+          ]),
+    );
+    // วางข้างแถบ ฝั่งที่ว่าง · ชนขอบ = เลื่อนเข้าในกรอบ (ไม่ถูกตัด)
+    // แสดงตอนแตะ/ลาก แล้วจางหายหลังปล่อย 2 วิ (ป้ายใหญ่บังเส้นถ้าค้างตลอด · ค่าคงอยู่ในรายการใต้กราฟ)
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: AnimatedOpacity(
+          opacity: _tipOn ? 1.0 : 0.0,
+          duration: const Duration(milliseconds: 200),
+          child: CustomSingleChildLayout(
+            delegate: _LabTipLayout(bx: bx, right: right),
+            child: card,
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
         builder: (_, bc) => GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapDown: (d) => widget.onAt(_hit(d.localPosition.dx, bc.maxWidth)),
+          onTapDown: (d) {
+            _tipShow();
+            widget.onAt(_hit(d.localPosition.dx, bc.maxWidth));
+          },
+          onTapUp: (_) => _tipLater(),
+          onTapCancel: _tipLater,
           onHorizontalDragStart: (d) =>
               _follow(d.localPosition.dx, bc.maxWidth),
           onHorizontalDragUpdate: (d) =>
               _follow(d.localPosition.dx, bc.maxWidth),
           onHorizontalDragEnd: (_) => _release(),
           onHorizontalDragCancel: _release,
-          child: AnimatedBuilder(
-            animation: _c,
-            builder: (_, __) => CustomPaint(
-              size: Size.infinite,
-              painter: _LabCmpPaint(
-                [..._gone, ...widget.series],
-                widget.dates,
-                widget.at,
-                widget.dateStyle,
-                _fresh,
-                Curves.easeOutCubic.transform(_c.value),
-                gone: {for (final s in _gone) s.id},
-                pos: _f ?? widget.at.toDouble(),
+          // ป้ายค่าที่จุดที่เลือก/ลากอยู่ (ผู้ใช้ 2026-12-11 "แสดง tooltip ด้วยสิ") ข้างแถบไฮไลต์
+          child: Stack(clipBehavior: Clip.none, children: [
+            Positioned.fill(
+                child: AnimatedBuilder(
+              animation: _c,
+              builder: (_, __) => CustomPaint(
+                size: Size.infinite,
+                painter: _LabCmpPaint(
+                  [..._gone, ...widget.series],
+                  widget.dates,
+                  widget.at,
+                  widget.dateStyle,
+                  _fresh,
+                  Curves.easeOutCubic.transform(_c.value),
+                  gone: {for (final s in _gone) s.id},
+                  pos: _f ?? widget.at.toDouble(),
+                ),
               ),
-            ),
-          ),
+            )),
+            _tip(bc.maxWidth),
+          ]),
         ),
       );
+}
+
+/// วางป้ายค่าข้างแถบไฮไลต์: ครึ่งซ้าย = ขวาของแถบ · ครึ่งขวา = ซ้ายของแถบ · ไม่ล้นกรอบกราฟ
+class _LabTipLayout extends SingleChildLayoutDelegate {
+  const _LabTipLayout({required this.bx, required this.right});
+  final double bx;
+  final bool right;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints c) =>
+      BoxConstraints(maxWidth: c.maxWidth - 8.0, maxHeight: c.maxHeight);
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    final x = right ? bx + 18.0 : bx - 18.0 - child.width;
+    return Offset(
+        x.clamp(4.0, math.max(4.0, size.width - child.width - 4.0)), 4.0);
+  }
+
+  @override
+  bool shouldRelayout(_LabTipLayout o) => o.bx != bx || o.right != right;
 }
 
 class _LabCmpPaint extends CustomPainter {
@@ -10771,7 +10921,8 @@ class _LabCmpPaint extends CustomPainter {
             ..strokeJoin = StrokeJoin.round
             ..strokeCap = StrokeCap.round);
       for (final (i, o) in pts) {
-        if (i == at) continue;
+        // จุดเล็กใต้จุดใหญ่: ซ่อนเฉพาะตอนหยุดนิ่งที่วันที่เลือก (ลากอยู่ = จุดใหญ่วิ่งไปที่อื่น เห็นจุดเล็กครบ)
+        if (i == at && (pos < 0 || (pos - at).abs() < 0.02)) continue;
         canvas.drawCircle(o, 3.0, Paint()..color = Colors.white);
         canvas.drawCircle(
             o,
@@ -10782,14 +10933,53 @@ class _LabCmpPaint extends CustomPainter {
               ..strokeWidth = 1.5);
       }
       canvas.restore();
-      // จุดใหญ่ที่เส้นตั้ง (ขอบขาว)
-      for (final (i, o) in pts) {
-        if (i != at || reveal < 1.0) continue;
-        // วงฟุ้งรอบจุด (แบบกราฟ V/S)
-        canvas.drawCircle(
-            o, 13.0, Paint()..color = s.col.withValues(alpha: 0.16));
-        canvas.drawCircle(o, 8.0, Paint()..color = Colors.white);
-        canvas.drawCircle(o, 6.0, Paint()..color = s.col);
+      // จุดใหญ่ (ขอบขาว + วงฟุ้งแบบกราฟ V/S): วิ่งไปตามเส้นตามเส้นตั้งที่ลากอยู่
+      // (ผู้ใช้ 2026-12-11 "dot มันต้องตามด้วยดิ") · หยุดนิ่ง = ที่จุดของวันที่เลือก
+      if (reveal >= 1.0) {
+        final p = pos < 0 ? at.toDouble() : pos;
+        final gx = n <= 1 ? x(at) : l + w * p / (n - 1);
+        Offset? o;
+        if (offs.length == 1) {
+          if ((offs.first.dx - gx).abs() < 0.5) o = offs.first;
+        } else if (gx >= offs.first.dx - 0.5 && gx <= offs.last.dx + 0.5) {
+          // ช่วงโค้งที่ครอบ gx · จุดคุมแกน x อยู่ที่ 1/3 = x เป็นเส้นตรงตาม t
+          final m = offs.length;
+          var k = 0;
+          while (k < m - 2 && gx > offs[k + 1].dx) {
+            k++;
+          }
+          final a0 = offs[k], a1 = offs[k + 1];
+          final d0 = (a1.dy - a0.dy) / (a1.dx - a0.dx);
+          double tan(int j) {
+            if (j == 0 || j == m - 1) {
+              return j == 0
+                  ? (offs[1].dy - offs[0].dy) / (offs[1].dx - offs[0].dx)
+                  : (offs[m - 1].dy - offs[m - 2].dy) /
+                      (offs[m - 1].dx - offs[m - 2].dx);
+            }
+            final l0 =
+                (offs[j].dy - offs[j - 1].dy) / (offs[j].dx - offs[j - 1].dx);
+            final l1 =
+                (offs[j + 1].dy - offs[j].dy) / (offs[j + 1].dx - offs[j].dx);
+            return l0 * l1 <= 0 ? 0.0 : (l0 + l1) / 2;
+          }
+
+          final dx = (a1.dx - a0.dx) / 3;
+          final y1 = a0.dy + tan(k) * dx, y2 = a1.dy - tan(k + 1) * dx;
+          final tt = ((gx - a0.dx) / (a1.dx - a0.dx)).clamp(0.0, 1.0);
+          final u = 1 - tt;
+          final yy = u * u * u * a0.dy +
+              3 * u * u * tt * y1 +
+              3 * u * tt * tt * y2 +
+              tt * tt * tt * a1.dy;
+          o = Offset(gx, d0.isFinite ? yy : a0.dy);
+        }
+        if (o != null) {
+          canvas.drawCircle(
+              o, 13.0, Paint()..color = s.col.withValues(alpha: 0.16));
+          canvas.drawCircle(o, 8.0, Paint()..color = Colors.white);
+          canvas.drawCircle(o, 6.0, Paint()..color = s.col);
+        }
       }
       if (out) canvas.restore();
     }

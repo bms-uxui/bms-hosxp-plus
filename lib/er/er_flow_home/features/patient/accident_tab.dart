@@ -218,11 +218,8 @@ extension _FeaturesPatientAccidentTabPart on _ErFlowHomeWidgetState {
 
   /// empty state ชุดเดียวกับหน้าคำสั่งแพทย์ (ภาพคลิปบอร์ดโทนเทา + หัวข้อ + บอกว่าเริ่มที่ไหน)
   // empty state แบบหน้าอื่นในแผงซ้าย (ภาพประกอบหัวหน้าโทนเทา)
-  Widget _accEmpty(String text) => _clyInfoPage(
-      'อุบัติเหตุ',
-      'เหตุการณ์ การมา และความรุนแรงของการบาดเจ็บครั้งนี้',
-      'triage',
-      const [],
+  Widget _accEmpty(String text) => _clyInfoPage('อุบัติเหตุ',
+      'เหตุการณ์ การมา และความรุนแรงของการบาดเจ็บครั้งนี้', 'triage', const [],
       empty: true,
       emptyTitle: text,
       emptySub: 'เริ่มบันทึกได้ที่เมนู "อุบัติเหตุ" ทางขวา\n'
@@ -535,6 +532,7 @@ extension _FeaturesPatientXrayTabPart on _ErFlowHomeWidgetState {
         final all = _xrOrders();
         final o = all.where((x) => '$hn|${x.no}' == open).firstOrNull;
         if (o != null) return _xrDetail(o);
+        // ตัวกรองช่วงเวลาเดียวกับแท็บเล็ต (ผู้ใช้ 2026-12-11 "มันต้องเหมือน tablet")
         final shown = _xrInRange(all);
         return _clyInfoPage(
             'X-ray', 'ภาพรังสีและผลอ่านทุกครั้งที่มา', 'xray', const [],
@@ -550,35 +548,175 @@ extension _FeaturesPatientXrayTabPart on _ErFlowHomeWidgetState {
                     fit: BoxFit.contain, alignment: Alignment.bottomRight),
               ),
             ),
-            below: Transform.translate(
-              offset: const Offset(-12.0, 0.0),
-              child: _xrRangeTabs(),
-            ),
+            // มือถือ: ไม่มีแถบแท็บ · ปุ่มเลือกช่วงเวลาอยู่ขวาของหัวรายการ (แบบหน้ารายการ Lab)
+            below: _ptPhone
+                ? null
+                : Transform.translate(
+                    offset: const Offset(-12.0, 0.0),
+                    child: _xrRangeTabs(),
+                  ),
             extra: [
               KeyedSubtree(
                 key: ValueKey('xr-orders$_xrRange'),
                 child: shown.isEmpty
-                    ? Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 40.0),
-                        child: Column(children: [
-                          Text(
-                              _xrRange == 0
-                                  ? 'ครั้งนี้ยังไม่ได้สั่ง X-ray'
-                                  : 'ไม่มีการสั่ง X-ray ในช่วงนี้',
-                              style: _t(14.0,
-                                  color: _ink2, weight: FontWeight.w600)),
-                          if (_xrRange == 0 && all.isNotEmpty) ...[
-                            const SizedBox(height: 4.0),
-                            Text('เลือกช่วงเวลาด้านบนเพื่อดูภาพครั้งก่อน',
-                                style: _t(13.0,
-                                    color: _ink3, weight: FontWeight.w500)),
-                          ],
-                        ]),
-                      )
-                    : _xrOrderList(shown),
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                            if (_ptPhone)
+                              Align(
+                                  alignment: Alignment.centerRight,
+                                  child: _xrRangePick()),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 40.0),
+                              child: Column(children: [
+                                Text(
+                                    _xrRange == 0
+                                        ? 'ครั้งนี้ยังไม่ได้สั่ง X-ray'
+                                        : 'ไม่มีการสั่ง X-ray ในช่วงนี้',
+                                    style: _t(14.0,
+                                        color: _ink2, weight: FontWeight.w600)),
+                                if (_xrRange == 0 && all.isNotEmpty) ...[
+                                  const SizedBox(height: 4.0),
+                                  Text('เลือกช่วงเวลาด้านบนเพื่อดูภาพครั้งก่อน',
+                                      style: _t(13.0,
+                                          color: _ink3,
+                                          weight: FontWeight.w500)),
+                                ],
+                              ]),
+                            ),
+                          ])
+                    : _xrOrderList(shown,
+                        pick: _ptPhone ? _xrRangePick() : null),
               ),
             ]);
       },
+    );
+  }
+
+  /// มือถือ: ปุ่มเลือกช่วงเวลา ตัวเลือกเดียวกับแท็บช่วงเวลาของแท็บเล็ต (ครั้งนี้ 2 เดือน 1 ปี 3 ปี)
+  /// ปุ่มกรอบมน ไอคอนปฏิทิน + ช่วงที่ดูอยู่ · แตะ = แผ่นล่างวงล้อ + ปุ่ม "ยืนยัน" (แบบปุ่มเลือกวันของหน้า Lab)
+  Widget _xrRangePick() {
+    final keys = [for (var i = 0; i < _xrRanges.length; i++) i];
+    final cur = _xrRange;
+    String label(int v) => _xrRanges[v].$1;
+    Future<void> pick() async {
+      HapticFeedback.selectionClick();
+      var pickedI = keys.indexOf(cur);
+      final wc = FixedExtentScrollController(initialItem: pickedI);
+      final v = await showModalBottomSheet<int>(
+        context: context,
+        backgroundColor: _panel,
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20.0))),
+        builder: (ctx) => SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0.0, 8.0, 0.0, 12.0),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: 36.0,
+                height: 4.0,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDADCE0),
+                  borderRadius: BorderRadius.circular(100.0),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20.0, 16.0, 20.0, 8.0),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('เลือกช่วงเวลา',
+                      style:
+                          _t(17.0, color: _inkTitle, weight: FontWeight.w700)),
+                ),
+              ),
+              StatefulBuilder(
+                builder: (ctx2, set) =>
+                    Column(mainAxisSize: MainAxisSize.min, children: [
+                  SizedBox(
+                    height: 44.0 * 5,
+                    child: Stack(alignment: Alignment.center, children: [
+                      Container(
+                        height: 44.0,
+                        margin: const EdgeInsets.symmetric(horizontal: 20.0),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE2EAF8),
+                          borderRadius: BorderRadius.circular(12.0),
+                        ),
+                      ),
+                      ListWheelScrollView.useDelegate(
+                        controller: wc,
+                        itemExtent: 44.0,
+                        diameterRatio: 1.6,
+                        perspective: 0.004,
+                        overAndUnderCenterOpacity: 0.35,
+                        physics: const FixedExtentScrollPhysics(),
+                        onSelectedItemChanged: (i) {
+                          HapticFeedback.selectionClick();
+                          set(() => pickedI = i);
+                        },
+                        childDelegate: ListWheelChildBuilderDelegate(
+                          childCount: keys.length,
+                          builder: (_, i) => Center(
+                            child: Text(label(keys[i]),
+                                style: _t(18.0,
+                                    color: _inkTitle, weight: FontWeight.w600)),
+                          ),
+                        ),
+                      ),
+                    ]),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20.0, 12.0, 20.0, 0.0),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 48.0,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _blue,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(100.0)),
+                        ),
+                        onPressed: () => Navigator.of(ctx).pop(keys[pickedI]),
+                        child: Text('ยืนยัน',
+                            style: _t(15.0,
+                                color: Colors.white, weight: FontWeight.w700)),
+                      ),
+                    ),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      );
+      wc.dispose();
+      if (v != null && v != cur && mounted) setState(() => _xrRange = v);
+    }
+
+    return _Press(
+      radius: 100.0,
+      child: GestureDetector(
+        onTap: pick,
+        child: Container(
+          height: 36.0,
+          padding: const EdgeInsets.fromLTRB(12.0, 0.0, 8.0, 0.0),
+          decoration: BoxDecoration(
+            color: _panel,
+            borderRadius: BorderRadius.circular(100.0),
+            border: Border.all(color: const Color(0xFFDADCE0)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.calendar_today_rounded, size: 16.0, color: _blue),
+            const SizedBox(width: 8.0),
+            Text(label(cur),
+                style: _t(14.0, color: _inkTitle, weight: FontWeight.w600)),
+            const SizedBox(width: 2.0),
+            const Icon(Icons.expand_more_rounded, size: 20.0, color: _ink2),
+          ]),
+        ),
+      ),
     );
   }
 
@@ -634,7 +772,7 @@ extension _FeaturesPatientXrayTabPart on _ErFlowHomeWidgetState {
   /// [onOpen] = ทำเพิ่มเมื่อแตะใบ (การ์ดในภาพรวม: สลับไปแท็บ X-ray ก่อนเปิดหน้าใบ)
   /// [byline] = แสดง "สั่งโดย ..." บนหัวช่วง (การ์ดในภาพรวมไม่แสดง)
   Widget _xrOrderList(List<_XrOrder> orders,
-      {VoidCallback? onOpen, bool byline = true}) {
+      {VoidCallback? onOpen, bool byline = true, Widget? pick}) {
     final hn = _caseP().hn;
     final visits = <int, List<_XrOrder>>{};
     for (final o in orders) {
@@ -656,7 +794,12 @@ extension _FeaturesPatientXrayTabPart on _ErFlowHomeWidgetState {
             _xrOpen.value = '$hn|${o.no}';
           },
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12.0, 12.0, 8.0, 12.0),
+            // มือถือ: แถวบนพื้นขาวตรง ๆ แบบหน้ารายการ Lab (ผู้ใช้ 2026-12-11 "mobile")
+            padding: EdgeInsets.fromLTRB(
+                _ptPhone ? 0.0 : 12.0,
+                _ptPhone ? 10.0 : 12.0,
+                _ptPhone ? 0.0 : 8.0,
+                _ptPhone ? 10.0 : 12.0),
             child: Row(children: [
               SizedBox.square(
                 dimension: 40.0,
@@ -678,20 +821,48 @@ extension _FeaturesPatientXrayTabPart on _ErFlowHomeWidgetState {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // มือถือ: ป้ายสถานะอยู่บนชื่อ (แบบหน้ารายการ Lab)
+                      if (_ptPhone && (o.stage < 4 || bad)) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8.0, vertical: 1.0),
+                          decoration: BoxDecoration(
+                            color: bad
+                                ? _labWarn.withValues(alpha: 0.12)
+                                : _panelSoft,
+                            borderRadius: BorderRadius.circular(100.0),
+                          ),
+                          child: Text(bad ? 'ผิดปกติ' : _xrStageText(o.stage),
+                              style: _t(12.0,
+                                  color: bad ? _labWarn : _ink2,
+                                  weight: FontWeight.w600)),
+                        ),
+                        const SizedBox(height: 4.0),
+                      ],
                       Text(o.side == '-' ? o.item : '${o.item} ${o.side}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style:
                               _t(15.0, color: _ink, weight: FontWeight.w600)),
                       const SizedBox(height: 2.0),
-                      Text('ท่า ${o.pose} • ${_clock(o.time)} • ${_xrDept(o)}',
+                      // มือถือ: เว้นวรรคแทนจุดคั่น · ห้องตรวจแสดงเฉพาะที่ไม่ใช่ห้องฉุกเฉิน
+                      Text(
+                          _ptPhone
+                              ? [
+                                  'ท่า ${o.pose}',
+                                  _clock(o.time),
+                                  if (!_xrDept(o).contains('ER') &&
+                                      !_xrDept(o).contains('ฉุกเฉิน'))
+                                    _xrDept(o),
+                                ].join('  ')
+                              : 'ท่า ${o.pose} • ${_clock(o.time)} • ${_xrDept(o)}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style:
                               _t(13.0, color: _ink3, weight: FontWeight.w500)),
                     ]),
               ),
-              if (o.stage < 4 || bad) ...[
+              if (!_ptPhone && (o.stage < 4 || bad)) ...[
                 const SizedBox(width: 12.0),
                 Text(bad ? 'ผิดปกติ' : _xrStageText(o.stage),
                     style: _t(13.0,
@@ -699,19 +870,72 @@ extension _FeaturesPatientXrayTabPart on _ErFlowHomeWidgetState {
                         weight: FontWeight.w600)),
               ],
               // ภาพย่อฟิล์มแรก (พื้นดำ) ให้จำใบได้จากภาพ
+              // หลายภาพ = กองการ์ด: ภาพหน้าขนาดเดิม (แนวเดียวกับแถวภาพเดียว) ใบหลังแคบลงโผล่เหนือขอบบน
+              // สูงสุด 3 ชั้น · มีหลายภาพ = ป้าย "+x" มุมขวาล่าง (ผู้ใช้ 2026-12-11 "stacked ถ้าเกิน 3 ก็ +x" → "ไม่เลิศ" แบบเรียงเยื้องข้าง)
               if (o.films.isNotEmpty) ...[
                 const SizedBox(width: 12.0),
-                Container(
-                  width: 44.0,
-                  height: 44.0,
-                  clipBehavior: Clip.antiAlias,
-                  decoration: BoxDecoration(
-                      color: Colors.black,
-                      borderRadius: BorderRadius.circular(8.0)),
-                  child: Image.asset(o.films.first.asset,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const SizedBox.shrink()),
-                ),
+                () {
+                  final n = o.films.length;
+                  final layers = math.min(n, 3);
+                  const sz = 44.0, lift = 6.0;
+                  Widget thumb(int i, double w, double h,
+                          {bool back = false}) =>
+                      Container(
+                        width: w,
+                        height: h,
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          color: Colors.black,
+                          borderRadius: BorderRadius.circular(8.0),
+                          border: layers > 1
+                              ? Border.all(color: _panel, width: 1.5)
+                              : null,
+                        ),
+                        child: Opacity(
+                          opacity: back ? 0.55 : 1.0,
+                          child: Image.asset(o.films[i].asset,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) =>
+                                  const SizedBox.shrink()),
+                        ),
+                      );
+                  return SizedBox(
+                    width: sz,
+                    height: sz + lift * (layers - 1),
+                    child: Stack(clipBehavior: Clip.none, children: [
+                      // ใบหลังสุดก่อน (ล่างสุดของกอง)
+                      for (var k = layers - 1; k >= 1; k--)
+                        Positioned(
+                          top: lift * (layers - 1 - k),
+                          left: 5.0 * k,
+                          child: thumb(k, sz - 10.0 * k, sz, back: true),
+                        ),
+                      Positioned(
+                          top: lift * (layers - 1),
+                          left: 0.0,
+                          child: thumb(0, sz, sz)),
+                      // ซ้อนเมื่อไหร่ก็บอกจำนวนที่ซ่อนอยู่ (ผู้ใช้ 2026-12-11 "stacked ควรมีบอก +x")
+                      if (n > 1)
+                        Positioned(
+                          right: -4.0,
+                          bottom: -4.0,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5.0, vertical: 1.0),
+                            decoration: BoxDecoration(
+                              color: _inkTitle,
+                              borderRadius: BorderRadius.circular(100.0),
+                              border: Border.all(color: _panel, width: 1.5),
+                            ),
+                            child: Text('+${n - 1}',
+                                style: _num(11.0,
+                                    color: Colors.white,
+                                    weight: FontWeight.w700)),
+                          ),
+                        ),
+                    ]),
+                  );
+                }(),
               ],
               const SizedBox(width: 4.0),
               const Icon(Icons.chevron_right_rounded, size: 20.0, color: _ink3),
@@ -723,28 +947,53 @@ extension _FeaturesPatientXrayTabPart on _ErFlowHomeWidgetState {
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       for (final (vi, xs) in visits.values.indexed) ...[
+        // มือถือ: หัวกลุ่มวันชิดซ้ายแนวเดียวกับเหรียญ · กลุ่มถัดไปเว้นบน 20
         Padding(
-          padding: EdgeInsets.fromLTRB(4.0, vi == 0 ? 2.0 : 18.0, 4.0, 8.0),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          padding: _ptPhone
+              ? EdgeInsets.fromLTRB(0.0, vi == 0 ? 2.0 : 20.0, 0.0, 4.0)
+              : EdgeInsets.fromLTRB(4.0, vi == 0 ? 2.0 : 18.0, 4.0, 8.0),
+          // มือถือ: วันที่กับผู้สั่งซ้อนสองบรรทัด (แบบหน้ารายการ Lab ไม่เบียดจนตัด) · ปุ่มเลือกช่วงชิดขวาหัวแรก
+          child: Row(children: [
             Expanded(
-              child: Text(
-                  xs.first.visit == 0
-                      ? 'ภาพรังสีครั้งนี้ ${_labThDate(xs.first.date)}'
-                      : 'ภาพรังสีวันที่ ${_labThDate(xs.first.date)}',
-                  style: _t(13.5, color: _ink2, weight: FontWeight.w700)),
+              child: Flex(
+                  direction: _ptPhone ? Axis.vertical : Axis.horizontal,
+                  crossAxisAlignment: _ptPhone
+                      ? CrossAxisAlignment.start
+                      : CrossAxisAlignment.end,
+                  children: [
+                    Flexible(
+                      flex: _ptPhone ? 0 : 1,
+                      fit: _ptPhone ? FlexFit.loose : FlexFit.tight,
+                      child: Text(
+                          xs.first.visit == 0
+                              ? 'ภาพรังสีครั้งนี้ ${_labThDate(xs.first.date)}'
+                              : 'ภาพรังสีวันที่ ${_labThDate(xs.first.date)}',
+                          style:
+                              _t(13.5, color: _ink2, weight: FontWeight.w700)),
+                    ),
+                    if (byline && {for (final o in xs) o.by}.length == 1)
+                      Text('สั่งโดย ${xs.first.by}',
+                          style:
+                              _t(12.5, color: _ink3, weight: FontWeight.w500)),
+                  ]),
             ),
-            if (byline && {for (final o in xs) o.by}.length == 1)
-              Text('สั่งโดย ${xs.first.by}',
-                  style: _t(12.5, color: _ink3, weight: FontWeight.w500)),
+            if (pick != null && vi == 0) ...[
+              const SizedBox(width: 8.0),
+              pick,
+            ],
           ]),
         ),
+        // มือถือ: ไม่มีการ์ด (ไม่มี decoration = ห้ามตั้ง clip)
         Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: _panel,
-            borderRadius: BorderRadius.circular(16.0),
-            border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
-          ),
+          clipBehavior: _ptPhone ? Clip.none : Clip.antiAlias,
+          decoration: _ptPhone
+              ? null
+              : BoxDecoration(
+                  color: _panel,
+                  borderRadius: BorderRadius.circular(16.0),
+                  border:
+                      Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+                ),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             for (final (i, o) in xs.indexed)
@@ -847,6 +1096,25 @@ extension _FeaturesPatientXrayTabPart on _ErFlowHomeWidgetState {
                     errorBuilder: (_, __, ___) => const Center(
                         child: Icon(Icons.image_not_supported_rounded,
                             color: _g4))),
+                // ป้ายบอกว่าแตะดูเต็มจอได้ (ผู้ใช้ 2026-12-11 "เพิ่ม icon button กำกับมุมขวาบนว่ากดดูเต็มๆได้")
+                // ทั้งภาพยังแตะได้เหมือนเดิม · ปุ่มนี้เปิดภาพเดียวกัน
+                Positioned(
+                  right: 8.0,
+                  top: 8.0,
+                  child: GestureDetector(
+                    onTap: () => _xrayView(o.films, i),
+                    child: Container(
+                      width: 32.0,
+                      height: 32.0,
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.55),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.open_in_full_rounded,
+                          size: 16.0, color: Colors.white),
+                    ),
+                  ),
+                ),
                 Positioned(
                   left: 8.0,
                   bottom: 8.0,
@@ -885,6 +1153,20 @@ extension _FeaturesPatientXrayTabPart on _ErFlowHomeWidgetState {
           )
         : LayoutBuilder(builder: (context, box) {
             const gap = 8.0;
+            // มือถือ: ฟิล์มเลื่อนด้านข้าง เห็นขอบภาพถัดไป (ผู้ใช้ 2026-12-11 "รูปเอา side scroll")
+            if (_ptPhone && o.films.length > 1) {
+              return SizedBox(
+                height: 220.0,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  clipBehavior: Clip.none,
+                  itemCount: o.films.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: gap),
+                  itemBuilder: (_, i) =>
+                      SizedBox(width: box.maxWidth - 48.0, child: film(i)),
+                ),
+              );
+            }
             final per = box.maxWidth >= 2 * 220.0 + gap ? 2 : 1;
             return Column(children: [
               for (var r = 0; r < o.films.length; r += per)
@@ -904,135 +1186,188 @@ extension _FeaturesPatientXrayTabPart on _ErFlowHomeWidgetState {
           });
 
     return Column(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(20.0, 10.0, 16.0, 6.0),
-        child: Row(children: [
-          _CrumbPrev('X-ray', onTap: () {
-            HapticFeedback.selectionClick();
-            _xrOpen.value = null;
-          }),
-          const _CrumbSep(),
-          Expanded(
-            child: Text('${o.item}  #${o.no}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: _t(14.0, color: _inkTitle, weight: FontWeight.w600)),
-          ),
-          const SizedBox(width: 8.0),
-          _xrStatusBadge(o),
-        ]),
-      ),
+      // มือถือ: ไม่มี breadcrumb (แถบบนของหน้าย่อยเป็นชื่อรายการ + ปุ่มกลับแล้ว แบบผลแล็บรายใบ)
+      if (!_ptPhone)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20.0, 10.0, 16.0, 6.0),
+          child: Row(children: [
+            _CrumbPrev('X-ray', onTap: () {
+              HapticFeedback.selectionClick();
+              _xrOpen.value = null;
+            }),
+            const _CrumbSep(),
+            Expanded(
+              child: Text('${o.item}  #${o.no}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _t(14.0, color: _inkTitle, weight: FontWeight.w600)),
+            ),
+            const SizedBox(width: 8.0),
+            _xrStatusBadge(o),
+          ]),
+        ),
       Expanded(
-        child: ListView(
-          key: ValueKey('xr-${o.no}'),
-          padding: const EdgeInsets.all(12.0),
-          children: [
-            // การ์ดภาพ: ชื่อ + เวลายืนยันผล · ฟิล์ม · เปิดใน PACS (ปุ่มหลักของหน้า)
-            _Appear(
-              index: 0,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(20.0, 16.0, 16.0, 16.0),
-                decoration: BoxDecoration(
-                  color: _panel,
-                  borderRadius: BorderRadius.circular(16.0),
-                  border:
-                      Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+        child: Stack(children: [
+          NotificationListener<ScrollNotification>(
+            onNotification: (n) {
+              if (n.metrics.axis == Axis.vertical) {
+                final on = n.metrics.pixels > 0.5;
+                if (_ptHxShadow.value != on) _ptHxShadow.value = on;
+              }
+              return false;
+            },
+            child: ListView(
+              key: ValueKey('xr-${o.no}'),
+              padding: const EdgeInsets.all(12.0),
+              children: [
+                // การ์ดภาพ: ชื่อ + เวลายืนยันผล · ฟิล์ม · เปิดใน PACS (ปุ่มหลักของหน้า)
+                _Appear(
+                  index: 0,
+                  // มือถือ: ไม่อยู่ในการ์ด · ไม่มีชื่อซ้ำ (แถบหัวมีชื่อแล้ว) (ผู้ใช้ 2026-12-11)
+                  child: Container(
+                    padding: _ptPhone
+                        ? const EdgeInsets.fromLTRB(4.0, 4.0, 4.0, 4.0)
+                        : const EdgeInsets.fromLTRB(20.0, 16.0, 16.0, 16.0),
+                    decoration: _ptPhone
+                        ? null
+                        : BoxDecoration(
+                            color: _panel,
+                            borderRadius: BorderRadius.circular(16.0),
+                            border: Border.all(
+                                color: const Color(0xFFDADCE0), width: 0.5),
+                          ),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!_ptPhone) ...[
+                            Text(o.side == '-' ? o.item : '${o.item} ${o.side}',
+                                style: _t(17.0,
+                                    color: _inkTitle, weight: FontWeight.w700)),
+                            const SizedBox(height: 2.0),
+                            Text(
+                                done
+                                    ? 'ยืนยันผล ${_labThDate(o.date)} ${_clock(_labHm(o.time, conf))} (${after(conf)})'
+                                    : _xrWaitText(o),
+                                style: _t(13.0,
+                                    color: _ink3, weight: FontWeight.w500)),
+                            const SizedBox(height: 12.0),
+                          ],
+                          // มือถือ: ไม่มีบรรทัดเวลายืนยันผล/รอผลเหนือภาพ (ผู้ใช้ 2026-12-11 "เอาออก")
+                          films,
+                          if (o.films.isNotEmpty) ...[
+                            const SizedBox(height: 12.0),
+                            SizedBox(
+                              height: 44.0,
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  HapticFeedback.selectionClick();
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                          behavior: SnackBarBehavior.floating,
+                                          content: Text(
+                                              'ยังไม่ได้เชื่อมต่อ PACS ของโรงพยาบาล')));
+                                },
+                                icon: const Icon(Icons.open_in_new_rounded,
+                                    size: 18.0, color: _ink),
+                                label: Text('ดูภาพใน PACS',
+                                    style: _t(14.0,
+                                        color: _ink, weight: FontWeight.w600)),
+                                style: OutlinedButton.styleFrom(
+                                  side: const BorderSide(
+                                      color: Color(0xFFC4C7CC)),
+                                  shape: const StadiumBorder(),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ]),
+                  ),
                 ),
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(o.side == '-' ? o.item : '${o.item} ${o.side}',
-                          style: _t(17.0,
-                              color: _inkTitle, weight: FontWeight.w700)),
+                const SizedBox(height: 12.0),
+                // ผลอ่าน: คำบรรยาย + สรุป (ผิดปกติ = สีเตือน) + รังสีแพทย์
+                _Appear(
+                  index: 1,
+                  child: _labCard('ผลอ่าน', [
+                    if (o.stage < 3)
+                      Text('ยังไม่มีผลอ่าน รอรังสีแพทย์อ่านฟิล์ม',
+                          style:
+                              _t(14.0, color: _ink3, weight: FontWeight.w500))
+                    else ...[
+                      Text(o.finding,
+                          style: _t(14.0,
+                              color: _ink,
+                              weight: FontWeight.w500,
+                              height: 1.5)),
+                      const SizedBox(height: 12.0),
+                      Text('สรุปผล',
+                          style:
+                              _t(13.0, color: _ink2, weight: FontWeight.w500)),
                       const SizedBox(height: 2.0),
+                      Text(o.impression,
+                          style: _t(15.0,
+                              color: bad ? _labWarn : _inkTitle,
+                              weight: FontWeight.w700)),
+                      const SizedBox(height: 12.0),
                       Text(
-                          done
-                              ? 'ยืนยันผล ${_labThDate(o.date)} ${_clock(_labHm(o.time, conf))} (${after(conf)})'
-                              : _xrWaitText(o),
+                          'อ่านโดย ${o.reader} รังสีแพทย์ ${_clock(_labHm(o.time, o.read))}',
                           style:
                               _t(13.0, color: _ink3, weight: FontWeight.w500)),
-                      const SizedBox(height: 12.0),
-                      films,
-                      if (o.films.isNotEmpty) ...[
-                        const SizedBox(height: 12.0),
-                        SizedBox(
-                          height: 44.0,
-                          child: OutlinedButton.icon(
-                            onPressed: () {
-                              HapticFeedback.selectionClick();
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                      behavior: SnackBarBehavior.floating,
-                                      content: Text(
-                                          'ยังไม่ได้เชื่อมต่อ PACS ของโรงพยาบาล')));
-                            },
-                            icon: const Icon(Icons.open_in_new_rounded,
-                                size: 18.0, color: _ink),
-                            label: Text('ดูภาพใน PACS',
-                                style: _t(14.0,
-                                    color: _ink, weight: FontWeight.w600)),
-                            style: OutlinedButton.styleFrom(
-                              side: const BorderSide(color: Color(0xFFC4C7CC)),
-                              shape: const StadiumBorder(),
-                            ),
-                          ),
-                        ),
+                    ],
+                  ]),
+                ),
+                const SizedBox(height: 12.0),
+                _Appear(
+                  index: 2,
+                  child: _labCard('รายละเอียดใบสั่ง', [
+                    _soKvGrid([
+                      _soKv('เลขที่สั่ง', o.no),
+                      _soKv('สั่งเมื่อ',
+                          '${_labThDate(o.date)} ${_clock(o.time)}'),
+                      _soKv('ผู้สั่ง', o.by),
+                      _soKv('แผนกที่สั่ง', _xrDept(o)),
+                      if (o.side != '-') _soKv('ด้าน', o.side),
+                      _soKv('ท่า', o.pose),
+                      if (o.stage >= 2)
+                        _soKv('ฉายรังสี', _clock(_labHm(o.time, o.shot))),
+                      if (done)
+                        _soKv('ยืนยันผล',
+                            '${_clock(_labHm(o.time, conf))} (${after(conf)})'),
+                      if (_xrPay(o) case (final fee, final st)) ...[
+                        _soKv('ค่าบริการ', fee),
+                        _soKv('การชำระเงิน', st),
                       ],
                     ]),
+                  ]),
+                ),
+              ],
+            ),
+          ),
+          if (_ptPhone)
+            Positioned(
+              left: 0.0,
+              right: 0.0,
+              top: 0.0,
+              height: 10.0,
+              child: IgnorePointer(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _ptHxShadow,
+                  builder: (context, on, _) => AnimatedOpacity(
+                    duration: const Duration(milliseconds: 160),
+                    opacity: on ? 1.0 : 0.0,
+                    child: const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0x141F2A44), Color(0x001F2A44)],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-            const SizedBox(height: 12.0),
-            // ผลอ่าน: คำบรรยาย + สรุป (ผิดปกติ = สีเตือน) + รังสีแพทย์
-            _Appear(
-              index: 1,
-              child: _labCard('ผลอ่าน', [
-                if (o.stage < 3)
-                  Text('ยังไม่มีผลอ่าน รอรังสีแพทย์อ่านฟิล์ม',
-                      style: _t(14.0, color: _ink3, weight: FontWeight.w500))
-                else ...[
-                  Text(o.finding,
-                      style: _t(14.0,
-                          color: _ink, weight: FontWeight.w500, height: 1.5)),
-                  const SizedBox(height: 12.0),
-                  Text('สรุปผล',
-                      style: _t(13.0, color: _ink2, weight: FontWeight.w500)),
-                  const SizedBox(height: 2.0),
-                  Text(o.impression,
-                      style: _t(15.0,
-                          color: bad ? _labWarn : _inkTitle,
-                          weight: FontWeight.w700)),
-                  const SizedBox(height: 12.0),
-                  Text(
-                      'อ่านโดย ${o.reader} รังสีแพทย์ ${_clock(_labHm(o.time, o.read))}',
-                      style: _t(13.0, color: _ink3, weight: FontWeight.w500)),
-                ],
-              ]),
-            ),
-            const SizedBox(height: 12.0),
-            _Appear(
-              index: 2,
-              child: _labCard('รายละเอียดใบสั่ง', [
-                _soKvGrid([
-                  _soKv('เลขที่สั่ง', o.no),
-                  _soKv('สั่งเมื่อ', '${_labThDate(o.date)} ${_clock(o.time)}'),
-                  _soKv('ผู้สั่ง', o.by),
-                  _soKv('แผนกที่สั่ง', _xrDept(o)),
-                  if (o.side != '-') _soKv('ด้าน', o.side),
-                  _soKv('ท่า', o.pose),
-                  if (o.stage >= 2)
-                    _soKv('ฉายรังสี', _clock(_labHm(o.time, o.shot))),
-                  if (done)
-                    _soKv('ยืนยันผล',
-                        '${_clock(_labHm(o.time, conf))} (${after(conf)})'),
-                  if (_xrPay(o) case (final fee, final st)) ...[
-                    _soKv('ค่าบริการ', fee),
-                    _soKv('การชำระเงิน', st),
-                  ],
-                ]),
-              ]),
-            ),
-          ],
-        ),
+        ]),
       ),
     ]);
   }
