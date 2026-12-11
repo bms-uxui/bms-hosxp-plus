@@ -1889,8 +1889,18 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                     painter: _GaugeGlyph(
                         color: on ? Colors.white : _ink3, filled: on))
               else
-                Icon(on ? filled : outline,
-                    size: 24.0, color: on ? Colors.white : _ink3),
+                // ชุดไอคอนเดียวกับแถบเมนูล่างมือถือ (ผู้ใช้ 2026-12-11 "tablet sidebar menu เปลี่ยนเป็นชุดใหม่ตาม mobile")
+                // ที่เลือก = วงฟ้าอ่อน + สองโทนกรมท่า (เหรียญบนแท็บกรมท่า) · ไม่เลือก = สองโทนเทา ไม่มีวง
+                // หลังการตรวจ = กระเป๋าแพทย์มีเครื่องหมายถูก (_NavBagCheckIcon ชิ้นเดียวกับมือถือ)
+                SizedBox.square(
+                  dimension: 40.0,
+                  child: FittedBox(
+                    child: phase == _Phase.after
+                        ? _NavBagCheckIcon(on: on)
+                        : _McGIcon(filled,
+                            size: 42.0, navy: on, backing: false, frame: on),
+                  ),
+                ),
               const SizedBox(height: 4.0),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4.0),

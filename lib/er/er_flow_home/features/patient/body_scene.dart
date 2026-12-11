@@ -1507,7 +1507,6 @@ class _LeaderLines extends CustomPainter {
       ].any((x) => x);
 }
 
-
 // ------------------------------------------------- ฉาก 3D ชั้นเดียวถาวร (เปลี่ยนหน้าแบบต่อเนื่อง)
 // หน้าภาพรวมเตียงและหน้าผู้ป่วยวาง [_SceneSlot] ไว้ตรงที่จะแสดงฉาก · ฉากจริง (ErRoom3D ตัวเดียว)
 // อยู่ที่ [_SceneFly] ใต้เนื้อหาหน้า ไม่ย้ายต้นไม้ (Android ไม่ต้องต่อ WebView ใหม่ = ไม่สะดุด)
@@ -1852,6 +1851,29 @@ extension _SceneHostPart on _ErFlowHomeWidgetState {
                 else
                   _SceneFly(
                       id: info.id, rect: info.rect.shift(-o), child: scene),
+                // มือถือ หน้าช่วงงาน: หน้าจอโหลดฉากอยู่ชั้นเดียวกับฉาก (ใต้แถบบน/เนื้อหา) คลุมตั้งแต่ขอบบนจอ
+                // ถึงใต้ขอบแผ่นข้อมูล (ผู้ใช้ 2026-12-11 "loading grey ต้องยาวเลยไปบน")
+                if (_ptPhone && _open != null && !_detail)
+                  Positioned(
+                    left: 0.0,
+                    right: 0.0,
+                    top: 0.0,
+                    height: _ptBarTop + 60.0 + _ptPhaseHeroH(_open!) + 32.0,
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: _ptRoomReady,
+                      builder: (context, ready, _) => IgnorePointer(
+                        child: AnimatedOpacity(
+                          opacity: ready ? 0.0 : 1.0,
+                          duration: Duration(milliseconds: ready ? 420 : 0),
+                          curve: Curves.easeOut,
+                          child: TickerMode(
+                            enabled: !ready,
+                            child: const _PtRoomLoading(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
               ]);
             },
           );

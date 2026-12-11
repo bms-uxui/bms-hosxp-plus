@@ -51,6 +51,9 @@ double _ptDetHeroH = 200.0;
 /// แผ่นกรอก workflow มือถือย่ออยู่ไหม (ผู้ใช้ 2026-12-08 compact mode: กรอกไปดูประวัติหน้าอื่นไป)
 final ValueNotifier<bool> _ptWfMini = ValueNotifier(false);
 
+/// ผูกฟัง _labOpen แล้ว (หน้าย่อยผลแล็บรายใบ = แถบบนเปลี่ยนชื่อ ไม่มี hero)
+bool _ptLabListen = false;
+
 /// ฉากห้อง 3D พร้อมแล้ว (ส่ง ready มาแล้วจาก WebView ตัวที่ mount อยู่ตอนนี้)
 /// กลับเข้าหน้าช่วงงาน = ฉากโหลดใหม่ ~1-2 วินาที ระหว่างนั้นโชว์หน้าจอโหลดแทนพื้นเทา (ผู้ใช้ 2026-12-11)
 final ValueNotifier<bool> _ptRoomReady = ValueNotifier(false);
@@ -1892,6 +1895,8 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
       return CustomScrollView(
         key: ValueKey('pt-det-scroll-${p.hn}'),
         controller: _ptDetScroll,
+        // ไม่ให้ดึงเลยขอบ (iOS เด้ง = hero หดลอยกลางพื้นว่าง ผู้ใช้ 2026-12-11 "not allow overscroll")
+        physics: const ClampingScrollPhysics(),
         slivers: [
           ...heads,
           SliverToBoxAdapter(
@@ -1910,6 +1915,7 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
     return NestedScrollView(
       key: ValueKey('pt-det-scroll-${p.hn}'),
       controller: _ptDetScroll,
+      physics: const ClampingScrollPhysics(),
       headerSliverBuilder: (context, inner) => heads,
       // เนื้อหาแท็บ (รายการข้างในใช้ตัวเลื่อนของหน้า: เลื่อนต่อเนื่องกับหัว)
       // ไม่มีแฟ้มแท็บ = เนื้อหาบนพื้นเทาต่อเนื่อง ไม่ใช่ตัวแฟ้มขาว (ผู้ใช้ 2026-12-09)
@@ -3631,7 +3637,12 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
   /// มือถือ 210 (ไทล์ย่อ + วง 124 ผู้ใช้ 2026-12-03 "compact view") · อื่น ๆ = 296
   // มือถือ 187: เนื้อหาเริ่มบน 0 (ตัวบอกรอบอยู่ใต้ชื่อหน้าแล้ว) + ข้อความถึงไทล์ +2 (ผู้ใช้ 2026-12-03 gap y)
   // มือถือ +4 = ระยะหัวข้อความที่เพิ่ม (ผู้ใช้ 2026-12-04 "ดูแออัด")
-  double get _ovHeroH => (_ptPhone ? 191.0 : 296.0) + _ptMenuH;
+  // มือถือ +18 = บรรทัด HN ใต้ชื่อ · + _ovDotsH = แถวตัวบอกรอบกลางล่าง (ผู้ใช้ 2026-12-11)
+  double get _ovHeroH =>
+      (_ptPhone ? 191.0 + 18.0 : 296.0) + _ovDotsH + _ptMenuH;
+
+  /// แถวตัวบอกรอบ hero ใต้แถวการ์ด (มือถือ) · อื่น ๆ ไม่มี
+  double get _ovDotsH => _ptPhone ? 20.0 : 0.0;
 
   /// เมนูลัดใต้ hero แทน FAB (ผู้ใช้ 2026-12-03 Figma wireframe node 1408:54)
   /// หัว 36 + แถวปุ่มวง 48 + ชื่อ (กาง) · หุบ = เหลือหัว · แนวนอน = 0
@@ -3878,7 +3889,7 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
 
   /// พื้นที่ที่แถบเมนูลอยกินจากล่างจอ (แถบ 64 + ขอบล่าง) · เนื้อหาเลื่อนต้องเว้นท้ายเท่านี้
   double get _ptNavReserve =>
-      64.0 + math.max(12.0, MediaQuery.paddingOf(context).bottom + 4.0) + 8.0;
+      72.0 + math.max(12.0, MediaQuery.paddingOf(context).bottom + 4.0) + 8.0;
 
   /// เนื้อหาเต็มจอ: ภาพรวม = บอร์ดภาพรวม (มีแถวสถิติแทรกใต้หัวเมื่อแนวตั้ง)
   /// ช่วงงาน / ตัวชี้วัด = เนื้อหาแผงเดิมเต็มกว้าง (ฉาก 3D ช่วงงานไม่แสดงในแนวตั้ง)
@@ -3938,10 +3949,6 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
   /// ช่วงงานแนวตั้ง (Figma 1486:2 ผู้ใช้ 2026-12-04):
   /// หัว (บนฉาก 3D): headline ผู้ป่วยที่เลือก · ปุ่ม "ดูข้อมูลผู้ป่วย" · แถวการ์ดผู้ป่วยเลื่อนแนวนอน (แตะ = สลับคน)
   /// แผ่นกรมท่า: สถานะปัจจุบัน + ไอคอนช่วงงาน · แผ่นขาวซ้อน: สัญญาณชีพ (ไทล์เลื่อน) · อาการสำคัญ · ข้อมูลผู้ป่วย
-  /// หน้าจอโหลดฉากห้อง: โทนเดียวกับผนังห้อง 3D (เทาขาว เข้มซ้าย/ล่างเล็กน้อย) + แสงนุ่มวิ่งผ่านช้า ๆ
-  /// จางเข้าฉากจริงได้เนียน (ผู้ใช้ 2026-12-11 แบบกรมท่า+กล่อง "ดูแปลก ๆ ไม่เข้า")
-  Widget _ptRoomLoading(double heroH) => const _PtRoomLoading();
-
   Widget _ptPhaseBody(_Phase phase) => LayoutBuilder(builder: (context, box) {
         final heroH = _ptPhaseHeroH(phase);
         final people = _ofPhase(phase);
@@ -3961,28 +3968,7 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
           });
         }
         return Stack(children: [
-          // หน้าจอโหลดฉาก: คลุมช่องภาพจนฉาก 3D พร้อม แล้วจางออก (ใต้หัว/แผ่น ข้อความหัวยังอ่านได้)
-          Positioned(
-            left: 0.0,
-            right: 0.0,
-            // คลุมขึ้นไปถึงแถบสถานะด้วย (ฉากยาวขึ้นไปใต้แถบสถานะ)
-            top: -MediaQuery.paddingOf(context).top,
-            height: heroH + 32.0 + MediaQuery.paddingOf(context).top,
-            child: ValueListenableBuilder<bool>(
-              valueListenable: _ptRoomReady,
-              builder: (context, ready, _) => IgnorePointer(
-                child: AnimatedOpacity(
-                  opacity: ready ? 0.0 : 1.0,
-                  duration: Duration(milliseconds: ready ? 420 : 0),
-                  curve: Curves.easeOut,
-                  child: TickerMode(
-                    enabled: !ready,
-                    child: _ptRoomLoading(heroH),
-                  ),
-                ),
-              ),
-            ),
-          ),
+          // หน้าจอโหลดฉากย้ายไปชั้นฉาก (_sceneHost ใน body_scene.dart) อยู่ใต้แถบบน
           // แผ่นกรมท่า + แผ่นขาวซ้อน: หุบด้วยท่าลาก (ไม่ผูกกับความยาวเนื้อหา ผู้ใช้ 2026-12-04)
           // ลากขึ้น = หัวหุบ แผ่นชนแถบบน (แถบสถานะหุบใต้แถบบน) · หุบสุดแล้วเนื้อหาเลื่อนในแผ่น
           // เลื่อนเนื้อหาถึงบนสุดแล้วดึงลง = กางกลับ · ท้ายเนื้อหาเว้นแค่พ้นแถบเมนู (ไม่มีพื้นว่างเติม)
@@ -4369,27 +4355,116 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
         ),
       );
 
+  /// สารบัญหน้าผลแล็บรายใบ: แผ่นล่างรายการหัวข้อที่มีอยู่จริงในหน้า (ผลตรวจ · กลุ่มผล · Insight · รายละเอียดใบสั่ง)
+  Future<void> _ptLabToc(_LabOrder o) async {
+    HapticFeedback.selectionClick();
+    final items = <(String, String, bool)>[
+      ('r|${o.no}', 'ผลตรวจ', false),
+      for (final (prof, _) in o.groups)
+        ('g|${o.no}|$prof', prof.isEmpty ? 'รายการเดี่ยว' : prof, true),
+      ('i|${o.no}', 'Insight', false),
+      ('d|${o.no}', 'รายละเอียดใบสั่ง', false),
+    ].where((x) => _labSecKeys[x.$1]?.currentContext != null).toList();
+    if (items.isEmpty) return;
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: _panel,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20.0))),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(0.0, 8.0, 0.0, 12.0),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              width: 36.0,
+              height: 4.0,
+              decoration: BoxDecoration(
+                color: const Color(0xFFDADCE0),
+                borderRadius: BorderRadius.circular(100.0),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20.0, 16.0, 20.0, 8.0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('สารบัญ',
+                    style: _t(17.0, color: _inkTitle, weight: FontWeight.w700)),
+              ),
+            ),
+            for (final (k, name, sub) in items)
+              InkWell(
+                onTap: () => Navigator.of(ctx).pop(k),
+                child: Padding(
+                  padding:
+                      EdgeInsets.fromLTRB(sub ? 36.0 : 20.0, 13.0, 20.0, 13.0),
+                  child: Row(children: [
+                    Expanded(
+                      child: Text(name,
+                          style: _t(sub ? 14.0 : 15.0,
+                              color: sub ? _ink2 : _ink,
+                              weight: sub ? FontWeight.w500 : FontWeight.w600)),
+                    ),
+                    const Icon(Icons.chevron_right_rounded,
+                        size: 20.0, color: _ink3),
+                  ]),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+    final ctx = id == null ? null : _labSecKeys[id]?.currentContext;
+    if (ctx == null || !ctx.mounted) return;
+    await Scrollable.ensureVisible(ctx,
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOutCubic,
+        alignment: 0.0);
+  }
+
   /// หน้าย่อยเต็มจอ (เปิดจากเมนูทั้งหมด): แถบบน = กลับ + ชื่อหน้า · เนื้อหาของเมนูนั้น
   Widget _ptSubPage(_P p, double top) => AnnotatedRegion<SystemUiOverlayStyle>(
-      // hero กรมท่า = ไอคอนแถบสถานะสีขาว
-      value: SystemUiOverlayStyle.light,
-      child: _ptSubPageBody(p, top));
+      // hero โทนอ่อนแบบหน้ากรอกข้อมูล = ไอคอนแถบสถานะสีเข้ม (ผู้ใช้ 2026-12-11)
+      value: SystemUiOverlayStyle.dark,
+      // หน้าย่อยไม่มีแถบล่าง = ปิดท่าปัดขอบย้อนกลับของ iOS ที่นี่ด้วย (ใช้ปุ่มกลับในหัวแทน)
+      child: PopScope(canPop: false, child: _ptSubPageBody(p, top)));
 
   Widget _ptSubPageBody(_P p, double top) {
+    // หน้าย่อยในหน้าย่อย (ผลแล็บรายใบ): ไม่มี hero · แถบบนเป็นชื่อรายการที่ดูอยู่ · กลับ = กลับรายการ
+    // (ผู้ใช้ 2026-12-11 "หน้าย่อย ๆ แบบนี้ไม่ต้องมี hero และให้ใส่ชื่อ menu บนเป็นชื่อรายการ Lab")
+    if (!_ptLabListen) {
+      _ptLabListen = true;
+      _labOpen.addListener(() {
+        if (mounted) setState(() {});
+      });
+    }
+    final labO = _detailTab == 6
+        ? _labOrders()
+            .where((x) => '${_case.hn}|${x.no}' == _labOpen.value)
+            .firstOrNull
+        : null;
     Widget backBtn() => _Press(
           radius: 100.0,
           child: GestureDetector(
-            onTap: () => _ptDetGo(0),
-            // บน hero กรมท่า: ปุ่มขาวโปร่ง ไอคอนขาว
+            onTap: () {
+              if (labO != null) {
+                HapticFeedback.selectionClick();
+                _labOpen.value = null;
+                return;
+              }
+              _ptDetGo(0);
+            },
+            // hero โทนอ่อน (แบบหน้ากรอกข้อมูล): ปุ่มวงขาวขอบบาง ไอคอนเข้ม
             child: Container(
               width: 44.0,
               height: 44.0,
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.14),
+                color: _panel,
                 shape: BoxShape.circle,
+                border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
               ),
               child: const Icon(Icons.arrow_back_rounded,
-                  size: 22.0, color: Colors.white),
+                  size: 22.0, color: _inkTitle),
             ),
           ),
         );
@@ -4398,7 +4473,7 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
         errorBuilder: (c, e, st) => const SizedBox.shrink());
     // hero ทุกหน้าย่อย แบบภาพอ้างอิง (ผู้ใช้ 2026-12-09 "ทุกหน้าใช้ hero แบบนี้")
     // ปุ่มกลับในตัว hero · ชื่อหน้า + คำอธิบายซ้าย · ภาพเมนูเดียวกับไทล์ ขวาชนขอบล่าง hero
-    final (String title, String desc, Widget? art) = switch (_detailTab) {
+    final (String title0, String desc0, Widget? art) = switch (_detailTab) {
       _ptHxPage => (
           'อาการสำคัญและ HPI',
           'อาการที่พามาและประวัติปัจจุบัน',
@@ -4435,11 +4510,40 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
         ),
       _ => (_ptTabName(_detailTab), '', null),
     };
+    // ผลแล็บรายใบ: หัวแบบเดียวกับหน้ารายการผลแล็บ ชื่อ = รายการตรวจ · คำอธิบาย = เวลารายงานผล (ผู้ใช้ 2026-12-11)
+    final title = labO != null ? _labItems(labO) : title0;
+    final desc = labO == null
+        ? desc0
+        : labO.pending
+            ? 'รอผล สั่งเมื่อ ${_labThDate(labO.date)} ${_clock(labO.time)}'
+            : 'รายงานผล ${_labThDate(labO.date)} ${_clock(_labHm(labO.time, labO.recv + labO.report))}';
+    final barTitle = title;
     final body = _detailTab == _ptHxPage
         ? _ptHistory(full: true)
         : (_clyTabAppear() ?? const SizedBox.shrink());
-    final copyBtn = _detailTab != _ptHxPage
+    // ผลแล็บรายใบ: ขวาสุดของแถบหัว = ปุ่มสารบัญ (ผู้ใช้ 2026-12-11) แตะ = แผ่นหัวข้อ แตะหัวข้อ = เลื่อนไปส่วนนั้น
+    final tocBtn = labO == null
         ? null
+        : _Press(
+            radius: 100.0,
+            child: GestureDetector(
+              onTap: () => _ptLabToc(labO),
+              child: Container(
+                width: 44.0,
+                height: 44.0,
+                decoration: BoxDecoration(
+                  color: _panel,
+                  shape: BoxShape.circle,
+                  border:
+                      Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+                ),
+                child:
+                    const Icon(Icons.toc_rounded, size: 22.0, color: _inkTitle),
+              ),
+            ),
+          );
+    final copyBtn = _detailTab != _ptHxPage
+        ? tocBtn
         : _Press(
             radius: 100.0,
             child: GestureDetector(
@@ -4448,14 +4552,15 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                 height: 44.0,
                 padding: const EdgeInsets.symmetric(horizontal: 14.0),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.14),
+                  color: _panel,
                   borderRadius: BorderRadius.circular(100.0),
+                  border:
+                      Border.all(color: const Color(0xFFDADCE0), width: 0.5),
                 ),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.copy_rounded,
-                      size: 16.0, color: Colors.white),
+                  const Icon(Icons.copy_rounded, size: 16.0, color: _inkTitle),
                   const SizedBox(width: 6.0),
-                  Text('คัดลอก', style: _t(13.5, color: Colors.white)),
+                  Text('คัดลอก', style: _t(13.5, color: _inkTitle)),
                 ]),
               ),
             ),
@@ -4465,14 +4570,20 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
     // หุบ = แถบกรมท่า: ปุ่มกลับ · ชื่อกลาง · ปุ่มคัดลอก
     final barTop = top + 8.0;
     final minH = barTop + 44.0 + 8.0;
-    final maxH =
-        barTop + 44.0 + 24.0 + 32.0 + (desc.isNotEmpty ? 25.0 : 0.0) + 36.0;
+    // ผลแล็บรายใบ = ไม่มี hero (แถบหัวย่ออย่างเดียว)
+    final maxH = labO != null
+        ? minH
+        : barTop + 44.0 + 24.0 + 32.0 + (desc.isNotEmpty ? 25.0 : 0.0) + 36.0;
     Widget hero(double t) {
       final big = (1.0 - t * 1.8).clamp(0.0, 1.0);
       // ตัดที่ขอบล่าง hero: ภาพที่ล้นลงดูเหมือนอยู่หลังแถบแท็บ (ผู้ใช้ 2026-12-09 "รูปต้องอยู่หลัง")
       return Container(
         clipBehavior: Clip.hardEdge,
-        decoration: const BoxDecoration(color: _blue),
+        // โทนอ่อนแบบหัวหน้ากรอกข้อมูล (_ptWfHero): พื้น _panelSoft + เส้นล่าง
+        decoration: const BoxDecoration(
+          color: _panelSoft,
+          border: Border(bottom: BorderSide(color: _line)),
+        ),
         child: Stack(clipBehavior: Clip.none, children: [
           if (art != null)
             Positioned(
@@ -4495,18 +4606,18 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(title,
-                        maxLines: 1,
+                        maxLines: labO != null ? 2 : 1,
                         overflow: TextOverflow.ellipsis,
-                        style: _t(24.0,
-                            color: Colors.white, weight: FontWeight.w700)),
+                        style: _t(labO != null ? 22.0 : 24.0,
+                            color: _inkTitle,
+                            weight: FontWeight.w700,
+                            height: 1.25)),
                     if (desc.isNotEmpty) ...[
                       const SizedBox(height: 6.0),
                       Text(desc,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: _t(13.0,
-                              color: Colors.white.withValues(alpha: 0.78),
-                              height: 1.45)),
+                          style: _t(13.0, color: _ink2, height: 1.45)),
                     ],
                   ]),
             ),
@@ -4523,10 +4634,10 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                 child: Opacity(
                   opacity: ((t - 0.55) / 0.45).clamp(0.0, 1.0),
                   // ชื่อชิดซ้ายต่อจากปุ่มกลับ (ผู้ใช้ 2026-12-09)
-                  child: Text(title,
+                  child: Text(barTitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: _t(17.0, color: Colors.white)),
+                      style: _t(17.0, color: _inkTitle)),
                 ),
               ),
               const SizedBox(width: 12.0),
@@ -4538,7 +4649,9 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
     }
 
     return ColoredBox(
-        color: _detailTab == _ptHxPage ? _panel : _ptPageGrey,
+        // ผลแล็บ (รายการ/รายใบ) = พื้นขาวแบบหน้า CC/HPI
+        color:
+            _detailTab == _ptHxPage || _detailTab == 6 ? _panel : _ptPageGrey,
         // เลื่อนในหน้าย่อย = สัญญาณเดียวกับหน้าหลัก: ลากอยู่ = แคปซูลกำลังกรอก/แถบล่างหุบ · หยุด = กางกลับ
         // (ผู้ใช้ 2026-12-10 "มันไม่ compact ตอน scroll")
         child: NotificationListener<ScrollNotification>(
@@ -5878,8 +5991,7 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                       ),
                     ),
                 ]),
-                // มือถือ ภาพรวม: ตัวบอกรอบ hero ชิดใต้ชื่อหน้า (ผู้ใช้ 2026-12-03)
-                if (ov && _ptPhone) _ovHeroDots(),
+                // ตัวบอกรอบ hero ย้ายไปกลางล่างของ hero แล้ว (ผู้ใช้ 2026-12-11) ดู _ovDotsH
               ]),
         ),
         // ช่วงงานหุบสุด: ขวาสุด = ปุ่มดูข้อมูลผู้ป่วย แทนกระดิ่ง/โปรไฟล์ (ผู้ใช้ 2026-12-04)
@@ -6147,7 +6259,8 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
         ),
     ];
     final bottom = math.max(12.0, MediaQuery.paddingOf(context).bottom + 4.0);
-    const h = 60.0;
+    // สูง 68 ไอคอน 48 (ผู้ใช้ 2026-12-11 "ขยาย" จาก 60/42)
+    const h = 68.0;
     // ของลอย: ขาว + เส้นขอบบาง + เงากรมท่าโปร่ง ≤ 12% (design-rules ข้อ 4)
     final float = BoxDecoration(
       color: _panel,
@@ -6160,79 +6273,84 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
             offset: Offset(0.0, 8.0)),
       ],
     );
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16.0, 0.0, 16.0, bottom),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560.0),
-          child: Row(children: [
-            // แท็บ: ไอคอนอย่างเดียว ไม่มีชื่อ (ผู้ใช้ 2026-12-04 "ไม่ต้องมี text label")
-            // ไอคอนสไตล์แอป (_McGIcon: วงกลม + สัญลักษณ์สองโทนแนวทแยง ผู้ใช้ "เอาไอคอน style เรา")
-            // ที่เลือก = วงฟ้า #DBE5FC สัญลักษณ์กรมท่า · ไม่เลือก = วงเทา สัญลักษณ์เทา · ชื่อยังอยู่ใน Semantics
-            Expanded(
-              child: Container(
-                height: h,
-                padding: const EdgeInsets.symmetric(horizontal: 6.0),
-                decoration: float,
-                child: Row(children: [
-                  for (final (_, filled, label, on, tap) in items)
-                    Expanded(
-                      child: Semantics(
-                        button: true,
-                        selected: on,
-                        label: label,
-                        child: _Press(
-                          radius: 100.0,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: tap,
-                            child: Center(
-                              child: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 220),
-                                child: KeyedSubtree(
-                                  key: ValueKey(on),
-                                  child: filled == Icons.signpost_rounded
-                                      ? _NavBagCheckIcon(on: on)
-                                      : _McGIcon(filled,
-                                          size: 42.0,
-                                          navy: on,
-                                          backing: false,
-                                          frame: on),
+    // มือถือ: ปิดท่าปัดขอบซ้ายย้อนกลับของ iOS (ปัดกราฟ/carousel ใกล้ขอบแล้วหลุดออกจาก ER ไปหน้าแรกของแอปหลัก
+    // ผู้ใช้ 2026-12-11 "เอา swap page ที่พากลับมาหน้านี้ออก") · PopScope อยู่ในหน้าหลักของ ER ทุกหน้า (แถบล่างแสดงเสมอ)
+    return PopScope(
+      canPop: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16.0, 0.0, 16.0, bottom),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560.0),
+            child: Row(children: [
+              // แท็บ: ไอคอนอย่างเดียว ไม่มีชื่อ (ผู้ใช้ 2026-12-04 "ไม่ต้องมี text label")
+              // ไอคอนสไตล์แอป (_McGIcon: วงกลม + สัญลักษณ์สองโทนแนวทแยง ผู้ใช้ "เอาไอคอน style เรา")
+              // ที่เลือก = วงฟ้า #DBE5FC สัญลักษณ์กรมท่า · ไม่เลือก = วงเทา สัญลักษณ์เทา · ชื่อยังอยู่ใน Semantics
+              Expanded(
+                child: Container(
+                  height: h,
+                  padding: const EdgeInsets.symmetric(horizontal: 6.0),
+                  decoration: float,
+                  child: Row(children: [
+                    for (final (_, filled, label, on, tap) in items)
+                      Expanded(
+                        child: Semantics(
+                          button: true,
+                          selected: on,
+                          label: label,
+                          child: _Press(
+                            radius: 100.0,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: tap,
+                              child: Center(
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 220),
+                                  child: KeyedSubtree(
+                                    key: ValueKey(on),
+                                    child: filled == Icons.signpost_rounded
+                                        ? _NavBagCheckIcon(on: on)
+                                        : _McGIcon(filled,
+                                            size: 48.0,
+                                            navy: on,
+                                            backing: false,
+                                            frame: on),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                ]),
-              ),
-            ),
-            const SizedBox(width: 10.0),
-            // ปุ่มกลมลอยชิดขวา (แบบ iOS 26): ค้นหาผู้ป่วย · โทนเทาเหมือนช่องที่ไม่ได้เลือก (ปุ่มคำสั่ง ไม่ใช่หน้าปัจจุบัน ผู้ใช้ 2026-12-04) · แตะ = ช่องค้นหาขยายจากปุ่มขึ้นไปบนจอ
-            _Press(
-              radius: 100.0,
-              child: GestureDetector(
-                onTap: () {
-                  final rb = _ptNavSearchKey.currentContext?.findRenderObject()
-                      as RenderBox?;
-                  _openPatientSearch(
-                      from: rb != null && rb.hasSize && rb.attached
-                          ? rb.localToGlobal(Offset.zero) & rb.size
-                          : null);
-                },
-                child: Container(
-                  key: _ptNavSearchKey,
-                  width: h,
-                  height: h,
-                  decoration: float,
-                  child: const Center(
-                      child: _McGIcon(Icons.search_rounded,
-                          size: 44.0, backing: false, frame: false)),
+                  ]),
                 ),
               ),
-            ),
-          ]),
+              const SizedBox(width: 10.0),
+              // ปุ่มกลมลอยชิดขวา (แบบ iOS 26): ค้นหาผู้ป่วย · โทนเทาเหมือนช่องที่ไม่ได้เลือก (ปุ่มคำสั่ง ไม่ใช่หน้าปัจจุบัน ผู้ใช้ 2026-12-04) · แตะ = ช่องค้นหาขยายจากปุ่มขึ้นไปบนจอ
+              _Press(
+                radius: 100.0,
+                child: GestureDetector(
+                  onTap: () {
+                    final rb = _ptNavSearchKey.currentContext
+                        ?.findRenderObject() as RenderBox?;
+                    _openPatientSearch(
+                        from: rb != null && rb.hasSize && rb.attached
+                            ? rb.localToGlobal(Offset.zero) & rb.size
+                            : null);
+                  },
+                  child: Container(
+                    key: _ptNavSearchKey,
+                    width: h,
+                    height: h,
+                    decoration: float,
+                    child: const Center(
+                        child: _McGIcon(Icons.search_rounded,
+                            size: 50.0, backing: false, frame: false)),
+                  ),
+                ),
+              ),
+            ]),
+          ),
         ),
       ),
     );
@@ -6640,7 +6758,7 @@ class _NavBagCheckIcon extends StatelessWidget {
   const _NavBagCheckIcon({required this.on});
 
   final bool on;
-  static const double size = 42.0;
+  static const double size = 48.0;
 
   @override
   Widget build(BuildContext context) {
@@ -8597,6 +8715,12 @@ extension _TabsPortraitHistoryPart on _ErFlowHomeWidgetState {
               ),
             ]),
           );
+      Widget srcLine(String t) => Padding(
+            padding: const EdgeInsets.fromLTRB(4.0, 8.0, 4.0, 0.0),
+            child:
+                Text(t, style: _t(12.5, color: _ink3, weight: FontWeight.w500)),
+          );
+
       Widget ccFullView() {
         final (l0, r0) = splitLead(lead.trim());
         return Column(
@@ -8604,6 +8728,8 @@ extension _TabsPortraitHistoryPart on _ErFlowHomeWidgetState {
             children: [
               secHead(multi ? 'สรุปอาการ' : 'อาการสำคัญ'),
               summary(l0, r0.trim(), ai: ccAi),
+              // บันทึกครั้งเดียว: ไม่มีส่วนตามช่วงเวลา = บอกผู้บันทึกและเวลาใต้กล่อง (ผู้ใช้ 2026-12-11 "ข้อมูลขึ้นไม่ครบ")
+              if (!multi) srcLine(ccSrc),
               // ระยะระหว่างส่วนกระชับขึ้น (ผู้ใช้ 2026-12-09 "gap y padding")
               if (multi) ...[
                 const SizedBox(height: 18.0),
@@ -8624,6 +8750,7 @@ extension _TabsPortraitHistoryPart on _ErFlowHomeWidgetState {
             children: [
               secHead(hMulti ? 'สรุปจากแพทย์ทุกคน' : 'ประวัติปัจจุบัน'),
               summary('', sumText, ai: hpiAi),
+              if (!hMulti && hpiSrc.isNotEmpty) srcLine(hpiSrc),
               if (hMulti) ...[
                 const SizedBox(height: 18.0),
                 secHead('แยกตามแพทย์'),
@@ -9267,7 +9394,8 @@ class _PtHeroDelegate extends SliverPersistentHeaderDelegate {
   double get maxExtent => maxH;
   @override
   Widget build(BuildContext context, double shrink, bool overlaps) =>
-      builder((shrink / (maxH - minH)).clamp(0.0, 1.0));
+      // ไม่มี hero (max = min) = หุบสุดตลอด
+      builder(maxH > minH ? (shrink / (maxH - minH)).clamp(0.0, 1.0) : 1.0);
   @override
   bool shouldRebuild(_PtHeroDelegate old) => true;
 }
