@@ -304,7 +304,9 @@ class _ErFlowHomeWidgetState extends State<ErFlowHomeWidget>
               .length;
           if (button || taps > 1) ErFeedback.tap();
         },
-        child: _buildPage(context),
+        // กดค้างที่ข้อความ = เลือกและคัดลอกได้ทั้งหน้า ER (ผู้ใช้ 2026-12-11 "hold text to select copy")
+        // แผ่นล่าง/dialog เป็น route แยก ไม่อยู่ใต้ตัวนี้
+        child: SelectionArea(child: _buildPage(context)),
       ),
     );
   }

@@ -3906,22 +3906,157 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
         addGroups([g]);
 
     final freeGroups = groups.where((g) => groupPick(g).isNotEmpty).toList();
+    // มือถือ: ปุ่มเลือกวันที่มา แทนแถบแท็บวัน (แบบหน้ารายการ Lab/X-ray) · แตะ = วงล้อ + "ยืนยัน"
+    Widget visitPick() {
+      String label(int i) => i == 0
+          ? 'ล่าสุด ${_apptDate(visits[i].date)}'
+          : _apptDate(visits[i].date);
+      Future<void> pick() async {
+        HapticFeedback.selectionClick();
+        var pickedI = at;
+        final wc = FixedExtentScrollController(initialItem: pickedI);
+        final r = await showModalBottomSheet<int>(
+          context: context,
+          backgroundColor: _panel,
+          shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(20.0))),
+          builder: (ctx) => SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(0.0, 8.0, 0.0, 12.0),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  width: 36.0,
+                  height: 4.0,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDADCE0),
+                    borderRadius: BorderRadius.circular(100.0),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20.0, 16.0, 20.0, 8.0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('เลือกวันที่มา',
+                        style: _t(17.0,
+                            color: _inkTitle, weight: FontWeight.w700)),
+                  ),
+                ),
+                StatefulBuilder(
+                  builder: (ctx2, set) =>
+                      Column(mainAxisSize: MainAxisSize.min, children: [
+                    SizedBox(
+                      height: 44.0 * 5,
+                      child: Stack(alignment: Alignment.center, children: [
+                        Container(
+                          height: 44.0,
+                          margin: const EdgeInsets.symmetric(horizontal: 20.0),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE2EAF8),
+                            borderRadius: BorderRadius.circular(12.0),
+                          ),
+                        ),
+                        ListWheelScrollView.useDelegate(
+                          controller: wc,
+                          itemExtent: 44.0,
+                          diameterRatio: 1.6,
+                          perspective: 0.004,
+                          overAndUnderCenterOpacity: 0.35,
+                          physics: const FixedExtentScrollPhysics(),
+                          onSelectedItemChanged: (i) {
+                            HapticFeedback.selectionClick();
+                            set(() => pickedI = i);
+                          },
+                          childDelegate: ListWheelChildBuilderDelegate(
+                            childCount: visits.length,
+                            builder: (_, i) => Center(
+                              child: Text(label(i),
+                                  style: _t(18.0,
+                                      color: _inkTitle,
+                                      weight: FontWeight.w600)),
+                            ),
+                          ),
+                        ),
+                      ]),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20.0, 12.0, 20.0, 0.0),
+                      child: SizedBox(
+                        width: double.infinity,
+                        height: 48.0,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _blue,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(100.0)),
+                          ),
+                          onPressed: () => Navigator.of(ctx).pop(pickedI),
+                          child: Text('ยืนยัน',
+                              style: _t(15.0,
+                                  color: Colors.white,
+                                  weight: FontWeight.w700)),
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
+              ]),
+            ),
+          ),
+        );
+        wc.dispose();
+        if (r != null && r != at && mounted) setState(() => _reDiagAt = r);
+      }
+
+      return _Press(
+        radius: 100.0,
+        child: GestureDetector(
+          onTap: pick,
+          child: Container(
+            height: 36.0,
+            padding: const EdgeInsets.fromLTRB(12.0, 0.0, 8.0, 0.0),
+            decoration: BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.circular(100.0),
+              border: Border.all(color: const Color(0xFFDADCE0)),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.calendar_today_rounded,
+                  size: 16.0, color: _blue),
+              const SizedBox(width: 8.0),
+              Text(label(at),
+                  style: _t(14.0, color: _inkTitle, weight: FontWeight.w600)),
+              const SizedBox(width: 2.0),
+              const Icon(Icons.expand_more_rounded, size: 20.0, color: _ink2),
+            ]),
+          ),
+        ),
+      );
+    }
+
+    // มือถือ: ไม่ซ้อนการ์ด (ผู้ใช้ 2026-12-11 แนวทางหน้า Lab/X-ray) · คำวินิจฉัยละกลุ่มคั่นด้วยเส้น
+    final ph = _ptPhone;
     final dxCard = Container(
       margin: const EdgeInsets.only(bottom: 12.0),
-      padding: const EdgeInsets.fromLTRB(12.0, 8.0, 12.0, 12.0),
-      decoration: BoxDecoration(
-        color: _panel,
-        borderRadius: BorderRadius.circular(12.0),
-        border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
-      ),
+      padding: ph
+          ? const EdgeInsets.fromLTRB(4.0, 4.0, 4.0, 12.0)
+          : const EdgeInsets.fromLTRB(12.0, 8.0, 12.0, 12.0),
+      decoration: ph
+          ? null
+          : BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.circular(12.0),
+              border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+            ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         SizedBox(
           height: 44.0,
           child: Row(children: [
-            const SizedBox(width: 8.0),
+            SizedBox(width: ph ? 0.0 : 8.0),
             Expanded(
               child: Text('การวินิจฉัย',
-                  style: _t(16.0, color: _inkTitle, weight: FontWeight.w700)),
+                  style: _t(ph ? 17.0 : 16.0,
+                      color: _inkTitle, weight: FontWeight.w700)),
             ),
             if (canAdd && freeGroups.length > 1)
               TextButton(
@@ -3933,15 +4068,23 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
         ),
         // คำวินิจฉัยละการ์ด (การ์ดในการ์ด: ขาว + เส้น 0.5 · ขอบใน 8 < หัวข้อ 16)
         // หัวการ์ด = คำวินิจฉัย + ปุ่มเพิ่ม · ใต้เส้นบาง = รหัสที่ผูกอยู่
-        for (final g in groups)
+        for (final (gi, g) in groups.indexed)
           Container(
-            margin: const EdgeInsets.only(top: 8.0),
-            padding: const EdgeInsets.fromLTRB(12.0, 12.0, 12.0, 14.0),
-            decoration: BoxDecoration(
-              color: _panel,
-              borderRadius: BorderRadius.circular(12.0),
-              border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
-            ),
+            margin: EdgeInsets.only(top: ph ? 0.0 : 8.0),
+            padding: ph
+                ? const EdgeInsets.fromLTRB(0.0, 14.0, 0.0, 14.0)
+                : const EdgeInsets.fromLTRB(12.0, 12.0, 12.0, 14.0),
+            decoration: ph
+                ? (gi == 0
+                    ? null
+                    : const BoxDecoration(
+                        border: Border(top: BorderSide(color: _line))))
+                : BoxDecoration(
+                    color: _panel,
+                    borderRadius: BorderRadius.circular(12.0),
+                    border:
+                        Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+                  ),
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -3959,8 +4102,10 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
                     if (canAdd) addBtn(groupPick(g).isEmpty, () => addGroup(g)),
                   ]),
                   if (g.$2.isNotEmpty) ...[
-                    const SizedBox(height: 10.0),
-                    Container(height: 0.5, color: _line),
+                    if (!ph) ...[
+                      const SizedBox(height: 10.0),
+                      Container(height: 0.5, color: _line),
+                    ],
                     for (final x in g.$2) codeLine(x),
                   ],
                 ]),
@@ -3986,7 +4131,15 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
       ],
       by: icds.firstOrNull?.$4 ?? '-',
       at: _apptDate(v.date),
-      below: tabs,
+      below: _ptPhone ? null : tabs,
+      // มือถือ: ปุ่มเลือกวันที่มาชิดขวาบนสุดของเนื้อหา
+      lead: [
+        if (_ptPhone && visits.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4.0),
+            child: Align(alignment: Alignment.centerRight, child: visitPick()),
+          ),
+      ],
       extra: [dxCard],
     );
   }

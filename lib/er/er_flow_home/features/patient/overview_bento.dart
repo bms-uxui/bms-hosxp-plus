@@ -4,6 +4,12 @@ part of '../../er_flow_home_widget.dart';
 /// แท็บที่เลือกในการ์ดคำสั่งแพทย์ (bento): true = Fast track
 bool _bentoFastTab = false;
 
+/// มือถือ: เมนูโปรด (สูงสุด 5) แยกตามบทบาท · จำในเครื่อง (ผู้ใช้ 2026-12-11 "เพิ่มเมนูโปรดได้ 5 เมนู และเรียงเป็น bento")
+/// null = ยังไม่โหลด/ยังไม่เคยตั้ง (ใช้ค่าเริ่มของบทบาท)
+final Map<String, List<int>> _ptMenuFavs = {};
+final Set<String> _ptMenuFavsLoaded = {};
+const int _ptMenuFavMax = 5;
+
 /// การ์ดคำสั่งแพทย์ในภาพรวม (AI Overview แตะแล้วเลื่อนมาหา)
 final GlobalKey _bentoTasksKey = GlobalKey();
 
@@ -885,55 +891,379 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
       (
         'วินิจฉัย',
         'คำวินิจฉัยและ ICD-10',
-        img('assets/images/er_dx_doctor_t.png'),
+        // ภาพเดียวกับหัวหน้าวินิจฉัย (ผู้ใช้ 2026-12-11 "เปลี่ยนนี่ด้วยนะ")
+        img('assets/images/er_dx_text.png'),
         _reDiagTab
       ),
+      // เมนูฝั่งพยาบาล (ผู้ใช้ 2026-12-11 "ไหนเมนูของพยบ"): ชุดเดียวกับรางแท็บเล็ต
+      (
+        'กิจกรรมพยาบาล',
+        'บันทึกการพยาบาลและแผนการดูแล',
+        img('assets/images/er_hero_nurse_act.png'),
+        _nurseTab
+      ),
+      if (erCaseOf(_caseP().hn).meds.isNotEmpty)
+        (
+          'ยา',
+          'รายการยาที่สั่งและให้แล้ว',
+          img('assets/images/er_os_med.png'),
+          5
+        ),
+      // ครบตามรางแท็บเล็ต + เมนู "อื่น ๆ" (ผู้ใช้ 2026-12-11 "ต้องมีครบตามฝั่งซ้ายและใน bottom sheet")
+      (
+        ErSession.instance.isNurse ? 'ข้อมูลผู้ป่วย' : 'EMR',
+        'ประวัติการรักษาทุกครั้งที่มา',
+        img('assets/images/er_hero_personal.png'),
+        9
+      ),
+      (
+        'การส่งตรวจ',
+        'ข้อมูลการมาและการส่งตรวจครั้งนี้',
+        img('assets/images/er_hero_triage.png'),
+        1
+      ),
+      (
+        'ตรวจร่างกาย',
+        'ผลตรวจร่างกายตามระบบ',
+        img('assets/images/er_pe_sys_ga.png'),
+        2
+      ),
+      (
+        'สัญญาณชีพ',
+        'ตารางและกราฟสัญญาณชีพทุกรอบ',
+        img('assets/images/er_ic_vs_monitor.png'),
+        4
+      ),
+      (
+        'นัดหมาย',
+        'นัดครั้งถัดไปของผู้ป่วย',
+        img('assets/images/er_os_calendar.png'),
+        _apptTab
+      ),
+      (
+        'ใบรับรองแพทย์',
+        'ออกและพิมพ์ใบรับรองแพทย์',
+        img('assets/images/er_hero_med_cert.png'),
+        _mcTab
+      ),
+      (
+        'Observe',
+        'การสังเกตอาการในห้องฉุกเฉิน',
+        img('assets/images/er_obs_bed.png'),
+        _obsTab
+      ),
+      (
+        'ค่าบริการ',
+        'ค่าใช้จ่ายของการมาครั้งนี้',
+        img('assets/images/er_hero_fee.png'),
+        _feeTab
+      ),
+      (
+        'อุบัติเหตุ',
+        'ข้อมูลเหตุการณ์และการบาดเจ็บ',
+        img('assets/images/er_mci_card_fig.png'),
+        _accTab
+      ),
     ];
-    // bento (ผู้ใช้ 2026-12-09 "bento"): กลุ่ม 3 ใบ = ใบสูง 1 + ใบเล็กซ้อน 2 (สลับข้างทีละกลุ่ม)
-    // เศษ = แถวคู่ · 4 ใบ = คู่ 2 แถว
-    const gap = 10.0, small = 124.0;
-    Widget tile(int i, {bool tall = false}) {
-      final (title, sub, art, tab) = items[i];
-      return _ptBentoTile(title, sub, art, tab, tall: tall, hero: tab == 3);
+    // เน้นตามบทบาทที่เข้าใช้ (ผู้ใช้ 2026-12-11 "ควรเน้นตามบริบทการใช้งานด้วย")
+    // แพทย์: ซักประวัติ → (คำสั่งแพทย์ใบสูง) → Fast track → ผลแล็บ X-ray วินิจฉัย → เมนูพยาบาลท้ายสุด
+    // พยาบาล: กิจกรรมพยาบาล + ยา ซ้อนซ้ายบน · คำสั่งแพทย์ใบสูง (งานที่ต้องรับไปทำ) → Fast track → ที่เหลือ · วินิจฉัยท้ายสุด
+    final nurse = ErSession.instance.isNurse;
+    // ลำดับ = รางแท็บเล็ตของบทบาทนั้น (_barTabIdx · กลุ่มย่อยกางเป็นใบ) แล้วตามด้วยเมนู "อื่น ๆ" (_moreTabIdx)
+    // ภาพรวมของแท็บเล็ต = หน้านี้เอง · ไทล์อาการสำคัญ/HPI แทนส่วนซักประวัติ
+    // พยาบาลเน้นงานพยาบาลก่อน: กิจกรรมพยาบาล + ยา ซ้อนซ้ายบน · คำสั่งแพทย์ใบสูง
+    // ลำดับตามแท็บเล็ตตรง ๆ (ผู้ใช้ 2026-12-11 "order รายการตาม tablet"): รางเมนูของบทบาท (_barTabIdx)
+    // กลุ่มที่มีเมนูย่อย (ข้อมูลผู้ป่วย/EMR, Lab/X-Ray) กางเป็นทีละรายการตามลำดับในกลุ่ม
+    // ภาพรวม (0) ของแท็บเล็ต = ไทล์อาการสำคัญ/HPI · แล้วต่อด้วยเมนู "อื่น ๆ" (_moreTabIdx)
+    final order = [
+      for (final t in _barTabIdx)
+        if (t == 0)
+          _ptHxPage
+        else if (_railSubs[t] case final subs?)
+          for (final x in subs) x.$2
+        else
+          t,
+      ..._moreTabIdx,
+    ];
+    // ไม่อยู่ในชุดของบทบาท = ไม่แสดง (เช่น พยาบาลไม่มีวินิจฉัย/อุบัติเหตุในเมนู อื่น ๆ)
+    items.removeWhere((e) => !order.contains(e.$4));
+    int rank(int tab) {
+      final r = order.indexOf(tab);
+      return r < 0 ? order.length : r;
     }
 
-    // จัดใหม่ (ผู้ใช้ 2026-12-09 "cc hpi ต้องมาก่อน" "lab ใหญ่ไป"):
-    // บน = ซ้ายซ้อน 2 ใบ (อาการสำคัญ/HPI ก่อน แล้ว Fast track หรือใบถัดไป) · ขวา = คำสั่งแพทย์ใบสูงพื้นกรมท่า
-    // ล่าง = ใบที่เหลือเล็กเท่ากันแถวเดียว (Lab · X-ray · วินิจฉัย)
-    final oi = items.indexWhere((e) => e.$4 == 3);
-    final others = [
-      for (var k = 0; k < items.length; k++)
-        if (k != oi) k
+    items.sort((a, b) => rank(a.$4).compareTo(rank(b.$4)));
+    // รายการทีละบรรทัด (ผู้ใช้ 2026-12-11 "เปลี่ยนเป็นรายการทีละบรรทัด ไอคอนใช้ชุดเดียวกับ tablet")
+    // ไอคอนรางเมนูแท็บเล็ต (_ptMenuIcon) · เมนู "อื่น ๆ" ใช้ไอคอนชุดเดียวกับแผ่นเมนูอื่น ๆ ของแท็บเล็ต
+    // วงกรอบ #DBE5FC + ไอคอนกรมท่า (กฎกรอบไอคอน) · ชื่อ + คำอธิบายคงที่ · › · เส้นคั่นเยื้องหลังไอคอน
+    String? moreIc(int t) => switch (t) {
+          4 => 'ph-heartbeat',
+          _apptTab => 'ph-calendar-blank',
+          _mcTab => 'ph-file-text',
+          _obsTab => 'ph-eye',
+          _feeTab => 'ph-receipt',
+          _accTab => 'ph-car-profile',
+          _reDiagTab => 'ph-clock-counter-clockwise',
+          _ => null,
+        };
+    Widget icon(int t) {
+      final m = moreIc(t);
+      final g = m != null
+          ? _SolarIcon(m, size: 22.0, stroke: 1.5, color: _blue)
+          : _ptMenuIcon(t == _ptHxPage ? 0 : t, Icons.article_rounded,
+              on: false, color: _blue, size: 22.0);
+      // ไม่มีวงกลมรอง (ผู้ใช้ 2026-12-11 "ไอคอนไม่เอาวงกลม") · ช่องกว้างคงที่ให้ชื่อตรงแนวกัน
+      return SizedBox(width: 32.0, height: 40.0, child: Center(child: g));
+    }
+
+    // เมนูโปรดของบทบาทนี้ (ค่าเริ่ม = 5 เมนูแรกตามลำดับบทบาท) · โหลดจากเครื่องครั้งแรก
+    final roleKey = nurse ? 'nurse' : 'doctor';
+    final prefKey = 'er_pt_menu_favs_$roleKey';
+    if (!_ptMenuFavsLoaded.contains(roleKey)) {
+      _ptMenuFavsLoaded.add(roleKey);
+      SharedPreferences.getInstance().then((pref) {
+        final raw = pref.getStringList(prefKey);
+        if (raw != null && mounted) {
+          setState(() => _ptMenuFavs[roleKey] = [
+                for (final x in raw)
+                  if (int.tryParse(x) case final v?) v
+              ]);
+        }
+      }).catchError((_) {});
+    }
+    final present = {for (final e in items) e.$4};
+    final favs = [
+      for (final t in _ptMenuFavs[roleKey] ??
+          [for (final e in items.take(_ptMenuFavMax)) e.$4])
+        if (present.contains(t)) t
     ];
-    final rows = <Widget>[
-      SizedBox(
-        height: small * 2 + gap,
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                Expanded(child: tile(others[0])),
-                const SizedBox(height: gap),
-                Expanded(child: tile(others[1])),
-              ])),
-          const SizedBox(width: gap),
-          Expanded(child: tile(oi, tall: true)),
-        ]),
-      ),
-      if (others.length > 2) ...[
-        const SizedBox(height: gap),
-        SizedBox(
+    void saveFavs(List<int> next) {
+      setState(() => _ptMenuFavs[roleKey] = next);
+      SharedPreferences.getInstance()
+          .then((pref) =>
+              pref.setStringList(prefKey, [for (final t in next) '$t']))
+          .catchError((_) => true);
+    }
+
+    // แผ่นล่างเลือกเมนูที่ใช้บ่อย (ผู้ใช้ 2026-12-11 "เอาเป็นปุ่มว่าเพิ่มเมนูที่ใช้บ่อย แล้วให้เลือกใน bottom sheet")
+    // ติ๊กได้สูงสุด 5 · ครบแล้ว = แถวที่ยังไม่ติ๊กจางและกดไม่ได้ · ปุ่มหลักเดียว "ยืนยัน"
+    Future<void> pickFavs() async {
+      HapticFeedback.selectionClick();
+      final sel = [...favs];
+      final r = await showModalBottomSheet<List<int>>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: _panel,
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20.0))),
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx2, set) => ConstrainedBox(
+            constraints:
+                BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.85),
+            child: SafeArea(
+              top: false,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const SizedBox(height: 8.0),
+                Container(
+                  width: 36.0,
+                  height: 4.0,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDADCE0),
+                    borderRadius: BorderRadius.circular(100.0),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20.0, 16.0, 20.0, 4.0),
+                  child: Row(children: [
+                    Expanded(
+                      child: Text('เมนูที่ใช้บ่อย',
+                          style: _t(17.0,
+                              color: _inkTitle, weight: FontWeight.w700)),
+                    ),
+                    Text('${sel.length}/$_ptMenuFavMax',
+                        style: _num(13.0, color: _ink3)),
+                  ]),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20.0, 0.0, 20.0, 8.0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                        'เลือกได้ ${_ptMenuFavMax} เมนู แสดงด้านบนของเมนูทั้งหมด',
+                        style: _t(13.0, color: _ink3)),
+                  ),
+                ),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                    children: [
+                      for (final (title, _, _, tab) in items)
+                        () {
+                          final on = sel.contains(tab);
+                          final lock = !on && sel.length >= _ptMenuFavMax;
+                          return Opacity(
+                            opacity: lock ? 0.4 : 1.0,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(12.0),
+                              onTap: lock
+                                  ? null
+                                  : () {
+                                      HapticFeedback.selectionClick();
+                                      set(() =>
+                                          on ? sel.remove(tab) : sel.add(tab));
+                                    },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12.0, vertical: 8.0),
+                                child: Row(children: [
+                                  icon(tab),
+                                  const SizedBox(width: 14.0),
+                                  Expanded(
+                                    child: Text(title,
+                                        style: _t(15.5, color: _inkTitle)),
+                                  ),
+                                  AnimatedContainer(
+                                    duration: const Duration(milliseconds: 160),
+                                    width: 22.0,
+                                    height: 22.0,
+                                    decoration: BoxDecoration(
+                                      color: on ? _blue : _panel,
+                                      borderRadius: BorderRadius.circular(6.0),
+                                      border: Border.all(
+                                          color: on
+                                              ? _blue
+                                              : const Color(0xFFB8BEC9),
+                                          width: 1.5),
+                                    ),
+                                    child: on
+                                        ? const Icon(Icons.check_rounded,
+                                            size: 16.0, color: Colors.white)
+                                        : null,
+                                  ),
+                                ]),
+                              ),
+                            ),
+                          );
+                        }(),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20.0, 12.0, 20.0, 12.0),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 48.0,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _blue,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(100.0)),
+                      ),
+                      onPressed: () => Navigator.of(ctx).pop(sel),
+                      child: Text('ยืนยัน',
+                          style: _t(15.0,
+                              color: Colors.white, weight: FontWeight.w700)),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      );
+      if (r != null && mounted) saveFavs(r);
+    }
+
+    // bento เมนูโปรด: ใบแรก = ใบสูงซ้าย · ใบ 2-3 ซ้อนขวา · ที่เหลือแถวละ 2 (เศษ 1 = เต็มแถว)
+    const gap = 10.0, small = 124.0;
+    Widget favTile(int t, {bool tall = false}) {
+      final e = items.firstWhere((x) => x.$4 == t);
+      // ภาพใหญ่ (hero) เฉพาะตอนคำสั่งแพทย์อยู่ช่องสูง · ช่องเล็ก = ภาพเล็กมุมขวาล่าง ไม่ทับข้อความ
+      return _ptBentoTile(e.$1, e.$2, e.$3, t,
+          tall: tall, hero: tall && t == 3);
+    }
+
+    Widget pair(List<int> ts) => SizedBox(
           height: small,
           child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            for (final (k, ix) in others.skip(2).indexed) ...[
+            for (final (k, t) in ts.indexed) ...[
               if (k > 0) const SizedBox(width: gap),
-              Expanded(child: tile(ix)),
+              Expanded(child: favTile(t)),
             ],
           ]),
+        );
+    final favBento = <Widget>[
+      if (favs.length >= 3) ...[
+        SizedBox(
+          height: small * 2 + gap,
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(child: favTile(favs[0], tall: true)),
+            const SizedBox(width: gap),
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                  Expanded(child: favTile(favs[1])),
+                  const SizedBox(height: gap),
+                  Expanded(child: favTile(favs[2])),
+                ])),
+          ]),
         ),
-      ],
+        if (favs.length > 3) ...[
+          const SizedBox(height: gap),
+          pair(favs.sublist(3)),
+        ],
+      ] else if (favs.isNotEmpty)
+        pair(favs),
     ];
+
+    final list = Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: _panel,
+        borderRadius: BorderRadius.circular(16.0),
+        border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+      ),
+      child: Column(children: [
+        for (final (n, (title, sub, _, tab)) in items.indexed)
+          InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              _ptDetGo(tab);
+            },
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(14.0, 12.0, 10.0, 12.0),
+              decoration: BoxDecoration(
+                border: n == 0
+                    ? null
+                    : const Border(top: BorderSide(color: _line, width: 0.5)),
+              ),
+              child: Row(children: [
+                icon(tab),
+                const SizedBox(width: 14.0),
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _t(15.5, color: _inkTitle)),
+                        const SizedBox(height: 1.0),
+                        Text(sub,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _t(12.5, color: _ink3)),
+                      ]),
+                ),
+                const Icon(Icons.chevron_right_rounded,
+                    size: 22.0, color: _ink3),
+              ]),
+            ),
+          ),
+      ]),
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 12.0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -943,10 +1273,51 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             // หัวข้อแบบเดียวกับ "น้ำหนักและส่วนสูง" (ผู้ใช้ 2026-12-09)
-            Text('เมนูทั้งหมด',
-                key: _ptIdxKeys[2], style: _t(14.0, color: _ink)),
+            // เมนูโปรด (bento) บน · เมนูทั้งหมด (รายการ + ดาว) ล่าง
+            // เมนูที่ใช้บ่อย (bento) แสดงเมื่อเลือกไว้แล้ว · ปุ่มเลือกอยู่ข้างหัว "เมนูทั้งหมด"
+            // (ผู้ใช้ 2026-12-11 "เอาเป็นปุ่มข้าง title เมนูทั้งหมด")
+            if (favs.isNotEmpty) ...[
+              Text('เมนูที่ใช้บ่อย',
+                  key: _ptIdxKeys[2], style: _t(14.0, color: _ink)),
+              const SizedBox(height: 8.0),
+              ...favBento,
+              const SizedBox(height: 20.0),
+            ],
+            // ยังไม่เลือกเมนูที่ใช้บ่อย: หัวข้อในสารบัญพามาที่หัวเมนูทั้งหมด (ปุ่มเพิ่มอยู่ตรงนั้น)
+            if (favs.isEmpty) SizedBox(key: _ptIdxKeys[2], height: 0.0),
+            Row(key: _ptIdxKeys[3], children: [
+              Expanded(
+                  child: Text('เมนูทั้งหมด', style: _t(14.0, color: _ink))),
+              _Press(
+                radius: 100.0,
+                child: GestureDetector(
+                  onTap: pickFavs,
+                  child: Container(
+                    height: 34.0,
+                    padding: const EdgeInsets.fromLTRB(10.0, 0.0, 12.0, 0.0),
+                    decoration: BoxDecoration(
+                      color: _panel,
+                      borderRadius: BorderRadius.circular(100.0),
+                      border: Border.all(color: const Color(0xFFDADCE0)),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(
+                          favs.isEmpty ? Icons.add_rounded : Icons.edit_rounded,
+                          size: 16.0,
+                          color: _blue),
+                      const SizedBox(width: 4.0),
+                      Text(
+                          favs.isEmpty
+                              ? 'เพิ่มเมนูที่ใช้บ่อย'
+                              : 'แก้ไขเมนูที่ใช้บ่อย',
+                          style: _t(13.0, color: _blue)),
+                    ]),
+                  ),
+                ),
+              ),
+            ]),
             const SizedBox(height: 8.0),
-            ...rows,
+            list,
           ]),
         ),
       ]),
@@ -956,6 +1327,14 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
   /// ช่อง bento เมนู: ชื่อ + คำอธิบายบนซ้าย · ภาพประกอบชิดล่างขวา (ใบสูง = ภาพใหญ่)
   Widget _ptBentoTile(String title, String sub, Widget art, int tab,
           {bool tall = false, bool hero = false}) =>
+      _ptBentoTile2(title, sub, art, tab,
+          tall: tall,
+          hero: hero,
+          // ภาพที่ต้นฉบับตัดขอบขวา (หมอ, พยาบาลใส่ถุงมือ) = ชนขอบการ์ด ไม่เห็นรอยตัด (ผู้ใช้ 2026-12-11 "รูปมันขาดข้าง")
+          peek: !hero && !tall && (tab == 3 || tab == _nurseTab));
+
+  Widget _ptBentoTile2(String title, String sub, Widget art, int tab,
+          {bool tall = false, bool hero = false, bool peek = false}) =>
       _Press(
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -975,13 +1354,15 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
             child: Stack(children: [
               Positioned(
                 // ใบเด่น: ขอบขวาภาพชนขอบการ์ด (รอยตัดภาพกลืนกับขอบการ์ด)
-                right: hero ? -20.0 : 10.0,
-                bottom: hero ? 0.0 : 10.0,
-                width: hero ? 150.0 : (tall ? 112.0 : 52.0),
-                height: hero ? 112.0 : (tall ? 84.0 : 39.0),
+                // คำสั่งแพทย์ในช่องเล็ก: ภาพคนโผล่จากมุมขวาล่าง ชนขอบการ์ด (ภาพคนย่อจิ๋วตัดขอบดูแปลก ผู้ใช้ 2026-12-11)
+                right: hero ? -20.0 : (peek ? -14.0 : 10.0),
+                bottom: hero || peek ? 0.0 : 10.0,
+                width: hero ? 150.0 : (tall ? 112.0 : (peek ? 72.0 : 52.0)),
+                height: hero ? 112.0 : (tall ? 84.0 : (peek ? 54.0 : 39.0)),
                 child: IgnorePointer(
                   // ภาพหมอเดิมหัวขาดที่ขอบบนภาพ: วาดผมต่อขึ้นไปให้ครบหัว (ผู้ใช้ 2026-12-09 "วาดหัวหมอเพิ่ม")
-                  child: hero
+                  // ช่องเล็ก (peek) ใช้ภาพเดียวกัน = วาดหัวต่อด้วย (ผู้ใช้ 2026-12-11 "หัวหมอล่ะ")
+                  child: hero || (peek && tab == 3)
                       ? FittedBox(
                           fit: BoxFit.contain,
                           child: SizedBox(
