@@ -9798,231 +9798,258 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                 ValueListenableBuilder<double>(
                   valueListenable: _ovTileScroll,
                   // มือถือ (ฉากขวาซ่อน): ชิดบน ไม่ลอยกลางหัว (ผู้ใช้ 2026-12-02 "still waste space")
-                  child: Align(
-                    alignment:
-                        _ptPhone ? Alignment.topLeft : Alignment.centerLeft,
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 420),
-                      switchInCurve: Curves.easeOutCubic,
-                      switchOutCurve: Curves.easeInCubic,
-                      layoutBuilder: (c, prev) => Stack(
-                          alignment: Alignment.centerLeft,
-                          children: [...prev, if (c != null) c]),
-                      transitionBuilder: (c, a) => FadeTransition(
-                          opacity: a,
-                          child: SlideTransition(
-                              position: Tween(
-                                      begin: const Offset(0.0, 0.12),
-                                      end: Offset.zero)
-                                  .animate(a),
-                              child: c)),
-                      // รอบแจ้งเตือน: แตะ headline = เปิดแผงแจ้งเตือน
-                      child: whoP != null
-                          ? KeyedSubtree(
-                              key: ValueKey(cur),
-                              child: _ovWhoHeadline(who!.$1, whoP, spec!.$1,
-                                  spec.$4, steps, people, cur, tint))
-                          : GestureDetector(
-                              key: ValueKey(cur),
-                              behavior: HitTestBehavior.opaque,
-                              onTap: alertStep
-                                  ? () => setState(() => _alertsOpen = true)
-                                  : null,
-                              child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    // มือถือ: บล็อกบน (หัวข้อ ตัวเลข เวลา) ชิดซ้ายข้างวง สูงเท่าวง กึ่งกลางแนวตั้ง
-                                    // แถบ ESI + legend เต็มกว้างใต้วง (ผู้ใช้ 2026-12-02 "it has waste of space")
-                                    ..._ovPhoneTop(
-                                        phoneScene,
-                                        math.max(
-                                            0.0, w - 32.0 - 2 * phR - 12.0),
-                                        2 * phR,
-                                        [
-                                          Text(
-                                              alertStep
-                                                  ? 'แจ้งเตือนวิกฤต'
-                                                  : spec != null
-                                                      ? spec.$1
-                                                      : ce == null
-                                                          ? 'ผู้ป่วยในห้องฉุกเฉิน'
-                                                          : 'ESI ${ce.level}',
-                                              style: _t(13.0,
-                                                  color: _ink3,
-                                                  weight: FontWeight.w600)),
-                                          Text.rich(
-                                              TextSpan(children: [
-                                                TextSpan(
-                                                    text: whoP != null
-                                                        ? whoP.name
-                                                        : '${alertStep ? hot.length : ce == null ? all.length : n[ce]}'),
-                                                // ภาพรวม/ESI: หน่วย "ราย" ต่อท้ายตัวเลข
-                                                if (whoP == null && !alertStep)
-                                                  TextSpan(
-                                                      text: ' ราย',
-                                                      style: _t(22.0,
-                                                          color: _inkTitle,
+                  child: _OvDragFollow(
+                      x: ctl.dragX,
+                      on: _ptPhone,
+                      child: Align(
+                        alignment:
+                            _ptPhone ? Alignment.topLeft : Alignment.centerLeft,
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 420),
+                          switchInCurve: Curves.easeOutCubic,
+                          switchOutCurve: Curves.easeInCubic,
+                          layoutBuilder: (c, prev) => Stack(
+                              alignment: Alignment.centerLeft,
+                              children: [...prev, if (c != null) c]),
+                          // มือถือ: เลื่อนแนวนอนตามทิศที่ปัด (ใหม่เข้าจากฝั่งที่ปัดมา เก่าออกอีกฝั่ง)
+                          // แท็บเล็ต: จาง + เลื่อนขึ้นแบบเดิม
+                          transitionBuilder: (c, a) => FadeTransition(
+                              opacity: a,
+                              child: SlideTransition(
+                                  position: Tween(
+                                          begin: _ptPhone
+                                              ? Offset(
+                                                  (c.key == ValueKey(cur)
+                                                          ? 0.35
+                                                          : -0.35) *
+                                                      ctl.dir,
+                                                  0.0)
+                                              : const Offset(0.0, 0.12),
+                                          end: Offset.zero)
+                                      .animate(a),
+                                  child: c)),
+                          // รอบแจ้งเตือน: แตะ headline = เปิดแผงแจ้งเตือน
+                          child: whoP != null
+                              ? KeyedSubtree(
+                                  key: ValueKey(cur),
+                                  child: _ovWhoHeadline(who!.$1, whoP, spec!.$1,
+                                      spec.$4, steps, people, cur, tint))
+                              : GestureDetector(
+                                  key: ValueKey(cur),
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: alertStep
+                                      ? () => setState(() => _alertsOpen = true)
+                                      : null,
+                                  child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        // มือถือ: บล็อกบน (หัวข้อ ตัวเลข เวลา) ชิดซ้ายข้างวง สูงเท่าวง กึ่งกลางแนวตั้ง
+                                        // แถบ ESI + legend เต็มกว้างใต้วง (ผู้ใช้ 2026-12-02 "it has waste of space")
+                                        ..._ovPhoneTop(
+                                            phoneScene,
+                                            math.max(
+                                                0.0, w - 32.0 - 2 * phR - 12.0),
+                                            2 * phR,
+                                            [
+                                              Text(
+                                                  alertStep
+                                                      ? 'แจ้งเตือนวิกฤต'
+                                                      : spec != null
+                                                          ? spec.$1
+                                                          : ce == null
+                                                              ? 'ผู้ป่วยในห้องฉุกเฉิน'
+                                                              : 'ESI ${ce.level}',
+                                                  style: _t(13.0,
+                                                      color: _ink3,
+                                                      weight: FontWeight.w600)),
+                                              Text.rich(
+                                                  TextSpan(children: [
+                                                    TextSpan(
+                                                        text: whoP != null
+                                                            ? whoP.name
+                                                            : '${alertStep ? hot.length : ce == null ? all.length : n[ce]}'),
+                                                    // ภาพรวม/ESI: หน่วย "ราย" ต่อท้ายตัวเลข
+                                                    if (whoP == null &&
+                                                        !alertStep)
+                                                      TextSpan(
+                                                          text: ' ราย',
+                                                          style: _t(22.0,
+                                                              color: _inkTitle,
+                                                              weight: FontWeight
+                                                                  .w700)),
+                                                  ]),
+                                                  maxLines: 2,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  // สีเดียวกับระดับ (ภาพรวม = กรมท่า) · ESI 3 ส้มเข้มขึ้นให้อ่านออกบนพื้นอ่อน (แบบ _esiBand)
+                                                  style: whoP != null
+                                                      ? _t(26.0,
+                                                          color: spec!.$4,
                                                           weight:
-                                                              FontWeight.w700)),
-                                              ]),
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              // สีเดียวกับระดับ (ภาพรวม = กรมท่า) · ESI 3 ส้มเข้มขึ้นให้อ่านออกบนพื้นอ่อน (แบบ _esiBand)
-                                              style: whoP != null
-                                                  ? _t(26.0,
-                                                      color: spec!.$4,
-                                                      weight: FontWeight.w800,
-                                                      height: 1.2)
-                                                  : _num(64.0,
-                                                      color: alertStep
-                                                          ? _red
-                                                          : spec != null
-                                                              ? spec.$4
-                                                              : ce == null
-                                                                  ? _blue
-                                                                  : ce.level ==
-                                                                          3
-                                                                      ? Color.lerp(
-                                                                          ce.color,
-                                                                          Colors.black,
-                                                                          0.25)!
-                                                                      : ce.color,
-                                                      weight: FontWeight.w800)),
-                                          // ภาพรวม: ไม่มีบรรทัดชื่อ (ตัวเลข + ราย อ่านจบในตัว)
-                                          if (!(ce == null &&
-                                              whoP == null &&
-                                              !alertStep))
-                                            Text(
-                                                alertStep
-                                                    ? 'รายการต้องดู'
-                                                    : whoP != null
-                                                        ? [
-                                                            if (whoP.bed !=
-                                                                null)
-                                                              'เตียง ${whoP.bed}',
-                                                            if (whoP.esi !=
-                                                                null)
-                                                              'ESI ${whoP.esi!.level}',
-                                                          ].join('  ')
-                                                        : ce == null
-                                                            ? ''
-                                                            : ce.en,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: _t(20.0,
-                                                    color: _inkTitle,
-                                                    weight: FontWeight.w800)),
-                                          const SizedBox(height: 2.0),
-                                          Text(
-                                              maxLines: 2,
-                                              alertStep
-                                                  ? 'ล่าสุด ${hot.first.time} น. ${hot.first.title}'
-                                                  : whoP != null
-                                                      ? _ovWhoDetail(
-                                                          who!.$1, whoP)
-                                                      : ce == null
-                                                          ? 'เมื่อ ${_clock('${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}')}'
-                                                          : '${(100 * (n[ce] ?? 0) / math.max(1, all.length)).round()}% ของผู้ป่วยในห้อง',
-                                              style: _t(12.5,
-                                                  color: _ink2,
-                                                  weight: FontWeight.w500)),
-                                        ]),
-                                    // ภาพรวม: แถบสัดส่วนแบ่งช่องตาม ESI (กว้างตามจำนวน) + ป้ายใต้แถบ · แตะช่อง = กรองระดับนั้น
-                                    if (!alertStep &&
-                                        whoP == null &&
-                                        ce == null) ...[
-                                      // มือถือ: ระยะวง → แถบ 22 · แถบ → legend 12 · เว้นล่างเท่ากับระยะบน (ผู้ใช้ 2026-12-02 "ระยะห่างยังไม่เลิศ")
-                                      SizedBox(
-                                          height: phoneScene ? 10.0 : 12.0),
-                                      SizedBox(
-                                        // ไม่ติดลบ: เฟรมแรกบน Android กว้าง 0
-                                        width: phoneScene
-                                            ? math.max(0.0, w - 32.0)
-                                            : 300.0,
-                                        child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.stretch,
-                                            children: [
-                                              ClipRRect(
-                                                borderRadius:
-                                                    BorderRadius.circular(6.0),
-                                                child: SizedBox(
-                                                  height: 14.0,
-                                                  child: Row(children: [
-                                                    for (final (i, e) in [
-                                                      for (final e
-                                                          in _Esi.values)
-                                                        if ((n[e] ?? 0) > 0) e
-                                                    ].indexed) ...[
-                                                      if (i > 0)
-                                                        const SizedBox(
-                                                            width: 2.0),
-                                                      Expanded(
-                                                        flex: n[e]!,
-                                                        child: GestureDetector(
-                                                          onTap: () => setState(
-                                                              () => _boardEsi =
-                                                                  e.level),
-                                                          child: Container(
-                                                              color: e.color),
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ]),
-                                                ),
-                                              ),
-                                              SizedBox(
-                                                  height:
-                                                      phoneScene ? 12.0 : 8.0),
-                                              Wrap(
-                                                  spacing: 12.0,
-                                                  runSpacing: 4.0,
-                                                  children: [
-                                                    for (final e in _Esi.values)
-                                                      if ((n[e] ?? 0) > 0)
-                                                        Row(
-                                                            mainAxisSize:
-                                                                MainAxisSize
-                                                                    .min,
-                                                            children: [
-                                                              Container(
-                                                                width: 8.0,
-                                                                height: 8.0,
-                                                                decoration: BoxDecoration(
-                                                                    color:
-                                                                        e.color,
-                                                                    borderRadius:
-                                                                        BorderRadius.circular(
-                                                                            2.0)),
-                                                              ),
-                                                              const SizedBox(
-                                                                  width: 4.0),
-                                                              Text(
-                                                                  'ESI ${e.level}',
-                                                                  style: _t(
-                                                                      11.5,
-                                                                      color:
-                                                                          _ink2,
-                                                                      weight: FontWeight
-                                                                          .w500)),
-                                                              const SizedBox(
-                                                                  width: 4.0),
-                                                              Text('${n[e]}',
-                                                                  style: _num(
-                                                                      12.5,
-                                                                      color:
-                                                                          _inkTitle,
-                                                                      weight: FontWeight
-                                                                          .w700)),
-                                                            ]),
-                                                  ]),
+                                                              FontWeight.w800,
+                                                          height: 1.2)
+                                                      : _num(64.0,
+                                                          color: alertStep
+                                                              ? _red
+                                                              : spec != null
+                                                                  ? spec.$4
+                                                                  : ce == null
+                                                                      ? _blue
+                                                                      : ce.level ==
+                                                                              3
+                                                                          ? Color.lerp(
+                                                                              ce.color,
+                                                                              Colors.black,
+                                                                              0.25)!
+                                                                          : ce.color,
+                                                          weight: FontWeight.w800)),
+                                              // ภาพรวม: ไม่มีบรรทัดชื่อ (ตัวเลข + ราย อ่านจบในตัว)
+                                              if (!(ce == null &&
+                                                  whoP == null &&
+                                                  !alertStep))
+                                                Text(
+                                                    alertStep
+                                                        ? 'รายการต้องดู'
+                                                        : whoP != null
+                                                            ? [
+                                                                if (whoP.bed !=
+                                                                    null)
+                                                                  'เตียง ${whoP.bed}',
+                                                                if (whoP.esi !=
+                                                                    null)
+                                                                  'ESI ${whoP.esi!.level}',
+                                                              ].join('  ')
+                                                            : ce == null
+                                                                ? ''
+                                                                : ce.en,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: _t(20.0,
+                                                        color: _inkTitle,
+                                                        weight:
+                                                            FontWeight.w800)),
+                                              const SizedBox(height: 2.0),
+                                              Text(
+                                                  maxLines: 2,
+                                                  alertStep
+                                                      ? 'ล่าสุด ${hot.first.time} น. ${hot.first.title}'
+                                                      : whoP != null
+                                                          ? _ovWhoDetail(
+                                                              who!.$1, whoP)
+                                                          : ce == null
+                                                              ? 'เมื่อ ${_clock('${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}')}'
+                                                              : '${(100 * (n[ce] ?? 0) / math.max(1, all.length)).round()}% ของผู้ป่วยในห้อง',
+                                                  style: _t(12.5,
+                                                      color: _ink2,
+                                                      weight: FontWeight.w500)),
                                             ]),
-                                      ),
-                                    ],
-                                  ])),
-                    ),
-                  ),
+                                        // ภาพรวม: แถบสัดส่วนแบ่งช่องตาม ESI (กว้างตามจำนวน) + ป้ายใต้แถบ · แตะช่อง = กรองระดับนั้น
+                                        if (!alertStep &&
+                                            whoP == null &&
+                                            ce == null) ...[
+                                          // มือถือ: ระยะวง → แถบ 22 · แถบ → legend 12 · เว้นล่างเท่ากับระยะบน (ผู้ใช้ 2026-12-02 "ระยะห่างยังไม่เลิศ")
+                                          SizedBox(
+                                              height: phoneScene ? 10.0 : 12.0),
+                                          SizedBox(
+                                            // ไม่ติดลบ: เฟรมแรกบน Android กว้าง 0
+                                            width: phoneScene
+                                                ? math.max(0.0, w - 32.0)
+                                                : 300.0,
+                                            child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.stretch,
+                                                children: [
+                                                  ClipRRect(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            6.0),
+                                                    child: SizedBox(
+                                                      height: 14.0,
+                                                      child: Row(children: [
+                                                        for (final (i, e) in [
+                                                          for (final e
+                                                              in _Esi.values)
+                                                            if ((n[e] ?? 0) > 0)
+                                                              e
+                                                        ].indexed) ...[
+                                                          if (i > 0)
+                                                            const SizedBox(
+                                                                width: 2.0),
+                                                          Expanded(
+                                                            flex: n[e]!,
+                                                            child:
+                                                                GestureDetector(
+                                                              onTap: () =>
+                                                                  setState(() =>
+                                                                      _boardEsi =
+                                                                          e.level),
+                                                              child: Container(
+                                                                  color:
+                                                                      e.color),
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ]),
+                                                    ),
+                                                  ),
+                                                  SizedBox(
+                                                      height: phoneScene
+                                                          ? 12.0
+                                                          : 8.0),
+                                                  Wrap(
+                                                      spacing: 12.0,
+                                                      runSpacing: 4.0,
+                                                      children: [
+                                                        for (final e
+                                                            in _Esi.values)
+                                                          if ((n[e] ?? 0) > 0)
+                                                            Row(
+                                                                mainAxisSize:
+                                                                    MainAxisSize
+                                                                        .min,
+                                                                children: [
+                                                                  Container(
+                                                                    width: 8.0,
+                                                                    height: 8.0,
+                                                                    decoration: BoxDecoration(
+                                                                        color: e
+                                                                            .color,
+                                                                        borderRadius:
+                                                                            BorderRadius.circular(2.0)),
+                                                                  ),
+                                                                  const SizedBox(
+                                                                      width:
+                                                                          4.0),
+                                                                  Text(
+                                                                      'ESI ${e.level}',
+                                                                      style: _t(
+                                                                          11.5,
+                                                                          color:
+                                                                              _ink2,
+                                                                          weight:
+                                                                              FontWeight.w500)),
+                                                                  const SizedBox(
+                                                                      width:
+                                                                          4.0),
+                                                                  Text(
+                                                                      '${n[e]}',
+                                                                      style: _num(
+                                                                          12.5,
+                                                                          color:
+                                                                              _inkTitle,
+                                                                          weight:
+                                                                              FontWeight.w700)),
+                                                                ]),
+                                                      ]),
+                                                ]),
+                                          ),
+                                        ],
+                                      ])),
+                        ),
+                      )),
                   builder: (context, t0, child) {
                     final t =
                         whoP == null ? 0.0 : Curves.easeOutCubic.transform(t0);
@@ -11790,6 +11817,7 @@ class _OvCycleState extends State<_OvCycle>
         })
         ..addStatusListener((st) {
           if (st == AnimationStatus.completed && mounted) {
+            dir = 1;
             setState(() {
               _k = (_k + 1) % math.max(1, widget.count);
               _sub = 0;
@@ -11882,6 +11910,7 @@ class _OvCycleState extends State<_OvCycle>
   @override
   void dispose() {
     _idle?.cancel();
+    dragX.dispose();
     progress.dispose();
     super.dispose();
   }
@@ -11899,6 +11928,11 @@ class _OvCycleState extends State<_OvCycle>
     });
   }
 
+  /// ระยะลากแนวนอนตอนนี้ (headline เลื่อนตามนิ้ว) · ทิศที่เปลี่ยนรอบล่าสุด (1 = ถัดไป เข้าจากขวา · -1 = ย้อน)
+  /// ผู้ใช้ 2026-12-11 "เปลี่ยน transition จาก slide up เป็นตาม swipe"
+  final ValueNotifier<double> dragX = ValueNotifier(0.0);
+  int dir = 1;
+
   // ปัดซ้าย/ขวา: อ่านจาก Listener (ได้ทุก pointer แม้ปุ่ม/การ์ด/รายการเลื่อนข้างในชนะ gesture ไปแล้ว)
   Offset? _down;
   DateTime _downAt = DateTime.now();
@@ -11908,12 +11942,20 @@ class _OvCycleState extends State<_OvCycle>
   void _swipeEnd(Offset up) {
     final d0 = _down;
     _down = null;
-    if (d0 == null || widget.paused || _inner) return;
+    if (d0 == null || widget.paused || _inner) {
+      dragX.value = 0.0;
+      return;
+    }
+    // ไม่ถึงเกณฑ์ = headline เด้งกลับที่เดิม (ค่า 0 · ตัวแสดงผลเลื่อนกลับเอง)
+    dragX.value = 0.0;
     final d = up - d0;
     final ms = DateTime.now().difference(_downAt).inMilliseconds;
     // แนวนอนชัด (> 1.5 เท่าแนวตั้ง) · ไกลพอ หรือเร็วพอ
     if (d.dx.abs() < d.dy.abs() * 1.5) return;
     if (d.dx.abs() < 60.0 && !(d.dx.abs() > 30.0 && ms < 250)) return;
+    // เรื่องใหม่เข้าจากฝั่งที่ปัดมา: ปัดซ้าย = ถัดไป (เข้าจากขวา)
+    dir = d.dx < 0 ? 1 : -1;
+    dragX.value = 0.0;
     d.dx < 0 ? next() : prev();
   }
 
@@ -11926,7 +11968,16 @@ class _OvCycleState extends State<_OvCycle>
           _inner = false;
           touch();
         },
-        onPointerMove: (_) => touch(),
+        onPointerMove: (e) {
+          touch();
+          // headline เลื่อนตามนิ้ว (เฉพาะลากแนวนอนชัด ไม่แย่งตัวเลื่อนแนวนอนข้างใน)
+          final d0 = _down;
+          if (d0 == null || widget.paused || _inner) return;
+          final d = e.position - d0;
+          if (d.dx.abs() > d.dy.abs() * 1.5 && d.dx.abs() > 8.0) {
+            dragX.value = d.dx;
+          }
+        },
         onPointerUp: (e) {
           _swipeEnd(e.position);
           touch();
@@ -14258,4 +14309,28 @@ class _ViewPreviewPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ViewPreviewPainter o) => o.mode != mode || o.esi != esi;
+}
+
+/// headline เลื่อนตามนิ้วระหว่างปัดเปลี่ยนเรื่อง (มือถือ) · ปล่อยไม่ถึงเกณฑ์ = เด้งกลับ
+class _OvDragFollow extends StatelessWidget {
+  const _OvDragFollow({required this.x, required this.on, required this.child});
+  final ValueNotifier<double> x;
+  final bool on;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => !on
+      ? child
+      : ValueListenableBuilder<double>(
+          valueListenable: x,
+          builder: (context, dx, ch) => TweenAnimationBuilder<double>(
+            tween: Tween(end: dx),
+            // ลากอยู่ = ตามนิ้วทันที · ปล่อย (กลับ 0) = เลื่อนกลับนุ่ม ๆ
+            duration: Duration(milliseconds: dx == 0.0 ? 260 : 0),
+            curve: Curves.easeOutCubic,
+            builder: (context, v, c) =>
+                Transform.translate(offset: Offset(v * 0.85, 0.0), child: c),
+            child: ch,
+          ),
+          child: child,
+        );
 }

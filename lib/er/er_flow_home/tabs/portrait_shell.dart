@@ -51,6 +51,13 @@ double _ptDetHeroH = 200.0;
 /// แผ่นกรอก workflow มือถือย่ออยู่ไหม (ผู้ใช้ 2026-12-08 compact mode: กรอกไปดูประวัติหน้าอื่นไป)
 final ValueNotifier<bool> _ptWfMini = ValueNotifier(false);
 
+/// ฉากห้อง 3D พร้อมแล้ว (ส่ง ready มาแล้วจาก WebView ตัวที่ mount อยู่ตอนนี้)
+/// กลับเข้าหน้าช่วงงาน = ฉากโหลดใหม่ ~1-2 วินาที ระหว่างนั้นโชว์หน้าจอโหลดแทนพื้นเทา (ผู้ใช้ 2026-12-11)
+final ValueNotifier<bool> _ptRoomReady = ValueNotifier(false);
+
+/// state ของ ErRoom3D ตัวที่ส่ง ready ล่าสุด (ตัวใหม่ = ยังไม่พร้อม)
+Object? _ptRoomReadyOf;
+
 /// ทิศเลื่อนล่าสุดของหน้าผู้ป่วยมือถือ (+ = ขึ้น/หุบ) · ใช้ตัดสินตอนปล่อยมือ (snap แบบหน้า phase)
 double _ptDetDir = 0.0;
 
@@ -3931,6 +3938,10 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
   /// ช่วงงานแนวตั้ง (Figma 1486:2 ผู้ใช้ 2026-12-04):
   /// หัว (บนฉาก 3D): headline ผู้ป่วยที่เลือก · ปุ่ม "ดูข้อมูลผู้ป่วย" · แถวการ์ดผู้ป่วยเลื่อนแนวนอน (แตะ = สลับคน)
   /// แผ่นกรมท่า: สถานะปัจจุบัน + ไอคอนช่วงงาน · แผ่นขาวซ้อน: สัญญาณชีพ (ไทล์เลื่อน) · อาการสำคัญ · ข้อมูลผู้ป่วย
+  /// หน้าจอโหลดฉากห้อง: โทนเดียวกับผนังห้อง 3D (เทาขาว เข้มซ้าย/ล่างเล็กน้อย) + แสงนุ่มวิ่งผ่านช้า ๆ
+  /// จางเข้าฉากจริงได้เนียน (ผู้ใช้ 2026-12-11 แบบกรมท่า+กล่อง "ดูแปลก ๆ ไม่เข้า")
+  Widget _ptRoomLoading(double heroH) => const _PtRoomLoading();
+
   Widget _ptPhaseBody(_Phase phase) => LayoutBuilder(builder: (context, box) {
         final heroH = _ptPhaseHeroH(phase);
         final people = _ofPhase(phase);
@@ -3950,6 +3961,28 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
           });
         }
         return Stack(children: [
+          // หน้าจอโหลดฉาก: คลุมช่องภาพจนฉาก 3D พร้อม แล้วจางออก (ใต้หัว/แผ่น ข้อความหัวยังอ่านได้)
+          Positioned(
+            left: 0.0,
+            right: 0.0,
+            // คลุมขึ้นไปถึงแถบสถานะด้วย (ฉากยาวขึ้นไปใต้แถบสถานะ)
+            top: -MediaQuery.paddingOf(context).top,
+            height: heroH + 32.0 + MediaQuery.paddingOf(context).top,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _ptRoomReady,
+              builder: (context, ready, _) => IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: ready ? 0.0 : 1.0,
+                  duration: Duration(milliseconds: ready ? 420 : 0),
+                  curve: Curves.easeOut,
+                  child: TickerMode(
+                    enabled: !ready,
+                    child: _ptRoomLoading(heroH),
+                  ),
+                ),
+              ),
+            ),
+          ),
           // แผ่นกรมท่า + แผ่นขาวซ้อน: หุบด้วยท่าลาก (ไม่ผูกกับความยาวเนื้อหา ผู้ใช้ 2026-12-04)
           // ลากขึ้น = หัวหุบ แผ่นชนแถบบน (แถบสถานะหุบใต้แถบบน) · หุบสุดแล้วเนื้อหาเลื่อนในแผ่น
           // เลื่อนเนื้อหาถึงบนสุดแล้วดึงลง = กางกลับ · ท้ายเนื้อหาเว้นแค่พ้นแถบเมนู (ไม่มีพื้นว่างเติม)
@@ -6927,6 +6960,11 @@ class _PtCollapseSheetState extends State<_PtCollapseSheet>
   /// ค่าหุบตอนเริ่มลาก (ตัดสินทิศจากระยะที่ลากจริง)
   double _from = 0.0;
 
+  /// กำลังดึงลงจากเนื้อหาบนสุดเพื่อกางแผ่น: ตัวเลื่อนต้องเปิดค้างจนปล่อยนิ้ว
+  /// (เดิมพอแผ่นขยับ open = false ตัวเลื่อนถูกปิดกลางท่า ท่าลากตัด แผ่นเด้งกลับ
+  /// ผู้ใช้ 2026-12-11 "เลื่อนขึ้นไม่ได้" บน iPhone)
+  bool _pulling = false;
+
   void _settle(double v) {
     // ปัดเร็ว = ตามทิศ · ลากเกิน 24 px = ไปตามทิศที่ลาก · น้อยกว่านั้น = กลับที่เดิม
     final moved = (_c.value - _from) * widget.range;
@@ -6988,18 +7026,26 @@ class _PtCollapseSheetState extends State<_PtCollapseSheet>
                                 if (n is OverscrollNotification &&
                                     n.overscroll < 0.0 &&
                                     n.dragDetails != null) {
+                                  _pulling = true;
                                   _drag(-n.overscroll);
-                                } else if (n is ScrollEndNotification &&
-                                    _c.value < 0.999 &&
-                                    _c.value > 0.0) {
-                                  _settle(0.0);
+                                } else if (n is ScrollEndNotification) {
+                                  final was = _pulling;
+                                  _pulling = false;
+                                  if (_c.value < 0.999 && _c.value > 0.0) {
+                                    _settle(was
+                                        ? (n.dragDetails?.primaryVelocity ??
+                                            0.0)
+                                        : 0.0);
+                                  } else if (was) {
+                                    setState(() {});
+                                  }
                                 }
                                 return false;
                               },
                               child: SingleChildScrollView(
                                 controller: _sc,
                                 // หุบสุด: รับลากเสมอ (เนื้อหาสั้นก็ดึงลงเพื่อกางได้)
-                                physics: open
+                                physics: open || _pulling
                                     ? const AlwaysScrollableScrollPhysics(
                                         parent: ClampingScrollPhysics())
                                     : const NeverScrollableScrollPhysics(),
@@ -9693,4 +9739,69 @@ class _PtPipCardPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PtPipCardPainter old) => old.p != p || old.t != t;
+}
+
+/// พื้นโหลดฉากห้อง (ดู [_ErFlowHomeWidgetState._ptRoomLoading])
+class _PtRoomLoading extends StatefulWidget {
+  const _PtRoomLoading();
+  @override
+  State<_PtRoomLoading> createState() => _PtRoomLoadingState();
+}
+
+class _PtRoomLoadingState extends State<_PtRoomLoading>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1800))
+    ..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
+        // ผนังห้อง: สว่างกลางบน เทาลงทางซ้ายและล่าง (สีจากฉากจริง)
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF9EA4AF), Color(0xFFC4C8CF), Color(0xFFB3B7C0)],
+              stops: [0.0, 0.45, 1.0],
+            ),
+          ),
+        ),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [Color(0x40798090), Color(0x00798090), Color(0x14798090)],
+              stops: [0.0, 0.5, 1.0],
+            ),
+          ),
+        ),
+        // แสงนุ่มวิ่งทแยงช้า ๆ = กำลังโหลด
+        AnimatedBuilder(
+          animation: _c,
+          builder: (context, _) {
+            final t = Curves.easeInOut.transform(_c.value);
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment(-3.0 + 4.0 * t, -0.6),
+                  end: Alignment(-1.0 + 4.0 * t, 0.6),
+                  colors: const [
+                    Color(0x00FFFFFF),
+                    Color(0x59FFFFFF),
+                    Color(0x00FFFFFF),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ]);
 }
