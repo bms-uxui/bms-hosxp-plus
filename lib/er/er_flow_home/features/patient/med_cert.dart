@@ -1047,7 +1047,7 @@ extension _FeaturesPatientMedCertPart on _ErFlowHomeWidgetState {
     return Padding(
       padding: const EdgeInsets.fromLTRB(28.0, 24.0, 28.0, 20.0),
       child: SizedBox(
-        width: 460.0,
+        width: _ptPhone ? double.infinity : 460.0,
         child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2981,7 +2981,8 @@ class _McGIcon extends StatelessWidget {
       this.size = 40.0,
       this.navy = false,
       this.backing = true,
-      this.frame = true});
+      this.frame = true,
+      this.white = false});
 
   final IconData icon;
   final bool on, alert;
@@ -2995,6 +2996,9 @@ class _McGIcon extends StatelessWidget {
 
   /// false = ไม่มีวงกลมรอง (แถบเมนูมือถือ: ช่องที่ไม่ได้เลือกไม่มีวงเทา)
   final bool frame;
+
+  /// true = สองโทนขาว (ไอคอนบนพื้นกรมท่า เช่นแท็บที่เลือกในรางซ้าย tablet) · ไม่มีวง
+  final bool white;
 
   /// ไอคอนที่ไม่มีเส้นข้างใน (ไม่ต้องรองพื้นขาว กันขาวโผล่ตามช่องว่างรอบรูป)
   /// (List ไม่ใช่ Set: IconData ไม่มี primitive equality ใช้ใน const Set ไม่ได้)
@@ -3010,20 +3014,24 @@ class _McGIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     // สีจาก Figma (Selection colors): สว่าง 4385F3 · เข้ม 1967D3 · พื้น D2E3FD
     // ผิดปกติ: แดงชุดเดียวกัน (สว่าง EA4335 · เข้ม C5221F · พื้น FCE8E6)
-    final light = navy
-        ? const Color(0xFF5A69B4)
-        : alert
-            ? const Color(0xFFEA4335)
-            : on
-                ? const Color(0xFF4385F3)
-                : _g5;
-    final dark = navy
-        ? const Color(0xFF2B3F96)
-        : alert
-            ? const Color(0xFFC5221F)
-            : on
-                ? const Color(0xFF1967D3)
-                : const Color(0xFF80868B);
+    final light = white
+        ? const Color(0xFFD3D8E4)
+        : navy
+            ? const Color(0xFF5A69B4)
+            : alert
+                ? const Color(0xFFEA4335)
+                : on
+                    ? const Color(0xFF4385F3)
+                    : _g5;
+    final dark = white
+        ? Colors.white
+        : navy
+            ? const Color(0xFF2B3F96)
+            : alert
+                ? const Color(0xFFC5221F)
+                : on
+                    ? const Color(0xFF1967D3)
+                    : const Color(0xFF80868B);
     final k = size / 40.0;
     return Container(
       width: size,
@@ -3031,7 +3039,7 @@ class _McGIcon extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: !frame
+        color: !frame || white
             ? null
             : navy
                 ? const Color(0xFFDBE5FC)

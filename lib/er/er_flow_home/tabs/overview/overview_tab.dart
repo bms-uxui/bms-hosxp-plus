@@ -4177,8 +4177,9 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
   // หัวที่ค้างไม่มีระยะล่างของตัวเอง: เนื้อหาเลื่อนชิดขอบหัวพอดี ระยะห่างอยู่ใน padding บนของรายการเลื่อน
   // (overflow scroll principle ผู้ใช้ 2026-12-03 "ต้องชิดไปเลย ไม่ใช่เห็น padding")
   /// มือถือ: แผ่นกรมท่า Fast track ซ้อนเหนือแผ่นแท็บ (ผู้ใช้ 2026-12-11 "stacked card สำหรับเปิดดู fast track")
+  // แท็บเล็ตแนวตั้งใช้หัวชุดเดียวกับมือถือ (ผู้ใช้ 2026-12-11 "ทำไมแนวตั้งส่วนล่างยัง ไม่เหมือน mobile")
   // 62 แถบแดง + เว้นบน 8 ห่างเมนูลัด (นาฬิกาไม่ล้นแล้ว ผู้ใช้ 2026-12-11)
-  double get _ptFtH => _ptPhone ? 70.0 : 0.0;
+  double get _ptFtH => _portrait ? 70.0 : 0.0;
 
   double get _ptHeadH => _ptFtH + _ptHeadH0;
 
@@ -4387,7 +4388,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
     final body = Stack(clipBehavior: Clip.hardEdge, children: [
       // มือถือ: แถบแท็บแบบหน้า CC/HPI (ผู้ใช้ 2026-12-11 "ปรับ ผู้ป่วย สถิติเป็น tabbar")
       // แผ่นขาวมุมเหลี่ยม · แท็บแบ่งกว้างเท่ากัน ตัวหนังสือ + เส้นกรมท่าใต้แท็บที่เลือก · Fast track ขวาสุด · เส้นแบ่งใต้แถบ
-      if (_ptPhone) ...[
+      if (_portrait) ...[
         Positioned(
           left: 0.0,
           right: 0.0,
@@ -4601,7 +4602,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
               offset: const Offset(-12.0, 0.0), child: _boardActiveChips(all)),
         ),
     ]);
-    if (!_ptPhone) return body;
+    if (!_portrait) return body;
     // มือถือ: แผ่นกรมท่า Fast track (มุมบนโค้ง) อยู่หลัง แผ่นขาวแท็บซ้อนทับด้านล่าง แบบหัวแผ่นหน้าตรวจรักษา
     void toggle(bool v) {
       HapticFeedback.selectionClick();
@@ -9468,7 +9469,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
       for (var i = 0; i < people.length; i++) 100 + i,
     ];
     // มือถือ: Fast track เป็นสวิตช์กรองรายชื่อ ไม่ล็อก carousel เรื่องเด่น (ผู้ใช้ 2026-12-11 bug ปัดไม่ได้)
-    final manual = _ovDbg || _boardEsi != null || (_boardFt && !_ptPhone);
+    final manual = _ovDbg || _boardEsi != null || (_boardFt && !_portrait);
     final levels = [
       for (final e in _Esi.values)
         if ((n[e] ?? 0) > 0) e.level,

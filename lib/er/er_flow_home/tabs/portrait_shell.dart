@@ -6430,6 +6430,35 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                 row('รหัสเจ้าหน้าที่', u.id),
                 row('ตำแหน่ง', u.position.replaceAll(' · ', ' ')),
                 row('เวร', '${u.shift} น.'),
+                const SizedBox(height: 12.0),
+                // ตั้งค่า (มือถือไม่มีรางซ้าย ผู้ใช้ 2026-12-11 "เพิ่มหน้าตั้งค่าบน mobile"): แถวไปหน้าตั้งค่า
+                Material(
+                  color: const Color(0xFFF4F6FA),
+                  borderRadius: BorderRadius.circular(14.0),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _openSettings();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12.0, vertical: 10.0),
+                      child: Row(children: [
+                        const _McGIcon(Icons.settings_rounded,
+                            size: 40.0, navy: true, backing: false),
+                        const SizedBox(width: 12.0),
+                        Expanded(
+                          child: Text('ตั้งค่า',
+                              style: _t(15.0,
+                                  color: _inkTitle, weight: FontWeight.w500)),
+                        ),
+                        const Icon(Icons.chevron_right_rounded,
+                            size: 22.0, color: _ink3),
+                      ]),
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 16.0),
                 // ปุ่มรอง (ขาวขอบเทา): ยืนยันก่อนออกจากระบบ
                 OutlinedButton.icon(
@@ -6755,15 +6784,26 @@ class _PtFolderTile extends CustomPainter {
 /// สไตล์เดียวกับ _McGIcon: วงกลม + สัญลักษณ์สองโทนแบ่งแนวทแยง · ไม่รองขาว (เครื่องหมายถูกเจาะทะลุเห็นสีวง)
 /// ผู้ใช้ 2026-12-04 "เอาเป็นรูปเหมือนของตรวจรักษา แต่ด้านในกระเป๋าเป็น checked icon"
 class _NavBagCheckIcon extends StatelessWidget {
-  const _NavBagCheckIcon({required this.on});
+  const _NavBagCheckIcon({required this.on, this.white = false});
 
   final bool on;
+
+  /// true = สองโทนขาว ไม่มีวง (แท็บที่เลือกในรางซ้าย tablet บนพื้นกรมท่า)
+  final bool white;
   static const double size = 48.0;
 
   @override
   Widget build(BuildContext context) {
-    final light = on ? const Color(0xFF5A69B4) : _g5;
-    final dark = on ? const Color(0xFF2B3F96) : const Color(0xFF80868B);
+    final light = white
+        ? const Color(0xFFD3D8E4)
+        : on
+            ? const Color(0xFF5A69B4)
+            : _g5;
+    final dark = white
+        ? Colors.white
+        : on
+            ? const Color(0xFF2B3F96)
+            : const Color(0xFF80868B);
     final g = 24.0 * size / 40.0;
     return Container(
       width: size,
@@ -6772,7 +6812,7 @@ class _NavBagCheckIcon extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         // ไม่ได้เลือก = ไม่มีวงเทา (ผู้ใช้ 2026-12-04 "เอาวงล้อมเทา ๆ ออก")
-        color: on ? const Color(0xFFDBE5FC) : null,
+        color: on && !white ? const Color(0xFFDBE5FC) : null,
       ),
       child: ShaderMask(
         blendMode: BlendMode.srcIn,

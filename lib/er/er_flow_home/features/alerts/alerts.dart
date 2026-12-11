@@ -380,12 +380,16 @@ extension _FeaturesAlertsAlertsPart on _ErFlowHomeWidgetState {
   Widget _alertBell() => const SizedBox.shrink();
 
   /// ปุ่มแจ้งเตือน (แถบซ้ายสุด เหนือปุ่มตั้งค่า) · ตัวเลข = แจ้งเตือนวิกฤต
-  Widget _alertBellButton() {
+  /// twoTone = ไอคอนสองโทนกรมท่าแบบ _McGIcon (รางซ้าย tablet ชุดใหม่ 2026-12-11)
+  Widget _alertBellButton({bool twoTone = false}) {
     final hot = _allAlerts.where((a) => a.level == _Level.critical).length;
     return Material(
-      color: _panel,
+      // twoTone (รางซ้าย): ไม่มีวงขาว ไอคอนเทาสองโทนเหมือนแท็บที่ไม่ได้เลือก
+      color: twoTone ? Colors.transparent : _panel,
       // flat: ขอบบางแทนเงา
-      shape: const CircleBorder(side: BorderSide(color: _line)),
+      shape: twoTone
+          ? const CircleBorder()
+          : const CircleBorder(side: BorderSide(color: _line)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => setState(() => _alertsOpen = !_alertsOpen),
@@ -395,12 +399,16 @@ extension _FeaturesAlertsAlertsPart on _ErFlowHomeWidgetState {
           child: Stack(
             alignment: Alignment.center,
             children: [
-              Icon(
-                  _alertsOpen
-                      ? Icons.notifications_rounded
-                      : Icons.notifications_none_rounded,
-                  size: 22.0,
-                  color: _blue),
+              if (twoTone)
+                const _McGIcon(Icons.notifications_rounded,
+                    size: 42.0, backing: false, frame: false)
+              else
+                Icon(
+                    _alertsOpen
+                        ? Icons.notifications_rounded
+                        : Icons.notifications_none_rounded,
+                    size: 22.0,
+                    color: _blue),
               if (hot > 0)
                 Positioned(
                   right: 8.0,
