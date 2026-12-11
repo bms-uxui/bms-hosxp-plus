@@ -129,17 +129,19 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
             Tooltip(
               message: 'ค้นหาผู้ป่วย',
               child: _Press(
+                // ไม่มีวงขาว: ไอคอนเทาสองโทนเหมือนแท็บที่ไม่ได้เลือก (ผู้ใช้ 2026-12-11 "ปุ่มมันดูไม่เข้าพวก")
                 child: Material(
-                  color: _panel,
-                  shape: const CircleBorder(side: BorderSide(color: _line)),
+                  color: Colors.transparent,
+                  shape: const CircleBorder(),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: _openPatientSearch,
                     child: SizedBox(
-                      width: 40.0,
-                      height: 40.0,
-                      child: const Icon(Icons.search_rounded,
-                          size: 21.0, color: _blue),
+                      width: 44.0,
+                      height: 44.0,
+                      // ไอคอนสองโทนกรมท่า ชุดเดียวกับแท็บราง (ผู้ใช้ 2026-12-11 "ปุ่มพวกนี้ด้วย")
+                      child: const _McGIcon(Icons.search_rounded,
+                          size: 42.0, backing: false, frame: false),
                     ),
                   ),
                 ),
@@ -151,23 +153,22 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                 message: 'แจ้งเตือน',
                 child: _Press(
                     child: Transform.scale(
-                        scale: 0.95, child: _alertBellButton()))),
+                        scale: 0.95, child: _alertBellButton(twoTone: true)))),
             const SizedBox(height: 8.0),
             Tooltip(
               message: 'ตั้งค่า',
               child: _Press(
                 child: Material(
-                  color: _panel,
-                  shape: const CircleBorder(
-                      side: BorderSide(color: Color(0xFFDADCE0))),
+                  color: Colors.transparent,
+                  shape: const CircleBorder(),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: _openSettings,
                     child: const SizedBox(
-                      width: 40.0,
-                      height: 40.0,
-                      child: Icon(Icons.settings_outlined,
-                          size: 20.0, color: _ink2),
+                      width: 44.0,
+                      height: 44.0,
+                      child: _McGIcon(Icons.settings_rounded,
+                          size: 42.0, backing: false, frame: false),
                     ),
                   ),
                 ),
@@ -1104,7 +1105,9 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
 
   /// หน้าตั้งค่าแบบเต็มหน้า: เมนูซ้าย (การแสดงผล · Standing order) เนื้อหาขวา
   void _openSettings() {
-    var tab = 0;
+    // มือถือ: หน้ารายการเมนู (tab = -1) แตะแล้วเข้าหน้าย่อยเต็มจอ (ผู้ใช้ 2026-12-11 "เพิ่มหน้าตั้งค่าบน mobile")
+    final phone = _ptPhone;
+    var tab = phone ? -1 : 0;
     var cur = _soDocs.containsKey(_template) ? _template : _soDocs.keys.first;
     final changed = <String>{};
     showGeneralDialog<void>(
@@ -1124,7 +1127,7 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
           final ai = Padding(
             padding: const EdgeInsets.fromLTRB(28.0, 24.0, 28.0, 20.0),
             child: SizedBox(
-              width: 460.0,
+              width: phone ? double.infinity : 460.0,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1200,7 +1203,7 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
           final profile = Padding(
             padding: const EdgeInsets.fromLTRB(28.0, 24.0, 28.0, 20.0),
             child: SizedBox(
-              width: 460.0,
+              width: phone ? double.infinity : 460.0,
               child: me == null
                   ? Text('ยังไม่ได้เข้าสู่ระบบ',
                       style: _t(14.0, color: _ink3, weight: FontWeight.w500))
@@ -1344,7 +1347,7 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
           final credits = Padding(
             padding: const EdgeInsets.fromLTRB(28.0, 24.0, 28.0, 20.0),
             child: SizedBox(
-              width: 460.0,
+              width: phone ? double.infinity : 460.0,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1374,7 +1377,7 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
           final display = Padding(
             padding: const EdgeInsets.fromLTRB(28.0, 24.0, 28.0, 20.0),
             child: SizedBox(
-              width: 720.0,
+              width: phone ? double.infinity : 720.0,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1614,6 +1617,134 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                   ),
                 ),
               );
+          if (phone) {
+            // Standing order (ตารางแก้ชุดคำสั่ง 2 แผง) ไว้แก้บนแท็บเล็ต · มือถือแสดงเมนูที่เหลือ
+            final menu = [
+              for (final t in tabs)
+                if (t.$1 != 1) t
+            ];
+            final now = [
+              for (final t in menu)
+                if (t.$1 == tab) t
+            ];
+            final list = ListView(
+              padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 24.0),
+              children: [
+                Container(
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF4F6FA),
+                    borderRadius: BorderRadius.circular(14.0),
+                  ),
+                  child: Column(children: [
+                    for (final (j, (i, _, filled, t)) in menu.indexed) ...[
+                      if (j > 0)
+                        const Divider(
+                            height: 0.5,
+                            thickness: 0.5,
+                            indent: 64.0,
+                            color: _line),
+                      InkWell(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          set(() => tab = i);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12.0, vertical: 10.0),
+                          child: Row(children: [
+                            _McGIcon(filled,
+                                size: 40.0, navy: true, backing: false),
+                            const SizedBox(width: 12.0),
+                            Expanded(
+                              child: Text(t,
+                                  style: _t(15.0,
+                                      color: _inkTitle,
+                                      weight: FontWeight.w500)),
+                            ),
+                            const Icon(Icons.chevron_right_rounded,
+                                size: 22.0, color: _ink3),
+                          ]),
+                        ),
+                      ),
+                    ],
+                  ]),
+                ),
+              ],
+            );
+            final body = switch (tab) {
+              0 => display,
+              2 => ai,
+              4 => profile,
+              5 => _esigSettings(set),
+              3 => credits,
+              _ => null,
+            };
+            return PopScope(
+              canPop: tab == -1,
+              onPopInvokedWithResult: (did, _) {
+                if (!did) set(() => tab = -1);
+              },
+              child: Material(
+                color: _panel,
+                child: SafeArea(
+                  bottom: false,
+                  child: Column(children: [
+                    Container(
+                      height: 58.0,
+                      padding: const EdgeInsets.symmetric(horizontal: 14.0),
+                      decoration: const BoxDecoration(
+                        color: _panel,
+                        border: Border(bottom: BorderSide(color: _line)),
+                      ),
+                      child: Row(children: [
+                        _topIcon(Icons.arrow_back_rounded, false, () {
+                          if (tab == -1) {
+                            Navigator.pop(ctx);
+                          } else {
+                            set(() => tab = -1);
+                          }
+                        }),
+                        const SizedBox(width: 12.0),
+                        Expanded(
+                          child: Text(now.isEmpty ? 'ตั้งค่า' : now.first.$4,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: _t(16.0,
+                                  color: _inkTitle, weight: FontWeight.w700)),
+                        ),
+                      ]),
+                    ),
+                    Expanded(
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        // เต็มพื้นที่ ชิดบน (ค่าเริ่มวางกลาง = หน้าที่เนื้อหาสั้นลอยกลางจอ)
+                        layoutBuilder: (cur, prev) =>
+                            Stack(fit: StackFit.expand, children: [
+                          ...prev,
+                          if (cur != null) cur,
+                        ]),
+                        child: KeyedSubtree(
+                          key: ValueKey('set-$tab'),
+                          child: body == null
+                              ? list
+                              : SingleChildScrollView(
+                                  physics: const ClampingScrollPhysics(),
+                                  padding: EdgeInsets.only(
+                                      bottom: MediaQuery.paddingOf(ctx).bottom +
+                                          16.0),
+                                  child: Align(
+                                      alignment: Alignment.topLeft,
+                                      child: body),
+                                ),
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+            );
+          }
           return Material(
             color: _panelSoft,
             child: SafeArea(
@@ -1882,25 +2013,24 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
             height: tabH,
             child:
                 Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              // ตัวชี้วัด = มาตรวัด (gauge) วาดเอง · ไอคอนอื่นจากชุด Material
-              if (kpi)
-                CustomPaint(
-                    size: const Size.square(24.0),
-                    painter: _GaugeGlyph(
-                        color: on ? Colors.white : _ink3, filled: on))
-              else
-                // ชุดไอคอนเดียวกับแถบเมนูล่างมือถือ (ผู้ใช้ 2026-12-11 "tablet sidebar menu เปลี่ยนเป็นชุดใหม่ตาม mobile")
-                // ที่เลือก = วงฟ้าอ่อน + สองโทนกรมท่า (เหรียญบนแท็บกรมท่า) · ไม่เลือก = สองโทนเทา ไม่มีวง
-                // หลังการตรวจ = กระเป๋าแพทย์มีเครื่องหมายถูก (_NavBagCheckIcon ชิ้นเดียวกับมือถือ)
-                SizedBox.square(
-                  dimension: 40.0,
-                  child: FittedBox(
-                    child: phase == _Phase.after
-                        ? _NavBagCheckIcon(on: on)
-                        : _McGIcon(filled,
-                            size: 42.0, navy: on, backing: false, frame: on),
-                  ),
+              // ชุดไอคอนเดียวกับแถบเมนูล่างมือถือ (ผู้ใช้ 2026-12-11 "tablet sidebar menu เปลี่ยนเป็นชุดใหม่ตาม mobile")
+              // ที่เลือก = สองโทนขาว ไม่มีวง (ผู้ใช้ "ไม่เอาวงกลม และเอาไอคอนเป็นขาวแบบ 2 toner") · ไม่เลือก = สองโทนเทา
+              // หลังการตรวจ = กระเป๋าแพทย์มีเครื่องหมายถูก (_NavBagCheckIcon ชิ้นเดียวกับมือถือ)
+              // ตัวชี้วัด = มาตรวัดเดิม แต่แต่งสไตล์เดียวกับเพื่อน (ผู้ใช้ "ทำของตัวชี้วัดให้เหมือนเพื่อนด้วย" · "เอาไอคอนเดิม")
+              SizedBox.square(
+                dimension: 40.0,
+                child: FittedBox(
+                  child: phase == _Phase.after
+                      ? _NavBagCheckIcon(on: on, white: on)
+                      : kpi
+                          ? _SideGaugeIcon(on: on)
+                          : _McGIcon(filled,
+                              size: 42.0,
+                              backing: false,
+                              frame: false,
+                              white: on),
                 ),
+              ),
               const SizedBox(height: 4.0),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4.0),
@@ -2049,6 +2179,39 @@ class _FilletPainter extends CustomPainter {
   @override
   bool shouldRepaint(_FilletPainter old) =>
       old.top != top || old.color != color;
+}
+
+/// ไอคอนตัวชี้วัดในรางซ้าย: มาตรวัดเดิม (_GaugeGlyph) แต่งแบบ _McGIcon ให้เข้าชุดกับแท็บอื่น
+/// สองโทนแบ่งแนวทแยง · ที่เลือก = สองโทนขาว · ไม่เลือก = เทา · ไม่มีวงทั้งคู่
+class _SideGaugeIcon extends StatelessWidget {
+  const _SideGaugeIcon({required this.on});
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) {
+    const size = 42.0, k = size / 40.0;
+    // ที่เลือก = สองโทนขาวบนแท็บกรมท่า ไม่มีวง (ผู้ใช้ 2026-12-11 "ไม่เอาวงกลม และเอาไอคอนเป็นขาวแบบ 2 toner")
+    final light = on ? const Color(0xFFD3D8E4) : _g5;
+    final dark = on ? Colors.white : const Color(0xFF80868B);
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      child: ShaderMask(
+        blendMode: BlendMode.srcIn,
+        shaderCallback: (r) => LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [light, light, dark, dark],
+          stops: const [0.0, 0.5, 0.5, 1.0],
+        ).createShader(r),
+        child: CustomPaint(
+          size: const Size.square(24.0 * k),
+          painter: _GaugeGlyph(color: Colors.white, filled: on),
+        ),
+      ),
+    );
+  }
 }
 
 class _GaugeGlyph extends CustomPainter {
