@@ -265,6 +265,8 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
               _detail &&
               (_woundField != null || _procSitePick != null),
           onBodyPick: _onBodyPick,
+          onRegionPick:
+              cfg?.onRegion == null ? null : (r, pt) => cfg!.onRegion!(r, pt),
           // หน้าภาพรวมห้อง: จอ monitor เหนือหัวเตียงที่เลือกแสดง V/S · หน้ารายละเอียด = ซ่อน
           vitals: _detail ? null : _sceneVitalsData(sel),
           // คนที่ยังไม่ได้เตียง: นั่งเก้าอี้แถวต่อท้ายแถวเตียง · มารถนั่ง = รถเข็น
@@ -287,12 +289,17 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
                       }(),
                 ],
         );
-    final room = ValueListenableBuilder<String?>(
-      // จุดที่ hero มือถือกำลังซูม: เปลี่ยนแล้ววาดฉากใหม่เฉพาะชั้นนี้
-      valueListenable: _ptFocusN,
-      builder: (_, __, ___) => ValueListenableBuilder<_PeSceneCfg?>(
-        valueListenable: _peScene,
-        builder: (_, cfg, __) => room0(_studioOn ? cfg : null),
+    // ฉาก 3D ย้ายไปมาระหว่างชั้น (GlobalObjectKey: หน้าผู้ป่วย ↔ studio/ตัวเลือกบริเวณ)
+    // = ข้อความในฉากเปลี่ยนทะเบียน SelectionArea ระหว่างย้าย → Flutter assert "selectable is not in this registrar"
+    // (จอแดงใน debug · ผู้ใช้ 2026-12-14) · ฉากไม่มีข้อความที่ต้องเลือก จึงปิดการเลือกทั้งฉาก
+    final room = SelectionContainer.disabled(
+      child: ValueListenableBuilder<String?>(
+        // จุดที่ hero มือถือกำลังซูม: เปลี่ยนแล้ววาดฉากใหม่เฉพาะชั้นนี้
+        valueListenable: _ptFocusN,
+        builder: (_, __, ___) => ValueListenableBuilder<_PeSceneCfg?>(
+          valueListenable: _peScene,
+          builder: (_, cfg, __) => room0(_studioOn ? cfg : null),
+        ),
       ),
     );
     // debug: ปุ่มเปิดแผงปรับกล้องฉากเตียง (ย้ายมาจากหน้า bed view เดิม) เฉพาะหน้า ward

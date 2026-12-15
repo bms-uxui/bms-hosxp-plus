@@ -85,6 +85,8 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
         // เปิดขั้นใหม่ = ไม่ค้างหน้ากรอกรายการคำสั่งจากรอบก่อน (footer จะเป็นของหน้ากรอกผิด ๆ)
         _soEdit = null;
         _soPickOpen = false;
+        _soTplSheet = false;
+        _soCartOpen = false;
         // การรับเข้าห้อง ER แบบ stepper: เปิดขั้นใหม่ = เริ่มหน้าแรก
         _admPage = 0;
         // พยาบาล การรับเข้าห้อง ER: ซ้ายเปิดข้อมูลจากจุดส่งตรวจ (อ่านอย่างเดียว) ไว้ยืนยัน 2026-10-20
@@ -187,6 +189,13 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
 
     final done = missing.isEmpty;
     final stepName = _steps[_speechStep].$2;
+    // มือถือ + ขั้นหัตถการที่มีรายการแล้ว = หน้าสรุปใช้การ์ดหัตถการ
+    final procItems = labels.contains(_procLabel)
+        ? _procItems()
+        : const <Map<String, String>>[];
+    final procPh = _ptPhone && procItems.isNotEmpty;
+    // มือถือ ขั้นคำวินิจฉัย: หน้าสรุปใช้การ์ดชุดเดียวกับหน้าขั้น (ผู้ใช้ 2026-12-15)
+    final dxPh = _ptPhone && _isDxStep(_speechStep);
     // ค่าที่แสดง: หลายค่าขึ้นบรรทัดใหม่ (ไม่ใช้ "·") · ICD-10 บรรทัดละรหัส
     String plain(String v) => v.replaceAll(' · ', '  ');
     String valueOf(String l) => _needsDetail(_speechStep, l)
@@ -320,13 +329,9 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
             InkWell(
               onTap: () => editAt(edit),
               borderRadius: BorderRadius.circular(8.0),
+              // พื้นหน้า EFF4F8 (ผู้ใช้ 2026-12-15): ทุกแถวเป็นกล่องขาว ห่างกัน 8 แทนเส้นคั่น
               child: Container(
-                padding: const EdgeInsets.fromLTRB(0.0, 10.0, 8.0, 8.0),
-                decoration: BoxDecoration(
-                  border: i == 0
-                      ? null
-                      : const Border(top: BorderSide(color: _line, width: 0.5)),
-                ),
+                padding: EdgeInsets.only(top: i == 0 ? 10.0 : 0.0, bottom: 8.0),
                 child: () {
                   final kind = k.isEmpty ? null : _summaryStatusKind(v);
                   final valStyle = _t(15.0,
@@ -344,38 +349,49 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
                       0 => (_green, _green.withValues(alpha: 0.1)),
                       1 => (_peWarnInk, _peWarn.withValues(alpha: 0.14)),
                       _ when !ok => (_red, _red.withValues(alpha: 0.1)),
-                      _ => (_ink2, Colors.white),
+                      // ป้ายบนกล่องขาว = พื้นโทนหน้า (ไม่จมหายในกล่อง)
+                      _ => (_ink2, _phBg),
                     };
-                    return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(children: [
-                            Expanded(
-                                child:
-                                    Text(k, style: _t(14.5, color: _inkTitle))),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10.0, vertical: 2.0),
-                              decoration: BoxDecoration(
-                                  color: bg,
-                                  borderRadius: BorderRadius.circular(100.0)),
-                              child: Text(lines.first.trim(),
-                                  style: _t(12.5, color: fg)),
-                            ),
-                          ]),
-                          if (lines.length > 1)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4.0),
-                              child: Text.rich(_richSpan(
-                                  lines.skip(1).join('\n').trim(), valStyle)),
-                            ),
-                        ]);
+                    return Container(
+                        padding:
+                            const EdgeInsets.fromLTRB(14.0, 12.0, 14.0, 12.0),
+                        decoration: BoxDecoration(
+                          color: _panel,
+                          borderRadius: BorderRadius.circular(12.0),
+                        ),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(children: [
+                                Expanded(
+                                    child: Text(k,
+                                        style: _t(14.5, color: _inkTitle))),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10.0, vertical: 2.0),
+                                  decoration: BoxDecoration(
+                                      color: bg,
+                                      borderRadius:
+                                          BorderRadius.circular(100.0)),
+                                  child: Text(lines.first.trim(),
+                                      style: _t(12.5, color: fg)),
+                                ),
+                              ]),
+                              if (lines.length > 1)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4.0),
+                                  child: Text.rich(_richSpan(
+                                      lines.skip(1).join('\n').trim(),
+                                      valStyle)),
+                                ),
+                            ]));
                   }
                   // ผู้บันทึกของช่อง (ย้ายมาจากหน้ากรอก · ไม่แสดงเวลา ผู้ใช้ 2026-12-10) ใต้ค่า ตัวเล็กสีเทา
                   final by = _byMap(edit)[edit];
                   // ข้อความช่อง กับ ผู้บันทึก = การ์ด surface แยกกัน (ผู้ใช้ 2026-12-10 "เอาอยู่คนละ card")
+                  // surface ขาวบนพื้นหน้า EFF4F8 (ผู้ใช้ 2026-12-15 "FFFFFF as surface")
                   BoxDecoration surf() => BoxDecoration(
-                        color: _panelSoft,
+                        color: _panel,
                         borderRadius: BorderRadius.circular(12.0),
                       );
                   return Column(
@@ -607,7 +623,35 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
                       ),
                       child: _visitSummary(full: stepName == 'จำหน่าย'),
                     ),
-                  for (final (name, rows) in secs) card(_stepShown(name), rows),
+                  // มือถือ ขั้นหัตถการ: การ์ดหัตถการแบบหน้ารายการ (ภาพตำแหน่ง ผู้สั่ง/ผู้ทำ วันที่)
+                  // แทนกล่องแยกทีละช่อง · แตะการ์ด = กลับไปหน้าแก้รายการนั้น (ผู้ใช้ 2026-12-14 "หน้าสรุปแบบนี้หรอ")
+                  if (dxPh) ...[
+                    ..._dxCardsPhone(
+                      onDx: (i) {
+                        editAt(_dxTextLabel);
+                        _editDxText(i);
+                      },
+                      onIcd: (k) {
+                        editAt(_dxTextLabel);
+                        _openIcdEdit(k);
+                      },
+                    ),
+                    ..._dxMoreSummaryPhone(editAt),
+                  ] else if (procPh) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 8.0),
+                      child: Text('หัตถการที่ทำ',
+                          style: _t(16.0,
+                              color: _inkTitle, weight: FontWeight.w700)),
+                    ),
+                    for (final (i, m) in procItems.indexed)
+                      _procCardPhone(i, m, onTap: () => editAt('proc:$i')),
+                    for (final (name, rows) in secs)
+                      if (!rows.any((r) => r.$4.startsWith('proc:')))
+                        card(_stepShown(name), rows),
+                  ] else
+                    for (final (name, rows) in secs)
+                      card(_stepShown(name), rows),
                 ]),
           ),
         ),
@@ -660,18 +704,27 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
       // หน้ารวมวินิจฉัย: วางบนแผงขาวตรง ๆ ไม่มีกรอบครอบ (ในหน้ามีการ์ดของตัวเองแล้ว)
       padding: vsPage
           ? EdgeInsets.zero
+          // มือถือ: ไม่เว้นข้างเพิ่ม เนื้อหาชิดขอบ 16 เท่า hero / ปุ่มล่าง (ผู้ใช้ 2026-12-14 "check side margin")
           : dxPage || hpiPage || procPage || dispPage
-              ? const EdgeInsets.fromLTRB(4.0, 4.0, 4.0, 0.0)
+              ? EdgeInsets.fromLTRB(
+                  _ptPhone ? 0.0 : 4.0, 4.0, _ptPhone ? 0.0 : 4.0, 0.0)
               : orderPage
-                  ? const EdgeInsets.fromLTRB(4.0, 8.0, 4.0, 0.0)
+                  // มือถือ: บน 0 (ช่องเนื้อหาเว้นใต้ hero/แถบปุ่มค้างให้ 16 แล้ว · กติกา gap y)
+                  ? EdgeInsets.fromLTRB(_ptPhone ? 0.0 : 4.0,
+                      _ptPhone ? 0.0 : 8.0, _ptPhone ? 0.0 : 4.0, 0.0)
                   : const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 16.0),
       decoration: vsPage
           ? null
           // หน้า HPI / วินิจฉัย / หัตถการ: การ์ดของหน้าเอง ไม่มีกรอบครอบซ้ำ
           : dxPage || hpiPage || procPage || orderPage || dispPage
               // ผู้ช่วยเพิ่งลงค่า: พื้นฟ้าจางชั่วครู่ (ไม่มีขอบ)
+              // มือถือ: โปร่ง ให้พื้นหน้า EFF4F8 ทะลุ (การ์ด/ช่องในหน้าเป็น surface ขาวเอง)
               ? BoxDecoration(
-                  color: _glow.contains(f) ? const Color(0xFFF2F6FE) : _panel,
+                  color: _glow.contains(f)
+                      ? const Color(0xFFF2F6FE)
+                      : _ptPhone
+                          ? Colors.transparent
+                          : _panel,
                   borderRadius: BorderRadius.circular(12.0),
                 )
               : BoxDecoration(
@@ -1376,8 +1429,28 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
             );
           }
 
+          // มี footer: ท้ายรายการจางหายเข้า footer (ไม่ตัดขาดที่ขอบปุ่ม · ผู้ใช้ 2026-12-14 "footer section แปลก ๆ")
+          Widget fadeEnd(Widget child) => !(multi || st.many)
+              ? child
+              : ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (r) => LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: const [
+                          Colors.white,
+                          Colors.white,
+                          Color(0x00FFFFFF)
+                        ],
+                        stops: [
+                          0.0,
+                          ((r.height - 28.0) / r.height).clamp(0.0, 1.0),
+                          1.0
+                        ],
+                      ).createShader(r),
+                  child: child);
           Widget listArea() => Expanded(
-                child: list.isEmpty
+                child: fadeEnd(list.isEmpty
                     ? Center(
                         child:
                             Text('ไม่พบรายการ', style: _t(15.0, color: _ink3)))
@@ -1571,7 +1644,7 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
                                     itemBuilder: (_, i) => gridTile(list[i],
                                         isNew: addNew && i == 0,
                                         badge: st.featured.contains(list[i])),
-                                  ),
+                                  )),
               );
           return SizedBox(
             height: MediaQuery.sizeOf(ctx).height * 0.7,
@@ -1703,21 +1776,23 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
                   // ท้าย sheet หลายขั้น (แบบ sheet วัด V/S): ข้าม | ถัดไป ชื่อขั้นถัดไป / เสร็จ
                   // เลือกได้หลายรายการ: มี footer เสมอ (แตะรายการไม่ปิด sheet)
                   if (multi || st.many)
+                    // ขอบข้าง 16 ตรงรายการ · ล่าง 8: แผ่น (_placedSheet) เว้นแถบ home ให้แล้ว ไม่เว้นซ้ำ
+                    // (เดิม 16 + SafeArea ซ้อนกับของแผ่น = ช่องว่างใหญ่ · ผู้ใช้ 2026-12-14 "ทำไม bottom padding มันเยอะจัง")
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(20.0, 8.0, 20.0, 16.0),
+                      padding: const EdgeInsets.fromLTRB(16.0, 4.0, 16.0, 8.0),
                       child: SafeArea(
                         top: false,
+                        bottom: false,
                         child: Row(children: [
                           Expanded(
                             child: SizedBox(
                               height: 48.0,
                               child: OutlinedButton(
+                                // แคปซูลแบบปุ่ม footer อื่นของแอป (_navBtn)
                                 style: OutlinedButton.styleFrom(
                                   side: const BorderSide(
                                       color: Color(0xFFDADCE0), width: 0.5),
-                                  shape: RoundedRectangleBorder(
-                                      borderRadius:
-                                          BorderRadius.circular(12.0)),
+                                  shape: const StadiumBorder(),
                                 ),
                                 onPressed: () => goTo(last ? null : k + 1),
                                 child: Text('ข้าม',
@@ -1734,9 +1809,7 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
                               child: FilledButton(
                                 style: FilledButton.styleFrom(
                                   backgroundColor: _blue,
-                                  shape: RoundedRectangleBorder(
-                                      borderRadius:
-                                          BorderRadius.circular(12.0)),
+                                  shape: const StadiumBorder(),
                                 ),
                                 onPressed: () => goTo(next),
                                 child: Text(
@@ -2620,6 +2693,8 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
           _formAt = seq[i].type == ErUiType.form ? rest : 0;
           _peNoteEdit = false;
           _soPickOpen = false;
+          _soTplSheet = false;
+          _soCartOpen = false;
           _soEdit = null;
         });
         return;
@@ -2953,18 +3028,24 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
       Expanded(child: _nextMain(seq, page, total)),
       _wfFootSide(
           // หน้าแนะนำของเมนูย่อย (นัดหมาย) = หน้าแรกของเมนูย่อย ไม่มีปุ่มไปหน้าสรุป
-          show: hasReview &&
-              page >= 1 &&
-              page < total - 1 &&
-              !(_uiIdx < seq.length &&
-                  seq[_uiIdx].data['appt_intro'] == true) &&
-              // เมนูย่อยนัดหมาย: อยู่หน้าสรุปของเมนูย่อยแล้ว = ไม่มีปุ่ม
-              !(subReview != null && page == subReview),
+          // มือถือ: ไม่มีปุ่มไปหน้าสรุป (ผู้ใช้ 2026-12-14 "สำหรับ mobile เอาปุ่มขวาสุดออก")
+          // มือถือ ขั้นสั่งการรักษา: ช่องนี้เป็นปุ่มตะกร้าคำสั่ง (ผู้ใช้ 2026-12-15 "ปุ่มข้าง ๆ ปุ่มถัดไป")
+          show: _soCartBtnOn ||
+              !_ptPhone &&
+                  hasReview &&
+                  page >= 1 &&
+                  page < total - 1 &&
+                  !(_uiIdx < seq.length &&
+                      seq[_uiIdx].data['appt_intro'] == true) &&
+                  // เมนูย่อยนัดหมาย: อยู่หน้าสรุปของเมนูย่อยแล้ว = ไม่มีปุ่ม
+                  !(subReview != null && page == subReview),
           left: false,
           mainOn: !blocked,
           // เมนูย่อยนัดหมาย = ไปหน้าสรุปของเมนูย่อย · อื่น ๆ = สรุปของทั้งขั้น
-          child: _wfIconBtn(Icons.fact_check_outlined, 'ไปหน้าสรุป',
-              blocked ? null : () => _pageGo(seq, subReview ?? total - 1))),
+          child: _soCartBtnOn
+              ? _soCartFootBtn()
+              : _wfIconBtn(Icons.fact_check_outlined, 'ไปหน้าสรุป',
+                  blocked ? null : () => _pageGo(seq, subReview ?? total - 1))),
     ]);
   }
 

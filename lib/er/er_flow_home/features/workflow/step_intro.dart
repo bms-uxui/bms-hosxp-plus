@@ -479,66 +479,83 @@ extension _FeaturesWorkflowStepIntroPart on _ErFlowHomeWidgetState {
                       style:
                           _t(16.0, color: _inkTitle, weight: FontWeight.w600)),
                 ),
-                for (final (i, (title, desc)) in items.indexed)
-                  IntrinsicHeight(
-                    child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // วงเลข + เส้นต่อไปข้อถัดไป
-                          SizedBox(
-                            width: 32.0,
-                            child: Column(children: [
-                              Container(
-                                width: 32.0,
-                                height: 32.0,
-                                alignment: Alignment.center,
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFFE2EAF8),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Text('${i + 1}',
-                                    style: _num(14.0, color: _blue)),
-                              ),
-                              if (i < items.length - 1)
-                                Expanded(
-                                  child: Container(
-                                      width: 2.0,
-                                      margin: const EdgeInsets.symmetric(
-                                          vertical: 4.0),
-                                      color: const Color(0xFFE8EAED)),
-                                ),
-                            ]),
-                          ),
-                          const SizedBox(width: 14.0),
-                          Expanded(
-                            child: Padding(
-                              padding: EdgeInsets.only(
-                                  top: 5.0,
-                                  // ไม่มีคำอธิบาย (ชื่อข้ออย่างเดียว) = ระยะห่างแคบลง
-                                  bottom: i < items.length - 1
-                                      ? (desc.isEmpty ? 12.0 : 18.0)
-                                      : 0.0),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                // มือถือ: รายการอยู่ในการ์ดขาวบนพื้นหน้า EFF4F8 (ผู้ใช้ 2026-12-15 "FFFFFF as surface")
+                Container(
+                  padding: _ptPhone
+                      ? const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 16.0)
+                      : EdgeInsets.zero,
+                  decoration: _ptPhone
+                      ? BoxDecoration(
+                          color: _panel,
+                          borderRadius: BorderRadius.circular(16.0))
+                      : null,
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final (i, (title, desc)) in items.indexed)
+                          IntrinsicHeight(
+                            child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  Text(title,
-                                      style: _t(15.0,
-                                          color: _inkTitle,
-                                          weight: FontWeight.w600)),
-                                  if (desc.isNotEmpty) ...[
-                                    const SizedBox(height: 3.0),
-                                    Text(desc,
-                                        style: _t(13.0,
-                                            color: _ink3,
-                                            weight: FontWeight.w500,
-                                            height: 1.35)),
-                                  ],
-                                ],
-                              ),
-                            ),
+                                  // วงเลข + เส้นต่อไปข้อถัดไป
+                                  SizedBox(
+                                    width: 32.0,
+                                    child: Column(children: [
+                                      Container(
+                                        width: 32.0,
+                                        height: 32.0,
+                                        alignment: Alignment.center,
+                                        decoration: const BoxDecoration(
+                                          color: Color(0xFFE2EAF8),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: Text('${i + 1}',
+                                            style: _num(14.0, color: _blue)),
+                                      ),
+                                      if (i < items.length - 1)
+                                        Expanded(
+                                          child: Container(
+                                              width: 2.0,
+                                              margin:
+                                                  const EdgeInsets.symmetric(
+                                                      vertical: 4.0),
+                                              color: const Color(0xFFE8EAED)),
+                                        ),
+                                    ]),
+                                  ),
+                                  const SizedBox(width: 14.0),
+                                  Expanded(
+                                    child: Padding(
+                                      padding: EdgeInsets.only(
+                                          top: 5.0,
+                                          // ไม่มีคำอธิบาย (ชื่อข้ออย่างเดียว) = ระยะห่างแคบลง
+                                          bottom: i < items.length - 1
+                                              ? (desc.isEmpty ? 12.0 : 18.0)
+                                              : 0.0),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(title,
+                                              style: _t(15.0,
+                                                  color: _inkTitle,
+                                                  weight: FontWeight.w600)),
+                                          if (desc.isNotEmpty) ...[
+                                            const SizedBox(height: 3.0),
+                                            Text(desc,
+                                                style: _t(13.0,
+                                                    color: _ink3,
+                                                    weight: FontWeight.w500,
+                                                    height: 1.35)),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ]),
                           ),
-                        ]),
-                  ),
+                      ]),
+                ),
               ]);
         }),
       );

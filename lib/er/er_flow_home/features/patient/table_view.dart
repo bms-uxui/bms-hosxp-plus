@@ -73,6 +73,108 @@ extension _FeaturesPatientTableViewPart on _ErFlowHomeWidgetState {
   /// GCS + รูม่านตา = `_neuroRow` ชุดเดียวกับหน้าภาพรวม
   /// รอบที่วัด = การ์ด `_dxCard` แถวละรอบ ค่าเรียงคอลัมน์ (หน่วยอยู่หัวคอลัมน์) ผิดปกติ = ตัวแดง
   /// ค่ามาจากเคส (_caseVitals) และตารางสัญญาณชีพเดิม (erTablesFor ErTab.vitals) รวมจุดผิดปกติ
+  /// มือถือ: ปุ่มเลือกรอบที่วัดในแถบหัวหน้าสัญญาณชีพ (ขวาบน) · ค่าเริ่ม = รอบล่าสุด
+  /// แตะ = แผ่นรายการรอบ (เวลา + ผู้วัด) · เลือกแล้วการ์ดสัญญาณชีพแสดงค่ารอบนั้น
+  Widget? _vsRoundPick() {
+    if (!_ptPhone) return null;
+    final hn = _caseP().hn;
+    final t = erTablesFor(hn, ErTab.vitals).first;
+    final n = t.rows.length;
+    if (n < 2) return null;
+    String cell(int r, int c) => c < t.rows[r].length ? t.rows[r][c] : '-';
+    final cur = _vsRoundTab != null && _vsRoundTab!.$1 == hn
+        ? _vsRoundTab!.$2.clamp(0, n - 1).toInt()
+        : 0;
+    Future<void> pick() async {
+      HapticFeedback.selectionClick();
+      final r = await showModalBottomSheet<int>(
+        context: context,
+        useRootNavigator: true,
+        isScrollControlled: true,
+        backgroundColor: _panel,
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20.0))),
+        builder: (ctx) => SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0.0, 8.0, 0.0, 12.0),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: 36.0,
+                height: 4.0,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDADCE0),
+                  borderRadius: BorderRadius.circular(100.0),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20.0, 16.0, 20.0, 8.0),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('เลือกรอบที่วัด',
+                      style:
+                          _t(17.0, color: _inkTitle, weight: FontWeight.w700)),
+                ),
+              ),
+              for (var i = 0; i < n; i++)
+                InkWell(
+                  onTap: () => Navigator.of(ctx).pop(i),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20.0, 12.0, 20.0, 12.0),
+                    child: Row(children: [
+                      SizedBox(
+                        width: 72.0,
+                        child: Text(_clock(cell(n - 1 - i, 0)),
+                            style: _num(15.0,
+                                color: _inkTitle, weight: FontWeight.w500)),
+                      ),
+                      Expanded(
+                        child: Text(
+                            [if (i == 0) 'ล่าสุด', cell(n - 1 - i, 9)]
+                                .join('  '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _t(13.5,
+                                color: _ink3, weight: FontWeight.w500)),
+                      ),
+                      if (i == cur)
+                        const Icon(Icons.check_rounded,
+                            size: 22.0, color: _blue),
+                    ]),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      );
+      if (r != null && mounted) setState(() => _vsRoundTab = (hn, r));
+    }
+
+    return _Press(
+      radius: 100.0,
+      child: GestureDetector(
+        onTap: pick,
+        child: Container(
+          height: 44.0,
+          padding: const EdgeInsets.fromLTRB(14.0, 0.0, 10.0, 0.0),
+          decoration: BoxDecoration(
+            color: _panel,
+            borderRadius: BorderRadius.circular(100.0),
+            border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.schedule_rounded, size: 16.0, color: _blue),
+            const SizedBox(width: 8.0),
+            Text('${_clock(cell(n - 1 - cur, 0))}${cur == 0 ? '  ล่าสุด' : ''}',
+                style: _t(14.0, color: _inkTitle, weight: FontWeight.w500)),
+            const SizedBox(width: 2.0),
+            const Icon(Icons.expand_more_rounded, size: 20.0, color: _ink2),
+          ]),
+        ),
+      ),
+    );
+  }
+
   Widget _clyVitalsPage() {
     final hn = _caseP().hn;
     final t = erTablesFor(hn, ErTab.vitals).first;
@@ -228,13 +330,14 @@ extension _FeaturesPatientTableViewPart on _ErFlowHomeWidgetState {
           ]),
         );
 
-    Widget round(int i, int r) {
+    // [side] = ระยะซ้ายขวา (ในแฟ้ม 16 · มือถือรายการชิดขอบเนื้อหา 0)
+    Widget round(int i, int r, {double side = 16.0}) {
       final who = cell(r, 9);
       final face = faceOf(who);
       final g = RegExp(r'E(\d)\D*V(\d)\D*M(\d)').firstMatch(cell(r, 8));
       // เนื้อแฟ้มของรอบ r (แฟ้มเป็นการ์ดอยู่แล้ว ไม่ซ้อนกรอบ)
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 6.0),
+        padding: EdgeInsets.fromLTRB(side, 14.0, side, 6.0),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
@@ -314,20 +417,44 @@ extension _FeaturesPatientTableViewPart on _ErFlowHomeWidgetState {
                 fit: BoxFit.contain, alignment: Alignment.bottomRight),
           ),
         ),
-        extra: [
-          if (vs.isNotEmpty) _vsBento(vs),
-          const SizedBox(height: 12.0),
-          _neuroRow(),
-          const SizedBox(height: 12.0),
-          if (n > 0)
-            _soDeckFolder([
-              for (var i = 0; i < n; i++)
-                (_clock(cell(n - 1 - i, 0)), null, () => round(i, n - 1 - i)),
-            ], tab: (
-              tabAt,
-              (i) => _vsRoundTab = (hn, i)
-            )),
-        ]);
+        // มือถือ: การ์ดสัญญาณชีพชุดเดียวกับหน้าผู้ป่วย (_ptVsGrid แตะ = แผ่นรายละเอียด/กราฟ)
+        // + ประวัติการวัดทุกรอบเรียงล่าสุดก่อน (แทนแท็บแฟ้มเวลาที่ชื่อแท็บถูกตัด)
+        // ผู้ใช้ 2026-12-14 "ทำ สัญญาณชีพ ต่อ"
+        extra: _ptPhone
+            ? [
+                Row(children: [
+                  Expanded(
+                      child: Text(tabAt() == 0 ? 'ค่าล่าสุด' : 'ค่าที่วัด',
+                          style: _t(17.0,
+                              color: _inkTitle, weight: FontWeight.w700))),
+                  if (n > 0)
+                    Text(
+                        '${tabAt() == 0 ? 'วัดล่าสุด' : 'วัดเมื่อ'} ${_clock(cell(n - 1 - tabAt(), 0))}',
+                        style: _t(12.5, color: _ink3, weight: FontWeight.w500)),
+                ]),
+                const SizedBox(height: 10.0),
+                // รอบที่เลือกจากปุ่มเวลาในแถบหัว (_vsRoundPick) · ค่าเริ่ม = ล่าสุด
+                // ผู้ใช้ 2026-12-14 "เอาออก และเอาที่ให้เลือกเวลาไปอยู่ header"
+                ..._ptVsGrid(at: n - 1 - tabAt()),
+              ]
+            : [
+                if (vs.isNotEmpty) _vsBento(vs),
+                const SizedBox(height: 12.0),
+                _neuroRow(),
+                const SizedBox(height: 12.0),
+                if (n > 0)
+                  _soDeckFolder([
+                    for (var i = 0; i < n; i++)
+                      (
+                        _clock(cell(n - 1 - i, 0)),
+                        null,
+                        () => round(i, n - 1 - i)
+                      ),
+                  ], tab: (
+                    tabAt,
+                    (i) => _vsRoundTab = (hn, i)
+                  )),
+              ]);
   }
 
   /// ปุ่มสลับ ภาพ | ตาราง ของแท็บภาพรวม ตรวจร่างกาย คำสั่งแพทย์

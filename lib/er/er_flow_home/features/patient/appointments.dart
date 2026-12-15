@@ -439,36 +439,52 @@ extension _FeaturesPatientAppointmentsPart on _ErFlowHomeWidgetState {
         );
 
     // ประวัติการนัด: การ์ดเดียว แถวละนัด (วันที่ · คลินิก · เหตุที่นัด · หมายเหตุ)
+    // มือถือ: ไม่มีการ์ดครอบ · วันที่บนสุด แล้วคลินิก/รายละเอียดเต็มกว้าง (สองคอลัมน์เบียดจนตัดบรรทัด)
+    // มือถือ: การ์ดขาวไม่มีเส้นขอบ บนพื้นหน้า EFF4F8 (ผู้ใช้ 2026-12-15 "FFFFFF as surface")
     Widget history() => Container(
-          decoration: BoxDecoration(
-            color: _panel,
-            borderRadius: BorderRadius.circular(16.0),
-            border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
-          ),
-          child: Column(children: [
+          padding: _ptPhone
+              ? const EdgeInsets.symmetric(horizontal: 16.0)
+              : EdgeInsets.zero,
+          decoration: _ptPhone
+              ? BoxDecoration(
+                  color: _panel, borderRadius: BorderRadius.circular(16.0))
+              : BoxDecoration(
+                  color: _panel,
+                  borderRadius: BorderRadius.circular(16.0),
+                  border:
+                      Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+                ),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             for (final (i, a) in past.indexed)
               Container(
-                padding: const EdgeInsets.fromLTRB(20.0, 12.0, 16.0, 12.0),
+                padding: _ptPhone
+                    ? const EdgeInsets.symmetric(vertical: 12.0)
+                    : const EdgeInsets.fromLTRB(20.0, 12.0, 16.0, 12.0),
                 decoration: BoxDecoration(
                   border: i == 0
                       ? null
                       : const Border(top: BorderSide(color: _line, width: 0.5)),
                 ),
-                child: Row(
+                child: Flex(
+                    direction: _ptPhone ? Axis.vertical : Axis.horizontal,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SizedBox(
-                        width: 150.0,
+                        width: _ptPhone ? null : 150.0,
                         child: Text(_apptDateW(a.date),
-                            style: _num(14.0,
+                            style: _num(_ptPhone ? 13.0 : 14.0,
                                 color: _ink2, weight: FontWeight.w600)),
                       ),
-                      Expanded(
+                      if (_ptPhone) const SizedBox(height: 4.0),
+                      Flexible(
+                        flex: _ptPhone ? 0 : 1,
+                        fit: _ptPhone ? FlexFit.loose : FlexFit.tight,
                         child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(a.clinic,
-                                  style: _t(14.0,
+                                  style: _t(_ptPhone ? 15.0 : 14.0,
                                       color: _inkTitle,
                                       weight: FontWeight.w600)),
                               const SizedBox(height: 2.0),
@@ -561,6 +577,33 @@ extension _FeaturesPatientAppointmentsPart on _ErFlowHomeWidgetState {
     final tab = (_apptLeftTab[hn] ?? 0).clamp(0, tabNames.length - 1);
     Widget tabItem(int i) {
       final on = i == tab;
+      // มือถือ: แท็บแบบ CC/HPI (ชื่อ 15 เข้ม/เทา · เส้นกรมท่า 2.5 เต็มกว้างแท็บ · สูง 48)
+      if (_ptPhone) {
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            if (on) return;
+            HapticFeedback.selectionClick();
+            setState(() => _apptLeftTab[hn] = i);
+          },
+          child: SizedBox(
+            height: 48.0,
+            child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+              Text(tabNames[i],
+                  maxLines: 1,
+                  style: _t(15.0,
+                      color: on ? _inkTitle : _ink3,
+                      weight: on ? FontWeight.w700 : FontWeight.w500)),
+              const SizedBox(height: 12.0),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                height: 2.5,
+                color: on ? _blue : Colors.transparent,
+              ),
+            ]),
+          ),
+        );
+      }
       return _Press(
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -596,47 +639,112 @@ extension _FeaturesPatientAppointmentsPart on _ErFlowHomeWidgetState {
       );
     }
 
-    final tabs = Transform.translate(
-      offset: const Offset(-12.0, 0.0),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(children: [
-          for (var i = 0; i < tabNames.length; i++) tabItem(i),
-        ]),
-      ),
-    );
+    // มือถือ: เต็มกว้างแบ่งเท่ากัน (ผู้ใช้ 2026-12-14 ทำ นัดหมาย ต่อ)
+    final tabs = _ptPhone
+        ? Transform.translate(
+            offset: const Offset(-16.0, 0.0),
+            child: SizedBox(
+              width: MediaQuery.sizeOf(context).width,
+              child: Row(children: [
+                for (var i = 0; i < tabNames.length; i++)
+                  Expanded(child: tabItem(i)),
+              ]),
+            ),
+          )
+        : Transform.translate(
+            offset: const Offset(-12.0, 0.0),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                for (var i = 0; i < tabNames.length; i++) tabItem(i),
+              ]),
+            ),
+          );
 
-    final List<Widget> body = switch (tab) {
-      // นัดที่จะถึง: การ์ดละนัด (แบบการ์ดใบรับรองแพทย์) · ไม่มีนัด = บอกเหตุผล/ยังไม่มี
-      0 => [
-          for (final a in upcoming) ...[
-            _apptCard(a, until(a.date)),
+    // มือถือ: ข้อมูลไม่มาก = รวมทุกส่วนในหน้าเดียว ไม่มีแท็บ (ผู้ใช้ 2026-12-14 "รวบ tab ในหน้าเดียวได้")
+    // นัดที่จะถึง → ประวัติการนัด → ปฏิทิน
+    Widget sec(String t, [String tail = '']) => Padding(
+          padding: const EdgeInsets.only(bottom: 10.0),
+          child: Row(children: [
+            Expanded(
+                child: Text(t,
+                    style:
+                        _t(17.0, color: _inkTitle, weight: FontWeight.w700))),
+            if (tail.isNotEmpty)
+              Text(tail,
+                  style: _t(12.5, color: _ink3, weight: FontWeight.w500)),
+          ]),
+        );
+    final List<Widget>? phoneBody = !_ptPhone
+        ? null
+        : [
+            sec('นัดที่จะถึง',
+                upcoming.isEmpty ? '' : '${upcoming.length} นัด'),
+            for (final a in upcoming) ...[
+              _apptCard(a, until(a.date)),
+              const SizedBox(height: 12.0),
+            ],
+            if (upcoming.isEmpty) ...[
+              _apptNoneCard(none),
+              const SizedBox(height: 12.0),
+            ],
             const SizedBox(height: 12.0),
-          ],
-          if (upcoming.isEmpty) _apptNoneCard(none),
-        ],
-      1 => past.isEmpty
-          ? [_apptNoneCard(null, text: 'ยังไม่มีประวัติการนัด')]
-          : [history()],
-      _ => [
-          _apptCalendar(hn, all, month, day, today),
-          // วันที่แตะบนปฏิทิน: การ์ดนัดของวันนั้น
-          if (day != null) ...[
-            const SizedBox(height: 12.0),
-            if (onDay.isEmpty)
-              _apptNoneCard(null, text: '${_apptDateW(day)} ไม่มีนัด')
+            sec('ประวัติการนัด', past.isEmpty ? '' : '${past.length} นัด'),
+            if (past.isEmpty)
+              Text('ยังไม่มีประวัติการนัด',
+                  style: _t(14.0, color: _ink3, weight: FontWeight.w500))
             else
-              for (final a in onDay) ...[
-                _apptCard(
-                    a,
-                    _dayOnly(a.date).isBefore(today)
-                        ? 'ผ่านมาแล้ว'
-                        : until(a.date)),
+              history(),
+            const SizedBox(height: 24.0),
+            sec('ปฏิทิน'),
+            _apptCalendar(hn, all, month, day, today),
+            if (day != null) ...[
+              const SizedBox(height: 12.0),
+              if (onDay.isEmpty)
+                _apptNoneCard(null, text: '${_apptDateW(day)} ไม่มีนัด')
+              else
+                for (final a in onDay) ...[
+                  _apptCard(
+                      a,
+                      _dayOnly(a.date).isBefore(today)
+                          ? 'ผ่านมาแล้ว'
+                          : until(a.date)),
+                  const SizedBox(height: 12.0),
+                ],
+            ],
+          ];
+    final List<Widget> body = phoneBody ??
+        switch (tab) {
+          // นัดที่จะถึง: การ์ดละนัด (แบบการ์ดใบรับรองแพทย์) · ไม่มีนัด = บอกเหตุผล/ยังไม่มี
+          0 => [
+              for (final a in upcoming) ...[
+                _apptCard(a, until(a.date)),
                 const SizedBox(height: 12.0),
               ],
-          ],
-        ],
-    };
+              if (upcoming.isEmpty) _apptNoneCard(none),
+            ],
+          1 => past.isEmpty
+              ? [_apptNoneCard(null, text: 'ยังไม่มีประวัติการนัด')]
+              : [history()],
+          _ => [
+              _apptCalendar(hn, all, month, day, today),
+              // วันที่แตะบนปฏิทิน: การ์ดนัดของวันนั้น
+              if (day != null) ...[
+                const SizedBox(height: 12.0),
+                if (onDay.isEmpty)
+                  _apptNoneCard(null, text: '${_apptDateW(day)} ไม่มีนัด')
+                else
+                  for (final a in onDay) ...[
+                    _apptCard(
+                        a,
+                        _dayOnly(a.date).isBefore(today)
+                            ? 'ผ่านมาแล้ว'
+                            : until(a.date)),
+                    const SizedBox(height: 12.0),
+                  ],
+              ],
+            ],
+        };
     return _clyInfoPage(
       'นัดหมาย',
       // คำอธิบายหน้า = หน้านี้มีอะไร (คงที่) ไม่ใช่วิธีใช้
@@ -648,14 +756,244 @@ extension _FeaturesPatientAppointmentsPart on _ErFlowHomeWidgetState {
       emptySub: 'ลงนัดได้ที่เมนู "จำหน่าย" ทางขวา\nนัดทั้งหมดจะแสดงที่นี่',
       by: last == null ? '-' : or(last.madeBy),
       at: last == null ? '' : _apptDate(last.madeOn),
-      below: tabs,
+      below: _ptPhone ? null : tabs,
       lead: body,
+    );
+  }
+
+  /// มือถือ: บัตรนัด (ผู้ใช้ 2026-12-14 "ไม่เลิศ ไม่ creative")
+  /// บน = แผ่นปฏิทินฉีกกรมท่า (เดือน · วันที่ตัวใหญ่ · วัน) คู่กับคลินิก เวลา ห้อง + นับถอยหลัง
+  /// รอยปรุตั๋ว (รอยบากสองข้าง + เส้นประ) · ล่าง = แถวไอคอน แพทย์ เหตุที่นัด ติดต่อที่ · เตรียมตัวเป็นเช็กลิสต์
+  Widget _apptTicket(_Appt a, String badge) {
+    final d = a.date;
+    final time = a.end.isEmpty ? '${a.start} น.' : '${a.start}–${a.end} น.';
+    Widget info(IconData ic, String k, String v) => Padding(
+          padding: const EdgeInsets.only(bottom: 12.0),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              width: 32.0,
+              height: 32.0,
+              decoration:
+                  const BoxDecoration(color: _panel, shape: BoxShape.circle),
+              child: Icon(ic, size: 18.0, color: _blue),
+            ),
+            const SizedBox(width: 12.0),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(k,
+                        style: _t(12.5, color: _ink3, weight: FontWeight.w500)),
+                    Text(v,
+                        style: _t(15.0,
+                            color: _inkTitle,
+                            weight: FontWeight.w500,
+                            height: 1.35)),
+                  ]),
+            ),
+          ]),
+        );
+    const notch = 12.0;
+    return Container(
+      decoration: BoxDecoration(
+        color: _panel,
+        borderRadius: BorderRadius.circular(20.0),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x14000A2E),
+              blurRadius: 16.0,
+              offset: Offset(0.0, 4.0)),
+        ],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // ส่วนบน: แผ่นปฏิทิน + คลินิก
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 16.0),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              width: 76.0,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: _panel,
+                borderRadius: BorderRadius.circular(14.0),
+                border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+              ),
+              child: Column(children: [
+                Container(
+                  width: double.infinity,
+                  color: _blue,
+                  padding: const EdgeInsets.symmetric(vertical: 4.0),
+                  alignment: Alignment.center,
+                  child: Text('${_thMon[d.month - 1]} ${(d.year + 543) % 100}',
+                      style: _t(12.5,
+                          color: Colors.white, weight: FontWeight.w500)),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 2.0),
+                  child: Text('${d.day}',
+                      style: _num(32.0,
+                          color: _inkTitle, weight: FontWeight.w700)),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6.0),
+                  child: Text(_thDayFull[d.weekday - 1],
+                      style: _t(12.0, color: _ink3, weight: FontWeight.w500)),
+                ),
+              ]),
+            ),
+            const SizedBox(width: 14.0),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10.0, vertical: 3.0),
+                      decoration: BoxDecoration(
+                        color: _panel,
+                        borderRadius: BorderRadius.circular(100.0),
+                      ),
+                      child: Text(badge,
+                          style:
+                              _t(12.5, color: _blue, weight: FontWeight.w500)),
+                    ),
+                    const SizedBox(height: 6.0),
+                    Text(a.clinic,
+                        style: _t(17.0,
+                            color: _inkTitle,
+                            weight: FontWeight.w700,
+                            height: 1.3)),
+                    const SizedBox(height: 4.0),
+                    Row(children: [
+                      const Icon(Icons.schedule_rounded,
+                          size: 15.0, color: _ink3),
+                      const SizedBox(width: 4.0),
+                      Text(time,
+                          style:
+                              _t(13.5, color: _ink2, weight: FontWeight.w500)),
+                    ]),
+                    if (a.dept.isNotEmpty || a.room.isNotEmpty)
+                      Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.only(top: 2.0),
+                              child: Icon(Icons.location_on_outlined,
+                                  size: 15.0, color: _ink3),
+                            ),
+                            const SizedBox(width: 4.0),
+                            Expanded(
+                              child: Text(
+                                  [a.dept, a.room]
+                                      .where((x) => x.isNotEmpty)
+                                      .join('  '),
+                                  style: _t(13.5,
+                                      color: _ink2, weight: FontWeight.w500)),
+                            ),
+                          ]),
+                  ]),
+            ),
+          ]),
+        ),
+        // รอยปรุตั๋ว: รอยบากครึ่งวงกลมสองข้าง + เส้นประ
+        SizedBox(
+          height: notch * 2,
+          child: Stack(clipBehavior: Clip.none, children: [
+            Positioned(
+              left: notch + 6.0,
+              right: notch + 6.0,
+              top: notch - 0.5,
+              child: Row(children: [
+                for (var i = 0; i < 40; i++)
+                  Expanded(
+                    child: Container(
+                      height: 1.0,
+                      margin: const EdgeInsets.symmetric(horizontal: 2.0),
+                      color: const Color(0xFFC9CFDA),
+                    ),
+                  ),
+              ]),
+            ),
+            for (final left in [true, false])
+              Positioned(
+                left: left ? -notch : null,
+                right: left ? null : -notch,
+                top: 0.0,
+                child: Container(
+                  width: notch * 2,
+                  height: notch * 2,
+                  // รอยบาก = สีพื้นหน้า (มือถือ EFF4F8) ให้ดูเป็นรูทะลุ ไม่ใช่วงขาวนูน
+                  decoration: BoxDecoration(
+                      color: _ptPhone ? _phBg : _panel, shape: BoxShape.circle),
+                ),
+              ),
+          ]),
+        ),
+        // ส่วนล่าง: รายละเอียด
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 4.0),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (a.doctor.isNotEmpty)
+              info(Icons.person_outline_rounded, 'แพทย์', a.doctor),
+            if (a.reason.isNotEmpty)
+              info(Icons.assignment_outlined, 'เหตุที่นัด', a.reason),
+            if (a.contact.isNotEmpty)
+              info(Icons.where_to_vote_outlined, 'ติดต่อที่', a.contact),
+            if (a.note.isNotEmpty)
+              info(Icons.sticky_note_2_outlined, 'หมายเหตุ', a.note),
+            if (a.prep.isNotEmpty)
+              Container(
+                margin: const EdgeInsets.only(bottom: 12.0),
+                padding: const EdgeInsets.fromLTRB(14.0, 10.0, 14.0, 10.0),
+                decoration: BoxDecoration(
+                  color: _panel,
+                  borderRadius: BorderRadius.circular(12.0),
+                ),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('เตรียมตัวก่อนมา',
+                          style:
+                              _t(12.5, color: _ink3, weight: FontWeight.w500)),
+                      const SizedBox(height: 6.0),
+                      for (final x in a.prep)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4.0),
+                          child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 2.0),
+                                  child: Icon(Icons.check_circle_rounded,
+                                      size: 18.0, color: _blue),
+                                ),
+                                const SizedBox(width: 8.0),
+                                Expanded(
+                                  child: Text(x,
+                                      style: _t(14.5,
+                                          color: _inkTitle,
+                                          weight: FontWeight.w500)),
+                                ),
+                              ]),
+                        ),
+                    ]),
+              ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12.0),
+              child: Text('ทำนัดโดย ${a.madeBy} เมื่อ ${_apptDate(a.madeOn)}',
+                  style: _t(12.0, color: _ink3, weight: FontWeight.w500)),
+            ),
+          ]),
+        ),
+      ]),
     );
   }
 
   /// การ์ดนัดหนึ่งรายการ (แบบการ์ดใบรับรองแพทย์): หัว = คลินิก + สถานที่ · มุมขวา = อีกกี่วัน
   /// บรรทัดเด่น = วันเวลานัด · แถวข้อมูล ชื่อซ้าย 130 ค่าขวา · การเตรียมตัวเป็นข้อ · ท้าย = ผู้ทำนัด
   Widget _apptCard(_Appt a, String badge) {
+    if (_ptPhone) return _apptTicket(a, badge);
     var narrow = false;
     Widget kv(String k, Widget v) {
       final label =
@@ -893,6 +1231,7 @@ extension _FeaturesPatientAppointmentsPart on _ErFlowHomeWidgetState {
                 height: 32.0,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
+                  // วันที่มีนัด = วงฟ้าจาง (มือถือเดิมวงขาวบนพื้นเทา · การ์ดขาวแล้ว 2026-12-15)
                   color: isSel
                       ? _blue
                       : (cnt > 0 ? _blue.withValues(alpha: 0.08) : null),
@@ -926,12 +1265,16 @@ extension _FeaturesPatientAppointmentsPart on _ErFlowHomeWidgetState {
     }
 
     final thisMonth = month.year == today.year && month.month == today.month;
+    // มือถือ: พื้น surface ไม่มีขอบ (ผู้ใช้ 2026-12-14 "ใส่สี surface")
+    // surface = ขาวบนพื้นหน้า EFF4F8 (ผู้ใช้ 2026-12-15 "FFFFFF as surface")
     return Container(
       padding: const EdgeInsets.fromLTRB(12.0, 8.0, 12.0, 12.0),
       decoration: BoxDecoration(
         color: _panel,
         borderRadius: BorderRadius.circular(16.0),
-        border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+        border: _ptPhone
+            ? null
+            : Border.all(color: const Color(0xFFDADCE0), width: 0.5),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [

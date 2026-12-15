@@ -17,7 +17,10 @@ import 'package:provider/provider.dart';
 class MainPageModel extends FlutterFlowModel<MainPageWidget> {
   ///  Local state fields for this page.
 
-  String viewpage = 'หน้าแรก';
+  // แท็บแรกตอนเปิดหน้า: ค่าจริง = หน้าแรก · ตอนพัฒนา/สาธิตเลือกได้ด้วย --dart-define=MAIN_TAB=ฉุกเฉิน
+  // (แท็บฉุกเฉิน = หน้าเข้าสู่ระบบ ER ใหม่ ผู้ใช้ 2026-12-15 "เปิดแอปมาเจอหน้านี้ก่อน")
+  String viewpage =
+      const String.fromEnvironment('MAIN_TAB', defaultValue: 'หน้าแรก');
 
   ///  State fields for stateful widgets in this page.
 

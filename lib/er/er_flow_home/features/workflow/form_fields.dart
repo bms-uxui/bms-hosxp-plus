@@ -917,7 +917,9 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
     final c = codes[item];
     if (c != null) return (c, item);
     final m =
-        RegExp(r'^([A-Z]\d{2}(?:\.\d{1,2})?)\s+(.+)$').firstMatch(item.trim());
+        // รหัสยาวแบบ ICD-10-CM ที่ AI เสนอ (เช่น S72.301 · S06.0X0) ก็แยกได้ (เดิมรับแค่ทศนิยม 2 หลัก)
+        RegExp(r'^([A-Z]\d{2}(?:\.[0-9A-Z]{1,4})?)\s+(.+)$')
+            .firstMatch(item.trim());
     return m == null ? ('', item) : (m.group(1)!, m.group(2)!);
   }
 
@@ -1540,12 +1542,166 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
         // ไม่มีเส้นคั่นระหว่างการ์ด AI กับการ์ด Diagnosis Text (เว้นระยะแทน)
         // AI ช่วยวินิจฉัยย้ายไปเป็นปุ่ม "กรอกอัตโนมัติ" ในหน้าพิมพ์ Diagnosis Text
         : <Widget>[...lists];
+    // มือถือ หน้าคำวินิจฉัย (ผู้ใช้ 2026-12-15 "mobile"): แบบขั้นหัตถการ/PE
+    // ว่าง = ภาพการ์ดซ้อน (_ptEmptyStep) · มีรายการ = หัวข้อ + กล่องขาวขอบบาง (ไม่มีภาพแพทย์ซ้ำกับ hero)
+    final phDx = _ptPhone && pg != 'more';
+    final phMore = _ptPhone && pg == 'more';
+    // ปุ่มแคปซูลขาวขอบบางใต้ส่วน (แบบหน้าหัตถการ)
+    Widget phPills(List<(IconData, String, VoidCallback)> xs) =>
+        Wrap(spacing: 8.0, runSpacing: 8.0, children: [
+          for (final (ic, t, fn) in xs)
+            _Press(
+              radius: 100.0,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: fn,
+                child: Container(
+                  height: 40.0,
+                  padding: const EdgeInsets.symmetric(horizontal: 14.0),
+                  decoration: BoxDecoration(
+                    color: _panel,
+                    borderRadius: BorderRadius.circular(100.0),
+                    border:
+                        Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(ic, size: 18.0, color: _blue),
+                    const SizedBox(width: 6.0),
+                    Text(t, style: _t(14.0, color: _inkTitle)),
+                  ]),
+                ),
+              ),
+            ),
+        ]);
+    Widget phHead(String title, String sub) => Padding(
+          padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 10.0),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title,
+                style: _t(16.0, color: _inkTitle, weight: FontWeight.w700)),
+            Text(sub, style: _t(13.0, color: _ink3)),
+          ]),
+        );
+    // มือถือ หน้าเพิ่มเติม (ผู้ใช้ 2026-12-15): แบบหน้าคำวินิจฉัย ไม่มีการ์ดภาพประกอบ
+    // Doctor Note = กล่องแตะแล้วเปิดแผ่นพิมพ์ (แบบ HPI) · ICD-9-CM = กล่องรายการ + ปุ่มเพิ่ม
+    if (phMore) {
+      // มือถือ หน้าเพิ่มเติม: โครงเดียวกับหน้า Diagnosis Text (Figma 1722:2) ผู้ใช้ 2026-12-15
+      // หัวข้อ (ชิดซ้าย ไม่มีคำอธิบาย) + ปุ่มรองขวา · แถวช่องพื้นดำ 2% มุม 12 (ป้ายซ้าย ค่าขวา/ใต้ป้าย)
+      final note = _filled[st][_noteLabel];
+      final codes9 = _icd9Codes();
+      final items9 = _multiItems(icd9);
+      final by9 = _byMap(_icd9DxLabel);
+      final at9 = _atMap(_icd9DxLabel);
+      Widget title(String t, [Widget? trailing]) => Row(children: [
+            Expanded(
+              child: Text(t,
+                  style: _t(16.0, color: _inkTitle, weight: FontWeight.w600)),
+            ),
+            if (trailing != null) trailing,
+          ]);
+      kids
+        ..clear()
+        ..addAll([
+          title(
+              'Doctor Note',
+              _phTitleBtn(
+                  Icons.post_add_rounded, 'เทมเพลต', _pickNoteTemplate)),
+          const SizedBox(height: 8.0),
+          _phFieldBox('บันทึกเพิ่มเติม', note, () async {
+            final v = await _ptQuickInput(note ?? '',
+                'บันทึกเพิ่มเติม เช่น แผนการรักษา สิ่งที่ต้องติดตาม');
+            if (v == null || !mounted) return;
+            _setNote(v.trim());
+          }),
+          const SizedBox(height: 20.0),
+          title(
+              'ICD-9-CM',
+              _phTitleBtn(
+                  Icons.add_rounded, 'เพิ่มรหัส', () => _pickIcd9(null))),
+          if (items9.isNotEmpty) const SizedBox(height: 8.0),
+          // หลายรหัส = การ์ดเดียว คั่นเส้นบาง (ผู้ใช้ 2026-12-15)
+          if (items9.isNotEmpty)
+            _phGroup([
+              for (final (i, name) in items9.indexed)
+                _phBox(
+                    Row(children: [
+                      Expanded(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(name,
+                                  style: _t(14.0,
+                                      color: _inkTitle,
+                                      weight: FontWeight.w500)),
+                              if (by9[name] != null)
+                                Text(
+                                    [
+                                      by9[name]!,
+                                      if (at9[name] case final t?) _clock(t),
+                                    ].join('  '),
+                                    style: _t(12.0,
+                                        color: _ink3, weight: FontWeight.w500)),
+                            ]),
+                      ),
+                      const SizedBox(width: 12.0),
+                      if (codes9[name] case final c?)
+                        Text(c,
+                            style: _num(14.0,
+                                color: _inkTitle, weight: FontWeight.w600)),
+                    ]),
+                    () => _pickIcd9(i)),
+            ]),
+          if (items9.isEmpty) ...[
+            const SizedBox(height: 8.0),
+            _phBox(
+                Row(children: [
+                  Text('รหัส ICD-9-CM',
+                      style: _t(14.0, color: _ink2, weight: FontWeight.w500)),
+                  const Spacer(),
+                  Text('ระบุข้อมูล',
+                      style: _t(14.0, color: _ink3, weight: FontWeight.w500)),
+                ]),
+                () => _pickIcd9(null)),
+          ],
+        ]);
+    }
+    final phEmpty =
+        phDx && (dx ?? '').trim().isEmpty && (icd ?? '').trim().isEmpty;
+    if (phDx) {
+      kids
+        ..clear()
+        ..addAll(phEmpty
+            ? [
+                _ptEmptyStep(
+                  title: 'คำวินิจฉัย',
+                  sub: 'คำวินิจฉัยของแพทย์ ลงได้หลายรายการ หรือดึงจากครั้งก่อน',
+                  primary: (
+                    Icons.add_rounded,
+                    'เพิ่มคำวินิจฉัย',
+                    () => _editDxText(null)
+                  ),
+                  more: [
+                    (Icons.post_add_rounded, 'เทมเพลต', _pickDxTemplate),
+                    (Icons.history_rounded, 'Re-Diag', _openReDiag),
+                  ],
+                ),
+              ]
+            : [
+                // มือถือ มีรายการ (ผู้ใช้ 2026-12-15 "เอาให้มันแสดงคล้าย ๆ กับในหน้าวินิจฉัย"):
+                // แบบหน้าการวินิจฉัย (เมนูอื่น ๆ) · คำวินิจฉัยเป็นหัวข้อ + ผู้วินิจฉัย เวลา (แตะ = แก้)
+                // แถวรหัส = เหรียญประเภท · ชื่อโรค + ประเภทซ้าย · รหัสขวา · คั่นเส้นบาง ไม่มีการ์ดครอบ
+                ..._dxCardsPhone(),
+              ]);
+    }
     // หน้าย่อย Diagnosis Text: เลื่อนเข้าจากขวาทับหน้ารายการ (กลับ = เลื่อนออก)
     final main = ListView(
       // key ตามหน้า: เปลี่ยนหน้า = เริ่มบนสุดเสมอ (design rule)
       key: ValueKey('dx-page-$st-$pg'),
       // เผื่อที่ใต้ปุ่มลอย: เลื่อนเนื้อหาสุดท้ายขึ้นพ้นปุ่มได้ (แบบซักประวัติ)
-      padding: const EdgeInsets.fromLTRB(4.0, 4.0, 4.0, 96.0),
+      // มือถือ: ชิดขอบเนื้อหา · หัวข้อชิด hero (ว่าง = เว้นบน 12 แบบหน้าหัตถการ)
+      padding: phDx || phMore
+          ? EdgeInsets.fromLTRB(0.0, phEmpty ? 12.0 : 0.0, 0.0, 96.0)
+          : const EdgeInsets.fromLTRB(4.0, 4.0, 4.0, 96.0),
       children: [
         // เนื้อหาลอยขึ้นทีละชิ้นเมื่อเข้าหน้า (แบบซักประวัติ)
         for (final (i, w) in kids.indexed)
@@ -1885,6 +2041,8 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
       {bool template = false,
       List<Widget> extra = const [],
       bool tiles = false,
+      // มือถือ: ไม่มีแผ่นปุ่มลัดในกล่อง (ปุ่มเป็นแคปซูลใต้กล่องแทน)
+      bool showTiles = true,
       List<(IconData, String, VoidCallback?)> tileActions = const []}) {
     // โหมด tiles + ปุ่มลัด: "เพิ่ม" รวมเป็นช่องแรกของแผ่นปุ่ม (ไม่มีแถวเพิ่มแยก)
     final addInGrid = tiles;
@@ -1923,7 +2081,7 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
       children: [
         // แผ่นปุ่มลัดอยู่บน · รายการที่ลงแล้วแสดงด้านล่าง
         // Figma 425:78: แผ่นปุ่มลัด แบ่งช่องเท่ากัน วงไอคอนบน + ชื่อล่าง
-        if (tiles)
+        if (tiles && showTiles)
           // แผ่นปุ่มชุดเดียวกับการ์ดอื่น (แคบ = เรียงเป็นแถว)
           _dxTiles([
             (
@@ -2040,33 +2198,41 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
                       ? _pickIcd10(i)
                       : (icd9 ? _pickIcd9(i) : _editDxText(i)),
                   // tiles: ปุ่มขวา = แก้ (ลบได้ในหน้าแก้ โดยลบข้อความทั้งหมด)
-                  trail: tiles
-                      ? IconButton(
-                          onPressed: () => icd
-                              ? _pickIcd10(i)
-                              : (icd9 ? _pickIcd9(i) : _editDxText(i)),
-                          tooltip: 'แก้รายการนี้',
-                          iconSize: big ? 20.0 : 16.0,
-                          constraints: const BoxConstraints(
-                              minWidth: 40.0, minHeight: 40.0),
-                          icon: const Icon(Icons.edit_outlined, color: _ink3),
+                  // มือถือ: แตะทั้งแถวเพื่อแก้ ขวาเป็นลูกศรแบบการ์ดหัตถการ (ไม่มีปุ่มดินสอ)
+                  trail: tiles && _ptPhone
+                      ? const Padding(
+                          padding: EdgeInsets.only(right: 4.0),
+                          child: Icon(Icons.chevron_right_rounded,
+                              size: 22.0, color: _ink3),
                         )
-                      : IconButton(
-                          onPressed: () async {
-                            final name = items[i];
-                            if (!await _askDelete('ลบรายการนี้?',
-                                '$name จะถูกลบออกจาก$label', 'ลบรายการ')) {
-                              return;
-                            }
-                            _setMulti(label, items..remove(name));
-                          },
-                          tooltip: 'ลบรายการนี้',
-                          iconSize: big ? 20.0 : 16.0,
-                          constraints: const BoxConstraints(
-                              minWidth: 40.0, minHeight: 40.0),
-                          icon: const Icon(Icons.delete_outline_rounded,
-                              color: _ink3),
-                        ),
+                      : tiles
+                          ? IconButton(
+                              onPressed: () => icd
+                                  ? _pickIcd10(i)
+                                  : (icd9 ? _pickIcd9(i) : _editDxText(i)),
+                              tooltip: 'แก้รายการนี้',
+                              iconSize: big ? 20.0 : 16.0,
+                              constraints: const BoxConstraints(
+                                  minWidth: 40.0, minHeight: 40.0),
+                              icon:
+                                  const Icon(Icons.edit_outlined, color: _ink3),
+                            )
+                          : IconButton(
+                              onPressed: () async {
+                                final name = items[i];
+                                if (!await _askDelete('ลบรายการนี้?',
+                                    '$name จะถูกลบออกจาก$label', 'ลบรายการ')) {
+                                  return;
+                                }
+                                _setMulti(label, items..remove(name));
+                              },
+                              tooltip: 'ลบรายการนี้',
+                              iconSize: big ? 20.0 : 16.0,
+                              constraints: const BoxConstraints(
+                                  minWidth: 40.0, minHeight: 40.0),
+                              icon: const Icon(Icons.delete_outline_rounded,
+                                  color: _ink3),
+                            ),
                 ))),
         // เพิ่ม = แถวเต็มกว้างท้ายรายการ (แตะง่ายกว่าปุ่มเล็ก) ภาษาเดียวกับแถวรายการ
         if (!addInGrid)
@@ -2342,6 +2508,17 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
       return '';
     }
 
+    // เอารหัสออกจากคำวินิจฉัยนี้ (ยืนยันก่อน) · จากเมนูท้ายแผ่นประเภท (ผู้ใช้ 2026-12-15 เอาปุ่ม ✕ ท้ายแถวออก)
+    Future<void> removeCode(String e) async {
+      if (!await _askDelete('เอารหัสนี้ออก?',
+          '${codes[e] ?? e} จะไม่ผูกกับคำวินิจฉัยนี้', 'เอาออก')) {
+        return;
+      }
+      _dxDraftCodes = [..._dxDraftCodes]..remove(e);
+      _dxDraftTypes = {..._dxDraftTypes}..remove(e);
+      rebuild();
+    }
+
     Future<void> pickType(String e) async {
       final cur = typeOf(e);
       // รหัสเดียวในเคส = ต้องเป็น Principal (กติกาข้อ 44) · ประเภทอื่นเลือกไม่ได้
@@ -2421,13 +2598,7 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
       );
       if (t == null || !mounted) return;
       if (t == 'x') {
-        if (!await _askDelete('เอารหัสนี้ออก?',
-            '${codes[e] ?? e} จะไม่ผูกกับคำวินิจฉัยนี้', 'เอาออก')) {
-          return;
-        }
-        _dxDraftCodes = [..._dxDraftCodes]..remove(e);
-        _dxDraftTypes = {..._dxDraftTypes}..remove(e);
-        rebuild();
+        await removeCode(e);
         return;
       }
       // รอ sheet ปิดก่อนค่อยสลับ ให้เห็นแถวเลื่อนสลับที่ (ไม่โดน sheet บัง)
@@ -2552,15 +2723,120 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
       ),
     );
 
+    // มือถือ: การ์ด surface (หัว ICD-10 + จำนวนรหัส) · nested card ขาว = แถวรหัสแบบหน้าขั้น + แถวเพิ่มรหัส
+    // (ผู้ใช้ 2026-12-15 "ทำให้มันเป็นสัดส่วน ใช้ง่ายสำหรับ mobile")
+    if (_ptPhone) {
+      final mine = [
+        for (final x in sim)
+          if (_dxDraftCodes.contains(x)) x
+      ];
+      // มือถือ ตาม Figma 1726:55: หัวข้อ รหัส ICD-10 + แถวช่อง (พื้นดำ 2% มุม 12)
+      // รหัสที่ผูกแล้ว = แถวละรหัส (เหรียญประเภท + ชื่อโรคซ้าย · รหัสขวา · แตะ = เปลี่ยนประเภท/เอาออก)
+      // แถวสุดท้าย = เพิ่มรหัส (ว่าง = "ระบุข้อมูล")
+      Widget box(Widget child, VoidCallback onTap) => _Press(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTap,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 48.0),
+                padding: const EdgeInsets.all(12.0),
+                decoration: BoxDecoration(
+                  // พื้นช่องเด่นขึ้น (เดิมดำ 2% ตาม Figma จางเกิน · ผู้ใช้ 2026-12-15 "ทำให้ฟอร์มเด่นกว่านี้")
+                  color: _panel,
+                  borderRadius: BorderRadius.circular(12.0),
+                ),
+                child: child,
+              ),
+            ),
+          );
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // ปุ่มเพิ่มรหัสอยู่ขวาหัวข้อ (ผู้ใช้ 2026-12-15) แทนแถวเพิ่มท้ายรายการ
+        Row(children: [
+          Expanded(
+            child: Text('รหัส ICD-10',
+                style: _t(16.0, color: _inkTitle, weight: FontWeight.w600)),
+          ),
+          _phTitleBtn(Icons.add_rounded, 'เพิ่มรหัส', add),
+        ]),
+        // motion เดิม: เปลี่ยนประเภทแล้วลำดับสลับ = แถวเลื่อนจากที่เดิมไปที่ใหม่ (_SwapSlide)
+        // · เหรียญพลิกเมื่อเปลี่ยนเลข (_CoinFlip) · เปิดหน้า = แถวไล่โผล่ (_Appear) (ผู้ใช้ 2026-12-15)
+        // หลายรหัส = การ์ดเดียว คั่นเส้นบาง (ผู้ใช้ 2026-12-15 ฟอร์มหลายรายการชิดเป็นการ์ดเดียว)
+        if (mine.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8.0),
+            child: _phGroup([
+              for (final (k, e) in mine.indexed)
+                _SwapSlide(
+                  key: ValueKey('icd-swap-$e'),
+                  child: _Appear(
+                    key: ValueKey('icd-row-$_dxAppearTick-$e'),
+                    index: k + 2,
+                    child: () {
+                      final (code0, raw) = _icdRowSplit(e, codes);
+                      final code = codes[e] ?? code0;
+                      var name =
+                          dxTexts.contains(raw.trim().toLowerCase()) ? '' : raw;
+                      if (name.isEmpty) name = aiName(code);
+                      final t = typeOf(e);
+                      return box(
+                          Row(children: [
+                            _CoinFlip(
+                                value: t,
+                                builder: (v, tilt) =>
+                                    _typeDot(v, 24.0, tilt: tilt)),
+                            const SizedBox(width: 10.0),
+                            Expanded(
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(name,
+                                        style: _t(14.0,
+                                            color: _inkTitle,
+                                            weight: FontWeight.w500)),
+                                    Text(_dxTypeName(t),
+                                        style: _t(12.0,
+                                            color: t == '1' ? _blue : _ink3,
+                                            weight: FontWeight.w500)),
+                                  ]),
+                            ),
+                            const SizedBox(width: 12.0),
+                            Text(code,
+                                style: _num(14.0,
+                                    color: _inkTitle, weight: FontWeight.w600)),
+                          ]),
+                          () => pickType(e));
+                    }(),
+                  ),
+                ),
+            ]),
+          ),
+        // ยังไม่มีรหัส = แถวช่องว่าง "ระบุข้อมูล" (แตะ = เพิ่ม) · มีแล้ว = ไม่มีแถวเพิ่มท้าย
+        if (mine.isEmpty) ...[
+          const SizedBox(height: 8.0),
+          box(
+              Row(children: [
+                Text('รหัส ICD-10',
+                    style: _t(14.0, color: _ink2, weight: FontWeight.w500)),
+                const Spacer(),
+                Text('ระบุข้อมูล',
+                    style: _t(14.0, color: _ink3, weight: FontWeight.w500)),
+              ]),
+              add),
+        ],
+      ]);
+    }
+    final ph = _ptPhone;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (ph) const SizedBox(height: 10.0),
       Padding(
-        padding: const EdgeInsets.only(left: 8.0),
+        padding: EdgeInsets.only(left: ph ? 0.0 : 8.0),
         child: Text('ICD-10',
-            style: _t(14.5, color: _inkTitle, weight: FontWeight.w700)),
+            style: _t(ph ? 17.0 : 14.5,
+                color: _inkTitle, weight: FontWeight.w700)),
       ),
       if (_dxDraftCodes.isEmpty)
         Padding(
-          padding: const EdgeInsets.only(top: 6.0, left: 8.0),
+          padding: EdgeInsets.only(top: ph ? 2.0 : 6.0, left: ph ? 0.0 : 8.0),
           child: Text('ยังไม่ได้ผูกรหัสกับคำวินิจฉัยนี้',
               style: _t(13.0, color: _ink3, weight: FontWeight.w500)),
         )
@@ -2917,6 +3193,20 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
         _dxDraft = lines.isEmpty ? '' : lines.first;
       });
       _dxEditSave();
+      // ไม่มีข้อความ (เปิดจากรหัสที่ไม่ได้ผูกคำวินิจฉัย แล้วกดเอาออก) = ยังลบรหัสนั้นออกจากช่อง ICD-10
+      // เดิมรหัสค้างลบไม่ได้ เพราะลบเฉพาะตอนมีข้อความ (ผู้ใช้ 2026-12-15 "ทำไมถึงลบ s06 ไม่ได้")
+      if (lines.isEmpty) {
+        final gone = [
+          for (final e in before)
+            if (!_dxDraftCodes.contains(e)) e
+        ];
+        if (gone.isNotEmpty) {
+          _setMulti(
+              _icd10Label,
+              _multiItems(_filled[_speechStep][_icd10Label], icd: true)
+                ..removeWhere(gone.contains));
+        }
+      }
       // รหัสที่เลือกในหน้าพิมพ์: เพิ่มที่ยังไม่มี + ผูกกับข้อความที่บันทึก · เอาออก = ลบรหัสนั้น
       if (lines.isNotEmpty) {
         var icd = _multiItems(_filled[_speechStep][_icd10Label], icd: true);
@@ -3342,6 +3632,126 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
                   t.icd10.toLowerCase().contains(k))
                 t
           ];
+          // มือถือ (ผู้ใช้ 2026-12-15): ที่จับบน · หัว ช่องค้นหา รายการ ชิดขอบ 16 แนวเดียวกัน
+          // ตัวอักษรขนาดมือถือ · แถว = ชื่อ + ข้อความวินิจฉัยซ้าย รหัสขวา คั่นเส้นบาง (แบบหน้าวินิจฉัย)
+          if (_ptPhone) {
+            return SizedBox(
+              height: MediaQuery.sizeOf(ctx).height * 0.7,
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 36.0,
+                        height: 4.0,
+                        margin: const EdgeInsets.only(top: 8.0),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFDADCE0),
+                          borderRadius: BorderRadius.circular(2.0),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding:
+                          const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 12.0),
+                      child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('เทมเพลตวินิจฉัย',
+                                        style: _t(18.0,
+                                            color: _inkTitle,
+                                            weight: FontWeight.w700)),
+                                    Text(
+                                        'ของ ${ErSession.instance.user?.name ?? ''}',
+                                        style: _t(13.0, color: _ink3)),
+                                  ]),
+                            ),
+                            Text('${mine.length} รายการ',
+                                style: _t(13.0, color: _ink3)),
+                          ]),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                      child: TextField(
+                        onChanged: (v) => set(() => q = v.trim()),
+                        style: _t(15.0, color: _inkTitle),
+                        decoration: InputDecoration(
+                          hintText: 'ค้นหาชื่อโรคหรือรหัส',
+                          hintStyle: _t(15.0, color: _ink3),
+                          prefixIcon:
+                              const Icon(Icons.search_rounded, size: 22.0),
+                          contentPadding:
+                              const EdgeInsets.symmetric(vertical: 14.0),
+                          filled: true,
+                          fillColor: _panelSoft,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(16.0),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6.0),
+                    Expanded(
+                      child: list.isEmpty
+                          ? Center(
+                              child: Text(
+                                  mine.isEmpty
+                                      ? 'แพทย์ท่านนี้ยังไม่มีเทมเพลตวินิจฉัย'
+                                      : 'ไม่พบเทมเพลต "$q"',
+                                  style: _t(14.0, color: _ink3)),
+                            )
+                          : ListView.builder(
+                              padding: const EdgeInsets.fromLTRB(
+                                  16.0, 0.0, 16.0, 16.0),
+                              itemCount: list.length,
+                              itemBuilder: (_, i) => _Press(
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => Navigator.pop(ctx, list[i]),
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      border: i == 0
+                                          ? null
+                                          : const Border(
+                                              top: BorderSide(
+                                                  color: _line, width: 0.5)),
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 13.0),
+                                    child: Row(children: [
+                                      Expanded(
+                                        child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(list[i].name,
+                                                  style: _t(15.0,
+                                                      color: _inkTitle,
+                                                      weight: FontWeight.w600)),
+                                              Text(list[i].text,
+                                                  style:
+                                                      _t(13.0, color: _ink3)),
+                                            ]),
+                                      ),
+                                      const SizedBox(width: 12.0),
+                                      Text(list[i].icd10,
+                                          style: _num(15.0,
+                                              color: _inkTitle,
+                                              weight: FontWeight.w600)),
+                                    ]),
+                                  ),
+                                ),
+                              ),
+                            ),
+                    ),
+                  ]),
+            );
+          }
           return SizedBox(
             height: MediaQuery.sizeOf(ctx).height * 0.7,
             child: Column(children: [
@@ -3508,6 +3918,14 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
   /// เลือกข้าม visit ได้ รายการที่มีอยู่แล้วใน visit นี้ติ๊กไม่ได้ (ไม่เพิ่มซ้ำ)
   /// ปุ่ม Re-Diag: เปิดหน้า Re-Diag ที่แผงซ้าย (ดูประวัติ + กดเพิ่มทีละรายการ)
   void _openReDiag() {
+    // มือถือ: ขั้นตอนเปิดเต็มจอบังหน้าผู้ป่วย = พับหน้าต่างขั้นตอนเป็นแคปซูล แล้วไปหน้าการวินิจฉัย
+    // (ผู้ใช้ 2026-12-15 "เมื่อกดปุ่ม rediag ให้พับหน้าต่างนี้ แล้วไปหน้าการวินิจฉัย")
+    if (_ptPhone) {
+      _ptWfMini.value = true;
+      _ptDetGo(_reDiagTab);
+      setState(() {});
+      return;
+    }
     HapticFeedback.selectionClick();
     setState(() {
       _tabDir = 1;
@@ -3528,6 +3946,774 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
 
   /// แท็บ Re-Diag (แผงซ้าย) แบบหน้า EMR: หัว + แถบ tab วันที่ visit
   /// การ์ด ICD-10 / Diagnosis Text แถวติ๊กแบบ V/S · มีแล้วใน visit นี้ = จาง · ปุ่มเพิ่มท้ายหน้า
+  // ------------------------------------------------ มือถือ: ชิ้นส่วนแสดงการวินิจฉัย (ใช้ร่วม)
+  // หน้าการวินิจฉัย (เมนูอื่น ๆ) และขั้นคำวินิจฉัย ใช้ตัวเดียวกัน หน้าตาตรงกันเสมอ
+  // (ผู้ใช้ 2026-12-15 "มั่วจัด ต้องแบบนี้สิ")
+
+  /// มือถือ: ปุ่มรองขวาของหัวข้อส่วน (แคปซูลขาวขอบบาง สูง 36) เช่น เทมเพลต · เพิ่มรหัส
+  Widget _phTitleBtn(IconData ic, String label, VoidCallback onTap) => _Press(
+        radius: 100.0,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            height: 36.0,
+            padding: const EdgeInsets.symmetric(horizontal: 12.0),
+            decoration: BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.circular(100.0),
+              border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(ic, size: 18.0, color: _blue),
+              const SizedBox(width: 6.0),
+              Text(label, style: _t(14.0, color: _inkTitle)),
+            ]),
+          ),
+        ),
+      );
+
+  /// มือถือ: การ์ดการวินิจฉัย (Principal + กลุ่มคำวินิจฉัย + รหัสที่ไม่ได้ผูก) ใช้ร่วม
+  /// หน้าขั้นคำวินิจฉัย และหน้าสรุปก่อนบันทึก (ผู้ใช้ 2026-12-15) · [onDx]/[onIcd] = ปลายทางเมื่อแตะ
+  List<Widget> _dxCardsPhone(
+      {void Function(int i)? onDx, void Function(int k)? onIcd}) {
+    final dxTap = onDx ?? _editDxText;
+    final icdTap = onIcd ?? _openIcdEdit;
+    final f = _filled[_speechStep];
+    final items = _multiItems(f[_dxTextLabel]);
+    final icdAll = _multiItems(f[_icd10Label], icd: true);
+    final src = _icdSrcMap();
+    final codes = _icd10Codes();
+    final by = _byMap(_dxTextLabel);
+    final at = _atMap(_dxTextLabel);
+    // แถวรหัส: (ลำดับในช่อง ICD-10, รหัส, ชื่อ, ประเภท)
+    (int, String, String, String) row(int k, String e) {
+      final (code, name) = _icdRowSplit(e, codes);
+      return (k, code, name, _diagTypeOf(icdAll, k));
+    }
+
+    final rows = [for (final (k, e) in icdAll.indexed) (row(k, e), src[e])];
+    // แผ่นสรุป = รหัสแรก (Principal) · บรรทัดรอง = ผู้วินิจฉัย + เวลาของคำวินิจฉัยที่ผูก
+    final main = rows.firstOrNull;
+    final mainDx = main?.$2;
+    final loose = [
+      for (final r in rows)
+        if (!items.contains(r.$2)) r.$1
+    ];
+    // รหัสอื่นของคำวินิจฉัยหลัก (ไม่ซ้ำรหัสหลักบนการ์ด) · มีรหัสหลักอันเดียว = ไม่มี footer
+    final mineMain = [
+      for (final r in rows)
+        if (main != null &&
+            mainDx != null &&
+            r.$2 == mainDx &&
+            r.$1.$1 != main.$1.$1)
+          r.$1
+    ];
+    return <Widget>[
+      if (main != null)
+        _dxMainCard(
+          main: (main.$1.$2, main.$1.$3, main.$1.$4),
+          desc: mainDx,
+          footer: [
+            for (final (j, r) in mineMain.indexed)
+              _dxCodeLine(r.$2, r.$3, r.$4, j == 0, onTap: () => icdTap(r.$1)),
+          ],
+          onTap: mainDx != null && items.contains(mainDx)
+              ? () => dxTap(items.indexOf(mainDx))
+              : () => icdTap(main.$1.$1),
+          meta: [
+            if (mainDx != null && by[mainDx] != null)
+              [
+                by[mainDx]!,
+                if (at[mainDx] case final t?) _clock(t),
+              ].join('  '),
+          ],
+        ),
+      for (final (i, item) in items.indexed)
+        // คำวินิจฉัยของรหัสหลัก = อยู่ในแผ่นสรุปแล้ว ไม่แสดงซ้ำ
+        if (item != mainDx)
+          _dxGroupCard(
+              item,
+              _dxCodeCount(rows.where((r) => r.$2 == item).length),
+              [
+                for (final (j, r) in [
+                  for (final r in rows)
+                    if (r.$2 == item) r.$1
+                ].indexed)
+                  _dxCodeLine(r.$2, r.$3, r.$4, j == 0,
+                      onTap: () => icdTap(r.$1)),
+              ],
+              onTap: () => dxTap(i)),
+      if (loose.isNotEmpty)
+        _dxGroupCard(null, _dxCodeCount(loose.length), [
+          for (final (j, r) in loose.indexed)
+            _dxCodeLine(r.$2, r.$3, r.$4, j == 0, onTap: () => icdTap(r.$1)),
+        ]),
+    ];
+  }
+
+  /// มือถือ หน้าสรุป: ICD-9-CM + Doctor Note แบบแถวช่องของหน้าเพิ่มเติม · แตะ = กลับไปแก้
+  List<Widget> _dxMoreSummaryPhone(void Function(String label) editAt) {
+    final f = _filled[_speechStep];
+    final items9 = _multiItems(f[_icd9DxLabel]);
+    final codes9 = _icd9Codes();
+    Widget title(String t) => Padding(
+          padding: const EdgeInsets.only(top: 20.0, bottom: 8.0),
+          child: Text(t,
+              style: _t(16.0, color: _inkTitle, weight: FontWeight.w600)),
+        );
+    return [
+      title('ICD-9-CM'),
+      if (items9.isEmpty)
+        _phFieldBox('รหัส ICD-9-CM', null, () => editAt(_icd9DxLabel))
+      else
+        for (final (i, name) in items9.indexed) ...[
+          if (i > 0) const SizedBox(height: 8.0),
+          _phBox(
+              Row(children: [
+                Expanded(
+                  child: Text(name,
+                      style:
+                          _t(14.0, color: _inkTitle, weight: FontWeight.w500)),
+                ),
+                const SizedBox(width: 12.0),
+                if (codes9[name] case final c?)
+                  Text(c,
+                      style: _num(14.0,
+                          color: _inkTitle, weight: FontWeight.w600)),
+              ]),
+              () => editAt(_icd9DxLabel)),
+        ],
+      title('Doctor Note'),
+      _phFieldBox('บันทึกเพิ่มเติม', f[_noteLabel], () => editAt(_noteLabel)),
+    ];
+  }
+
+  /// มือถือ: กล่องแถวช่อง (Figma 1726:47) พื้นดำ 2% มุม 12 · แตะได้
+  Widget _phBox(Widget child, VoidCallback onTap) => _Press(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48.0),
+            padding: const EdgeInsets.all(12.0),
+            decoration: BoxDecoration(
+              // พื้นช่องเด่นขึ้น (เดิมดำ 2% ตาม Figma จางเกิน · ผู้ใช้ 2026-12-15 "ทำให้ฟอร์มเด่นกว่านี้")
+              // ช่อง = surface ขาวบนพื้นหน้า EFF4F8 (ผู้ใช้ 2026-12-15 "FFFFFF as surface")
+              color: _panel,
+              borderRadius: BorderRadius.circular(12.0),
+            ),
+            child: child,
+          ),
+        ),
+      );
+
+  /// มือถือ: ฟอร์มหลายช่องในหัวข้อเดียว = การ์ดขาวใบเดียว ช่องชิดกัน คั่นด้วยเส้นบาง
+  /// (ผู้ใช้ 2026-12-15 "แบบฟอร์มที่มีหลายรายการ ชิดติดกันเหมือนเป็นการ์ดเดียวและมี divider")
+  /// แถว = _phBox/_phFieldBox เดิม (พื้นขาวกลืนกับการ์ด) · เส้นคั่นเต็มกว้างชิดขอบ
+  Widget _phGroup(List<Widget> rows) => ClipRRect(
+        borderRadius: BorderRadius.circular(12.0),
+        child: ColoredBox(
+          color: _panel,
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final (i, r) in rows.indexed) ...[
+              if (i > 0)
+                // เส้นคั่นเต็มกว้างชิดขอบการ์ด (ผู้ใช้ 2026-12-15 "divider ชิดขอบไปเลย")
+                const Divider(height: 0.5, thickness: 0.5, color: _line),
+              r,
+            ],
+          ]),
+        ),
+      );
+
+  /// มือถือ: แถวช่องป้าย + ค่า (ค่ายาวเกินบรรทัดเดียวข้างป้าย = ขึ้นบรรทัดใต้ป้าย) · ว่าง = "ระบุข้อมูล"
+  Widget _phFieldBox(String label, String? value, VoidCallback onTap) {
+    final v = value?.trim() ?? '';
+    final labelStyle = _t(14.0, color: _ink2, weight: FontWeight.w500);
+    final valueStyle = _t(14.0, color: v.isEmpty ? _ink3 : _inkTitle);
+    return _phBox(LayoutBuilder(builder: (context, box) {
+      final text = v.isEmpty ? 'ระบุข้อมูล' : v;
+      double w(String t, TextStyle st) => (TextPainter(
+            text: TextSpan(text: t, style: st),
+            maxLines: 1,
+            textScaler: MediaQuery.textScalerOf(context),
+            textDirection: TextDirection.ltr,
+          )..layout())
+              .width;
+      if (v.isEmpty ||
+          w(label, labelStyle) + 12.0 + w(text, valueStyle) <= box.maxWidth) {
+        return Row(children: [
+          Text(label, style: labelStyle),
+          const SizedBox(width: 12.0),
+          Expanded(
+            child: Text(text,
+                textAlign: TextAlign.right,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: valueStyle),
+          ),
+        ]);
+      }
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: labelStyle),
+        const SizedBox(height: 4.0),
+        Text(text, style: valueStyle.copyWith(fontSize: 15.0, height: 1.4)),
+      ]);
+    }), onTap);
+  }
+
+  String _dxTypeName(String t) =>
+      _diagTypes.where((d) => d.$1 == t).firstOrNull?.$2 ?? 'Type $t';
+
+  /// มือถือ ขั้นคำวินิจฉัยหน้าแรกที่มีรายการแล้ว: แถบปุ่มค้างใต้แถบหัวของหน้าขั้น
+  /// (ผู้ใช้ 2026-12-15 "ย้ายไปอยู่บน และ sticky") · อยู่ในหัว NestedScrollView แบบแท็บ PE/ROS
+  /// (ถ้าอยู่ในเนื้อหา เนื้อหาเลื่อนลอดใต้แถบหัวที่หุบ แถบปุ่มจะถูกบัง)
+  bool get _dxPillsSticky {
+    if (!_ptPhone || !_wfReady || !_isDxStep(_speechStep)) return false;
+    final seq = _uiSeq;
+    if (_uiIdx >= seq.length || seq[_uiIdx].type != ErUiType.form) return false;
+    if (_dxPages[_formAt.clamp(0, _dxPages.length - 1)] != 'dx') return false;
+    if (_reDiagOpen || _dxEdit != null) return false;
+    final f = _filled[_speechStep];
+    return (f[_dxTextLabel] ?? '').trim().isNotEmpty ||
+        (f[_icd10Label] ?? '').trim().isNotEmpty;
+  }
+
+  /// มือถือ: แถบปุ่มค้างใต้แถบหัวของหน้าขั้นที่มีรายการแล้ว (คำวินิจฉัย หัตถการ) · null = ไม่มีแถบ
+  /// หัตถการ: ปุ่มเพิ่ม/เทมเพลตย้ายจากท้ายรายการขึ้นบน ค้างไว้ (ผู้ใช้ 2026-12-15 "เอาไว้ด้านบน sticky")
+  List<(IconData, String, VoidCallback)>? get _ptStickyPills {
+    if (_dxPillsSticky) return _dxPillList;
+    if (!_ptPhone || !_wfReady) return null;
+    // สั่งการรักษา หน้า Order Set ที่มีรายการแล้ว: เทมเพลต / สั่งเอง / AI แนะนำ ค้างบน (ผู้ใช้ 2026-12-15)
+    if (_speechStep < _steps.length &&
+        _steps[_speechStep].$2 == 'สั่งการรักษา') {
+      final seq = _uiSeq;
+      if (_uiIdx >= seq.length ||
+          seq[_uiIdx].type != ErUiType.brief ||
+          seq[_uiIdx].data['order_pick'] != true ||
+          _soPickOpen) {
+        return null;
+      }
+      // ยังไม่มีอะไรในขั้น (ไม่เคยสั่ง ยังไม่เลือกชุด ยังไม่ขอ AI แนะนำ) = หน้าว่างกลางมีปุ่มของตัวเอง
+      final hn = _caseP().hn;
+      if (_soPrev == null &&
+          !_soSetPicked.contains(hn) &&
+          !_soRecAsked.contains(hn) &&
+          !_soRecBusy.contains(hn)) {
+        return null;
+      }
+      return [
+        (Icons.post_add_rounded, 'เทมเพลต', _soPickEnter),
+        (Icons.edit_note_rounded, 'สั่งเอง', _soCustomStart),
+        (Icons.auto_awesome_rounded, 'AI แนะนำ', _soRecAsk),
+      ];
+    }
+    // ตรวจร่างกาย แท็บ PE/ROS มีผลแล้ว: แก้ไข / เลือกเทมเพลต / ดูประวัติ (ใต้แถบแท็บ · ผู้ใช้ 2026-12-15)
+    if (_isPeStep(_speechStep) && !_drawPaneOn && !_peSysEdit) {
+      final seq = _uiSeq;
+      if (_uiIdx >= seq.length || seq[_uiIdx].type != ErUiType.form) {
+        return null;
+      }
+      final page = _pePillPage;
+      if (page == null) return null;
+      return [
+        (Icons.edit_outlined, 'แก้ไข', page == 2 ? _peNoteOpen : _peSysOpen),
+        (Icons.post_add_rounded, 'เลือกเทมเพลต', _pePickSheet),
+        (
+          Icons.history_rounded,
+          'ดูประวัติ',
+          page == 2 ? _showPeHistory : () => _showPeHistory(ros: page == 1)
+        ),
+      ];
+    }
+    // HPI มีข้อความแล้ว: แก้ไข / เลือกเทมเพลต / ประวัติ HPI (ผู้ใช้ 2026-12-15)
+    if (_isHpiStep(_speechStep) && !_hpiEdit) {
+      final seq = _uiSeq;
+      if (_uiIdx >= seq.length || seq[_uiIdx].type != ErUiType.form) {
+        return null;
+      }
+      if ((_filled[_speechStep]['HPI'] ?? '').trim().isEmpty) return null;
+      return [
+        (Icons.edit_outlined, 'แก้ไข', _hpiPhoneEdit),
+        (Icons.post_add_rounded, 'เลือกเทมเพลต', _hpiPickTemplate),
+        (Icons.history_rounded, 'ประวัติ HPI', _showHpiHistory),
+      ];
+    }
+    if (_speechStep >= _steps.length || _steps[_speechStep].$2 != 'หัตถการ') {
+      return null;
+    }
+    final seq = _uiSeq;
+    if (_uiIdx >= seq.length || seq[_uiIdx].type != ErUiType.form) return null;
+    if (_formAt != 0 || _procEdit != null || _procItems().isEmpty) return null;
+    return [
+      (Icons.add_rounded, 'เพิ่มหัตถการ', () => _procOpen(null)),
+      (Icons.post_add_rounded, 'เลือกเทมเพลต', _procPickOrderSet),
+    ];
+  }
+
+  List<(IconData, String, VoidCallback)> get _dxPillList => [
+        (Icons.add_rounded, 'เพิ่มคำวินิจฉัย', () => _editDxText(null)),
+        (Icons.post_add_rounded, 'เทมเพลต', _pickDxTemplate),
+        (Icons.history_rounded, 'Re-Diag', _openReDiag),
+      ];
+
+  Widget _dxPills() => _phPillRow(_dxPillList);
+
+  /// แถวปุ่ม pill ขาวขอบบาง เลื่อนแนวนอนได้ (แถบปุ่มค้างของหน้าขั้น)
+  Widget _phPillRow(List<(IconData, String, VoidCallback)> pills,
+          {bool shadow = false}) =>
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        // ไม่ตัดขอบ: เงาใต้ปุ่มล้นความสูงแถวได้
+        clipBehavior: Clip.none,
+        padding: const EdgeInsets.symmetric(horizontal: 16.0),
+        child: Row(children: [
+          for (final (i, (ic, t, fn)) in pills.indexed) ...[
+            if (i > 0) const SizedBox(width: 8.0),
+            _Press(
+              radius: 100.0,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: fn,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  height: 40.0,
+                  padding: const EdgeInsets.symmetric(horizontal: 14.0),
+                  decoration: BoxDecoration(
+                    color: _panel,
+                    borderRadius: BorderRadius.circular(100.0),
+                    border:
+                        Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+                    // เงาอ่อน (ผู้ใช้ 2026-12-15 "add subtle shadow for sticky chip") · ของลอย = เงากรมท่าโปร่ง ≤ 12%
+                    // ขึ้นเฉพาะตอนเลื่อน (เนื้อหาลอดใต้ชิป) ค่อย ๆ จางเข้า/ออก
+                    boxShadow: [
+                      BoxShadow(
+                        color: _blue.withValues(alpha: shadow ? 0.08 : 0.0),
+                        blurRadius: 10.0,
+                        offset: const Offset(0.0, 3.0),
+                      ),
+                    ],
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(ic, size: 18.0, color: _blue),
+                    const SizedBox(width: 6.0),
+                    Text(t, style: _t(14.0, color: _inkTitle)),
+                  ]),
+                ),
+              ),
+            ),
+          ],
+        ]),
+      );
+
+  /// ปุ่มไอคอนกลม > มุมขวาบนของการ์ดที่แตะเพื่อแก้ได้ (ผู้ใช้ 2026-12-15 "เพิ่ม icon button chevron")
+  Widget _dxChevronBtn(VoidCallback onTap) => _Press(
+        radius: 100.0,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: 32.0,
+            height: 32.0,
+            // บนการ์ดขาว = วงโทนพื้นหน้า (EFF4F8) ให้เห็นเป็นปุ่ม
+            decoration: BoxDecoration(
+              color: _phBg,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.chevron_right_rounded,
+                size: 20.0, color: _ink2),
+          ),
+        ),
+      );
+
+  /// แผ่น surface สรุปการวินิจฉัยหลัก: ป้ายประเภท + ชิปขวาบน · ชื่อโรคตัวใหญ่ · ICD-10 รอง
+  /// บรรทัดรองล่าง (แผนก/แพทย์/เวลา) · เหรียญประเภทใหญ่ จาง หันซ้าย ล้นมุมขวาล่าง
+  /// [desc] = ข้อความวินิจฉัยของแพทย์ (Diagnosis Text) ที่รหัสหลักผูกอยู่ (ผู้ใช้ 2026-12-15
+  /// "เอา dxText ไปไว้ในการ์ด" เป็นคำอธิบายในการ์ด)
+  Widget _dxMainCard(
+      {(String, String, String)? main,
+      String? chip,
+      String? desc,
+      List<String> meta = const [],
+      // แถวรหัสของคำวินิจฉัยหลัก (มีมากกว่า 1 รหัส) = nested card ขาวขอบบางท้ายการ์ด
+      // (ผู้ใช้ 2026-12-15 "เอาให้มันอยู่ในการ์ดด้วย เอาเป็น footer nested card")
+      List<Widget> footer = const [],
+      VoidCallback? onTap}) {
+    final card = Container(
+      decoration: BoxDecoration(
+        color: _panel,
+        borderRadius: BorderRadius.circular(16.0),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(children: [
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          // เหรียญประเภทใหญ่ จาง หันซ้าย ล้นมุมขวาล่างของส่วนเนื้อหา (ตัดที่ขอบส่วนนี้
+          // ไม่โผล่หลัง nested card) · ผู้ใช้ 2026-12-15 "เอาเหรียญกลับมา"
+          // ไม่ตัดขอบ: เหรียญล้นลงไปเหลื่อมใต้ nested footer (การ์ดขาววาดทับส่วนล่าง)
+          ClipRect(
+            clipBehavior: Clip.none,
+            child: Stack(clipBehavior: Clip.none, children: [
+              if (main != null)
+                // มี nested card ใต้ = ทั้งเหรียญอยู่เหนือขอบการ์ดขาว (ไม่ถูกตัดเป็นเส้นตรง · ผู้ใช้ 2026-12-15
+                // "เหรียญส่วนล่างมันโดนตัด") · ไม่มี = ล้นมุมขวาล่างของการ์ดแบบเดิม
+                Positioned(
+                  right: -16.0,
+                  bottom: footer.isEmpty ? -22.0 : -26.0,
+                  child: IgnorePointer(
+                    child: Opacity(
+                      opacity: 0.18,
+                      child: _typeDot(main.$3, 104.0, tilt: -0.55),
+                    ),
+                  ),
+                ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                    16.0, 14.0, 16.0, footer.isEmpty ? 14.0 : 12.0),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(children: [
+                        Expanded(
+                            child: Text(
+                                main == null
+                                    ? 'ไม่มีรหัส ICD-10'
+                                    : _dxTypeName(main.$3),
+                                // เน้นป้าย Principal Diagnosis: กรมท่า ตัวใหญ่ขึ้น (สีเดียวกับในแถวรหัส)
+                                // (ผู้ใช้ 2026-12-15 "เน้น text Principal Diagnosis")
+                                style: main?.$3 == '1'
+                                    ? _t(15.0,
+                                        color: _blue, weight: FontWeight.w700)
+                                    : _t(13.0,
+                                        color: _ink2,
+                                        weight: FontWeight.w500))),
+                        if (chip != null) ...[
+                          const SizedBox(width: 8.0),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10.0, vertical: 3.0),
+                            decoration: BoxDecoration(
+                              color: _phBg,
+                              borderRadius: BorderRadius.circular(100.0),
+                            ),
+                            child: Text(chip,
+                                style: _t(12.0,
+                                    color: _ink2, weight: FontWeight.w500)),
+                          ),
+                        ],
+                        // ปุ่ม > ลอยมุมขวาบน (ไม่อยู่ในแถว = แถวไม่สูงตามปุ่ม ชื่อโรคไม่ถูกดันห่าง)
+                        if (onTap != null) const SizedBox(width: 36.0),
+                      ]),
+                      if (main != null) ...[
+                        const SizedBox(height: 6.0),
+                        Padding(
+                          padding: EdgeInsets.only(
+                              right: onTap == null ? 48.0 : 0.0),
+                          child: Text(main.$2,
+                              style: _t(22.0,
+                                  color: _inkTitle,
+                                  weight: FontWeight.w700,
+                                  height: 1.3)),
+                        ),
+                        const SizedBox(height: 2.0),
+                        Text('ICD-10 ${main.$1}',
+                            style: _num(14.0,
+                                color: _ink2, weight: FontWeight.w600)),
+                      ],
+                      if (desc != null && desc.trim().isNotEmpty) ...[
+                        const SizedBox(height: 10.0),
+                        Padding(
+                          padding: EdgeInsets.only(
+                              right: onTap == null ? 48.0 : 0.0),
+                          child: Text(desc,
+                              style: _t(15.0,
+                                  color: _ink2,
+                                  weight: FontWeight.w500,
+                                  height: 1.4)),
+                        ),
+                      ],
+                      if (meta.isNotEmpty) const SizedBox(height: 10.0),
+                      for (final m in meta)
+                        Text(m,
+                            style: _t(13.0,
+                                color: _ink3, weight: FontWeight.w500)),
+                    ]),
+              ),
+            ]),
+          ),
+          // nested card ท้ายการ์ด: ขอบใน 8 (น้อยกว่าขอบหัวข้อ 16) · ขาว + เส้น 0.5
+          if (footer.isNotEmpty)
+            Container(
+              margin: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 8.0),
+              padding: const EdgeInsets.symmetric(horizontal: 12.0),
+              decoration: BoxDecoration(
+                color: _panel,
+                borderRadius: BorderRadius.circular(12.0),
+                border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+              ),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: footer),
+            ),
+        ]),
+        if (onTap != null)
+          Positioned(top: 8.0, right: 8.0, child: _dxChevronBtn(onTap)),
+      ]),
+    );
+    // ขั้นคำวินิจฉัย: แตะแผ่นสรุป = แก้คำวินิจฉัยที่รหัสหลักผูกอยู่
+    return onTap == null
+        ? card
+        : _Press(
+            child: GestureDetector(
+                behavior: HitTestBehavior.opaque, onTap: onTap, child: card));
+  }
+
+  /// การ์ดคำวินิจฉัยอื่น (ไม่ใช่รหัสหลัก): แบบเดียวกับแผ่นสรุป พื้น surface
+  /// หัว = ข้อความวินิจฉัยของแพทย์ + ขวา (จำนวนรหัส หรือปุ่มเพิ่ม) · แถวรหัส = nested card ขาวท้ายการ์ด
+  /// (ผู้ใช้ 2026-12-15 ทุกกลุ่มอยู่ในการ์ดเหมือนกลุ่มหลัก) · title null = รหัสที่ไม่ได้ผูก
+  Widget _dxGroupCard(String? title, Widget trailing, List<Widget> rows,
+      {VoidCallback? onTap}) {
+    final head = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding:
+            EdgeInsets.fromLTRB(16.0, 14.0, 16.0, rows.isEmpty ? 14.0 : 12.0),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: Text(title ?? 'รหัสที่ไม่ได้ผูกคำวินิจฉัย',
+                style: title == null
+                    ? _t(15.0, color: _ink2, weight: FontWeight.w600)
+                    : _t(17.0,
+                        color: _inkTitle,
+                        weight: FontWeight.w700,
+                        height: 1.35)),
+          ),
+          const SizedBox(width: 12.0),
+          trailing,
+          if (onTap != null) ...[
+            const SizedBox(width: 8.0),
+            Transform.translate(
+                offset: const Offset(0.0, -4.0), child: _dxChevronBtn(onTap)),
+          ],
+        ]),
+      ),
+    );
+    return Container(
+      margin: const EdgeInsets.only(top: 12.0),
+      decoration: BoxDecoration(
+        color: _panel,
+        borderRadius: BorderRadius.circular(16.0),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        head,
+        if (rows.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 8.0),
+            padding: const EdgeInsets.symmetric(horizontal: 12.0),
+            decoration: BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.circular(12.0),
+              border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+            ),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch, children: rows),
+          ),
+      ]),
+    );
+  }
+
+  /// หัวกลุ่ม: คำวินิจฉัยของแพทย์ (ตัวใหญ่) + ขวา (จำนวนรหัส หรือปุ่ม) · null = รหัสที่ไม่ได้ผูก
+  Widget _dxGroupHead(String? title, Widget trailing, {VoidCallback? onTap}) =>
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 22.0, bottom: 2.0),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Text(title ?? 'รหัสที่ไม่ได้ผูกคำวินิจฉัย',
+                  style: title == null
+                      ? _t(15.0, color: _ink2, weight: FontWeight.w600)
+                      : _t(17.0,
+                          color: _inkTitle,
+                          weight: FontWeight.w700,
+                          height: 1.35)),
+            ),
+            const SizedBox(width: 12.0),
+            trailing,
+          ]),
+        ),
+      );
+
+  /// จำนวนรหัสขวาของหัวกลุ่ม
+  Widget _dxCodeCount(int n) =>
+      Text('$n รหัส', style: _num(14.0, color: _ink2, weight: FontWeight.w600));
+
+  /// แถวรหัส: เหรียญประเภท · ชื่อโรค + ประเภทซ้าย (Principal = กรมท่า) · รหัสขวา · คั่นเส้นบาง
+  Widget _dxCodeLine(String code, String name, String type, bool first,
+          {VoidCallback? onTap}) =>
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          decoration: BoxDecoration(
+            border: first
+                ? null
+                : const Border(top: BorderSide(color: _line, width: 0.5)),
+          ),
+          padding: const EdgeInsets.symmetric(vertical: 10.0),
+          child: Row(children: [
+            _typeDot(type, 28.0),
+            const SizedBox(width: 12.0),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name,
+                        style: _t(15.0,
+                            color: _inkTitle,
+                            weight: FontWeight.w500,
+                            height: 1.35)),
+                    Text(_dxTypeName(type),
+                        style: _t(12.5,
+                            color: type == '1' ? _blue : _ink3,
+                            weight: FontWeight.w500)),
+                  ]),
+            ),
+            const SizedBox(width: 12.0),
+            Text(code,
+                style: _num(15.0, color: _inkTitle, weight: FontWeight.w600)),
+          ]),
+        ),
+      );
+
+  /// มือถือ: ปุ่มเลือกวันที่มาของหน้าวินิจฉัย (ใช้บนแถบหัว · ผู้ใช้ 2026-12-15)
+  /// แตะ = วงล้อ + "ยืนยัน"
+  Widget _reDiagVisitPick() {
+    final visits = _pastVisits();
+    final at = _reDiagAt.clamp(0, visits.length - 1);
+    String label(int i) => i == 0
+        ? 'ล่าสุด ${_apptDate(visits[i].date)}'
+        : _apptDate(visits[i].date);
+    Future<void> pick() async {
+      HapticFeedback.selectionClick();
+      var pickedI = at;
+      final wc = FixedExtentScrollController(initialItem: pickedI);
+      final r = await showModalBottomSheet<int>(
+        context: context,
+        backgroundColor: _panel,
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20.0))),
+        builder: (ctx) => SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0.0, 8.0, 0.0, 12.0),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: 36.0,
+                height: 4.0,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDADCE0),
+                  borderRadius: BorderRadius.circular(100.0),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20.0, 16.0, 20.0, 8.0),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('เลือกวันที่มา',
+                      style:
+                          _t(17.0, color: _inkTitle, weight: FontWeight.w700)),
+                ),
+              ),
+              StatefulBuilder(
+                builder: (ctx2, set) =>
+                    Column(mainAxisSize: MainAxisSize.min, children: [
+                  SizedBox(
+                    height: 44.0 * 5,
+                    child: Stack(alignment: Alignment.center, children: [
+                      Container(
+                        height: 44.0,
+                        margin: const EdgeInsets.symmetric(horizontal: 20.0),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE2EAF8),
+                          borderRadius: BorderRadius.circular(12.0),
+                        ),
+                      ),
+                      ListWheelScrollView.useDelegate(
+                        controller: wc,
+                        itemExtent: 44.0,
+                        diameterRatio: 1.6,
+                        perspective: 0.004,
+                        overAndUnderCenterOpacity: 0.35,
+                        physics: const FixedExtentScrollPhysics(),
+                        onSelectedItemChanged: (i) {
+                          HapticFeedback.selectionClick();
+                          set(() => pickedI = i);
+                        },
+                        childDelegate: ListWheelChildBuilderDelegate(
+                          childCount: visits.length,
+                          builder: (_, i) => Center(
+                            child: Text(label(i),
+                                style: _t(18.0,
+                                    color: _inkTitle, weight: FontWeight.w600)),
+                          ),
+                        ),
+                      ),
+                    ]),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20.0, 12.0, 20.0, 0.0),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 48.0,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _blue,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(100.0)),
+                        ),
+                        onPressed: () => Navigator.of(ctx).pop(pickedI),
+                        child: Text('ยืนยัน',
+                            style: _t(15.0,
+                                color: Colors.white, weight: FontWeight.w700)),
+                      ),
+                    ),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      );
+      wc.dispose();
+      if (r != null && r != at && mounted) setState(() => _reDiagAt = r);
+    }
+
+    return _Press(
+      radius: 100.0,
+      child: GestureDetector(
+        onTap: pick,
+        child: Container(
+          height: 36.0,
+          padding: const EdgeInsets.fromLTRB(12.0, 0.0, 8.0, 0.0),
+          decoration: BoxDecoration(
+            color: _panel,
+            borderRadius: BorderRadius.circular(100.0),
+            border: Border.all(color: const Color(0xFFDADCE0)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.calendar_today_rounded, size: 16.0, color: _blue),
+            const SizedBox(width: 8.0),
+            Text(label(at),
+                style: _t(14.0, color: _inkTitle, weight: FontWeight.w600)),
+            const SizedBox(width: 2.0),
+            const Icon(Icons.expand_more_rounded, size: 20.0, color: _ink2),
+          ]),
+        ),
+      ),
+    );
+  }
+
   Widget _reDiagPage({bool pick = false}) {
     final visits = _pastVisits();
     final codes = {
@@ -3907,139 +5093,15 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
 
     final freeGroups = groups.where((g) => groupPick(g).isNotEmpty).toList();
     // มือถือ: ปุ่มเลือกวันที่มา แทนแถบแท็บวัน (แบบหน้ารายการ Lab/X-ray) · แตะ = วงล้อ + "ยืนยัน"
-    Widget visitPick() {
-      String label(int i) => i == 0
-          ? 'ล่าสุด ${_apptDate(visits[i].date)}'
-          : _apptDate(visits[i].date);
-      Future<void> pick() async {
-        HapticFeedback.selectionClick();
-        var pickedI = at;
-        final wc = FixedExtentScrollController(initialItem: pickedI);
-        final r = await showModalBottomSheet<int>(
-          context: context,
-          backgroundColor: _panel,
-          shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20.0))),
-          builder: (ctx) => SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(0.0, 8.0, 0.0, 12.0),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Container(
-                  width: 36.0,
-                  height: 4.0,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFDADCE0),
-                    borderRadius: BorderRadius.circular(100.0),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20.0, 16.0, 20.0, 8.0),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text('เลือกวันที่มา',
-                        style: _t(17.0,
-                            color: _inkTitle, weight: FontWeight.w700)),
-                  ),
-                ),
-                StatefulBuilder(
-                  builder: (ctx2, set) =>
-                      Column(mainAxisSize: MainAxisSize.min, children: [
-                    SizedBox(
-                      height: 44.0 * 5,
-                      child: Stack(alignment: Alignment.center, children: [
-                        Container(
-                          height: 44.0,
-                          margin: const EdgeInsets.symmetric(horizontal: 20.0),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFE2EAF8),
-                            borderRadius: BorderRadius.circular(12.0),
-                          ),
-                        ),
-                        ListWheelScrollView.useDelegate(
-                          controller: wc,
-                          itemExtent: 44.0,
-                          diameterRatio: 1.6,
-                          perspective: 0.004,
-                          overAndUnderCenterOpacity: 0.35,
-                          physics: const FixedExtentScrollPhysics(),
-                          onSelectedItemChanged: (i) {
-                            HapticFeedback.selectionClick();
-                            set(() => pickedI = i);
-                          },
-                          childDelegate: ListWheelChildBuilderDelegate(
-                            childCount: visits.length,
-                            builder: (_, i) => Center(
-                              child: Text(label(i),
-                                  style: _t(18.0,
-                                      color: _inkTitle,
-                                      weight: FontWeight.w600)),
-                            ),
-                          ),
-                        ),
-                      ]),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20.0, 12.0, 20.0, 0.0),
-                      child: SizedBox(
-                        width: double.infinity,
-                        height: 48.0,
-                        child: FilledButton(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: _blue,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(100.0)),
-                          ),
-                          onPressed: () => Navigator.of(ctx).pop(pickedI),
-                          child: Text('ยืนยัน',
-                              style: _t(15.0,
-                                  color: Colors.white,
-                                  weight: FontWeight.w700)),
-                        ),
-                      ),
-                    ),
-                  ]),
-                ),
-              ]),
-            ),
-          ),
-        );
-        wc.dispose();
-        if (r != null && r != at && mounted) setState(() => _reDiagAt = r);
-      }
-
-      return _Press(
-        radius: 100.0,
-        child: GestureDetector(
-          onTap: pick,
-          child: Container(
-            height: 36.0,
-            padding: const EdgeInsets.fromLTRB(12.0, 0.0, 8.0, 0.0),
-            decoration: BoxDecoration(
-              color: _panel,
-              borderRadius: BorderRadius.circular(100.0),
-              border: Border.all(color: const Color(0xFFDADCE0)),
-            ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.calendar_today_rounded,
-                  size: 16.0, color: _blue),
-              const SizedBox(width: 8.0),
-              Text(label(at),
-                  style: _t(14.0, color: _inkTitle, weight: FontWeight.w600)),
-              const SizedBox(width: 2.0),
-              const Icon(Icons.expand_more_rounded, size: 20.0, color: _ink2),
-            ]),
-          ),
-        ),
-      );
-    }
+    Widget visitPick() => _reDiagVisitPick();
 
     // มือถือ: ไม่ซ้อนการ์ด (ผู้ใช้ 2026-12-11 แนวทางหน้า Lab/X-ray) · คำวินิจฉัยละกลุ่มคั่นด้วยเส้น
     final ph = _ptPhone;
     final dxCard = Container(
       margin: const EdgeInsets.only(bottom: 12.0),
       padding: ph
-          ? const EdgeInsets.fromLTRB(4.0, 4.0, 4.0, 12.0)
+          // ชิดขอบเดียวกับหัวข้อ "การเข้ารับบริการ" (เดิมเยื้องเข้า 4 · ผู้ใช้ 2026-12-15 "mobile")
+          ? const EdgeInsets.fromLTRB(0.0, 4.0, 0.0, 12.0)
           : const EdgeInsets.fromLTRB(12.0, 8.0, 12.0, 12.0),
       decoration: ph
           ? null
@@ -4112,6 +5174,82 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
           ),
       ]),
     );
+    // มือถือ (ผู้ใช้ 2026-12-15 "ยังไม่เลิศ ไม่ creative"): ปุ่มเลือกวันอยู่แถบหัว
+    // บัตรสรุปครั้งที่มา (วันที่ตัวใหญ่ + กี่วันก่อน · แผนก · VN/AN · แพทย์) บนพื้น surface
+    // คำวินิจฉัยละการ์ด: ข้อความแพทย์เป็นหัว · รหัส ICD เป็นป้ายใหญ่ซ้าย (Principal = กรมท่า)
+    if (_ptPhone) {
+      // ผู้ใช้ 2026-12-15 รอบสอง "ไม่ผ่าน" (บัตรสรุป + การ์ดคำวินิจฉัย + ไม่เข้ากับหน้าอื่น)
+      // = แบบหน้าค่าบริการ: แผ่น surface สรุปการวินิจฉัยหลัก (รหัสตัวใหญ่ แทนยอดเงิน)
+      // คำวินิจฉัยของแพทย์ = หัวข้อแบบหมวด · แถว = ประเภท + ชื่อโรคซ้าย รหัสขวา คั่นเส้นบาง
+      // วันที่อยู่บนแถบหัวที่เดียว
+      final doc = icds.firstOrNull?.$4 ?? '-';
+      final main =
+          icds.where((x) => x.$3 == '1').firstOrNull ?? icds.firstOrNull;
+      // ข้อความวินิจฉัยของแพทย์ที่รหัสหลักผูกอยู่ = คำอธิบายในแผ่นสรุป
+      final mainGroup = main == null
+          ? null
+          : groups.where((g) => g.$2.any((x) => x.$1 == main.$1)).firstOrNull;
+      final summary = _dxMainCard(
+        main: main == null ? null : (main.$1, main.$2, main.$3),
+        desc: mainGroup?.$1,
+        // รหัสอื่นของคำวินิจฉัยหลัก (ไม่ซ้ำรหัสหลักบนการ์ด)
+        footer: canAdd || mainGroup == null
+            ? const []
+            : [
+                for (final (i, x) in [
+                  for (final x in mainGroup.$2)
+                    if (x.$1 != main?.$1) x
+                ].indexed)
+                  _dxCodeLine(x.$1, x.$2, x.$3, i == 0),
+              ],
+        chip: days == 0 ? 'วันนี้' : '$days วันก่อน',
+      );
+      // แผนก/VN/แพทย์ ย้ายออกจากการ์ด = หัวข้อท้ายหน้า แถวชื่อซ้าย ค่าชิดขวา
+      // (ผู้ใช้ 2026-12-15 "ย้ายเป็นรายละเอียดด้านล่างแบบชิดซ้ายขวา")
+      return _clyInfoPage(
+        'การวินิจฉัย',
+        'การวินิจฉัยจาก visit ก่อนหน้า กดเพิ่มเพื่อนำมาใช้ใน visit นี้',
+        'personal',
+        [
+          (
+            'การเข้ารับบริการ',
+            [
+              ('แผนก', v.dept, false),
+              (v.admit ? 'AN' : 'VN', v.admit ? '${v.an}' : v.vn, false),
+              ('แพทย์ผู้ตรวจ', doc, false),
+            ]
+          ),
+        ],
+        cardsLast: true,
+        by: doc,
+        at: _apptDate(v.date),
+        empty: false,
+        extra: [
+          summary,
+          if (canAdd && freeGroups.length > 1)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => addGroups(freeGroups),
+                child: Text('เพิ่มทั้งหมด',
+                    style: _t(13.0, color: _blue, weight: FontWeight.w600)),
+              ),
+            ),
+          for (final g in groups)
+            // กลุ่มที่มีแค่รหัสหลัก = อยู่ในแผ่นสรุปครบแล้ว (ยกเว้นตอนมีปุ่มเพิ่ม)
+            if (canAdd || !identical(g, mainGroup))
+              _dxGroupCard(
+                  g.$1,
+                  canAdd
+                      ? addBtn(groupPick(g).isEmpty, () => addGroup(g))
+                      : _dxCodeCount(g.$2.length),
+                  [
+                    for (final (i, x) in g.$2.indexed)
+                      _dxCodeLine(x.$1, x.$2, x.$3, i == 0),
+                  ]),
+        ],
+      );
+    }
     // แผงซ้าย: ดูประวัติการวินิจฉัย + กดเพิ่ม (หน้าแบบ EMR)
     // ข้อมูล visit = การ์ดหัวข้อ-ค่า แบบการ์ด "การเข้ารับบริการ" ในหน้า EMR
     return _clyInfoPage(
@@ -5075,6 +6213,14 @@ const _solarIcons = <String, List<(String, bool, bool)>>{
       false
     )
   ],
+  // Phosphor (Regular) file-text: เมนูใบรับรองแพทย์ในแผ่นเมนูอื่น ๆ (ตัวเดิมเป็น Bold หนาเกิน ผู้ใช้ 2026-12-14)
+  'ph-file-text-r': [
+    (
+      'M20.031 7.719L14.781 2.469C14.64 2.329 14.449 2.25 14.25 2.25L5.25 2.25C4.422 2.25 3.75 2.922 3.75 3.75L3.75 20.25C3.75 21.078 4.422 21.75 5.25 21.75L18.75 21.75C19.578 21.75 20.25 21.078 20.25 20.25L20.25 8.25C20.25 8.051 20.171 7.86 20.031 7.719ZM15 4.81L17.69 7.5L15 7.5ZM18.75 20.25L5.25 20.25L5.25 3.75L13.5 3.75L13.5 8.25C13.5 8.664 13.836 9 14.25 9L18.75 9L18.75 20.25ZM15.75 12.75C15.75 13.164 15.414 13.5 15 13.5L9 13.5C8.586 13.5 8.25 13.164 8.25 12.75C8.25 12.336 8.586 12 9 12L15 12C15.414 12 15.75 12.336 15.75 12.75ZM15.75 15.75C15.75 16.164 15.414 16.5 15 16.5L9 16.5C8.586 16.5 8.25 16.164 8.25 15.75C8.25 15.336 8.586 15 9 15L15 15C15.414 15 15.75 15.336 15.75 15.75Z',
+      true,
+      false
+    )
+  ],
   'ph-file-text': [
     (
       'M20.296 7.455L15.046 2.205C14.835 1.994 14.549 1.875 14.25 1.875L5.25 1.875C4.214 1.875 3.375 2.714 3.375 3.75L3.375 20.25C3.375 21.286 4.214 22.125 5.25 22.125L18.75 22.125C19.786 22.125 20.625 21.286 20.625 20.25L20.625 8.25C20.625 7.952 20.507 7.666 20.296 7.455ZM15 5.344L17.156 7.5L15 7.5ZM5.625 19.875L5.625 4.125L12.75 4.125L12.75 8.625C12.75 9.246 13.254 9.75 13.875 9.75L18.375 9.75L18.375 19.875ZM16.125 12.375C16.125 12.996 15.621 13.5 15 13.5L9 13.5C8.379 13.5 7.875 12.996 7.875 12.375C7.875 11.754 8.379 11.25 9 11.25L15 11.25C15.621 11.25 16.125 11.754 16.125 12.375ZM16.125 16.125C16.125 16.746 15.621 17.25 15 17.25L9 17.25C8.379 17.25 7.875 16.746 7.875 16.125C7.875 15.504 8.379 15 9 15L15 15C15.621 15 16.125 15.504 16.125 16.125Z',
@@ -5858,4 +7004,24 @@ class _CoinFlipState extends State<_CoinFlip>
           );
         },
       );
+}
+
+/// มือถือ: แถบปุ่มค้างบนสุดของหน้าขั้น (โปร่ง ปุ่มลอยเหนือเนื้อหา)
+class _DxStickyBar extends SliverPersistentHeaderDelegate {
+  _DxStickyBar({required this.child});
+  final Widget child;
+  @override
+  double get minExtent => 56.0;
+  @override
+  double get maxExtent => 56.0;
+  // ไม่มีพื้นแถบ/เงา: ปุ่มแคปซูลลอยเหนือเนื้อหาเอง (ผู้ใช้ 2026-12-15 "sticky menu ไม่ต้องมี bg section")
+  // ปุ่มชิดล่างของแถบ: hero → ปุ่ม 16 · ปุ่ม → การ์ด 16 (ระยะขอบบนเนื้อหาของหน้าขั้น)
+  // เท่ากันทั้งบนล่าง (ผู้ใช้ 2026-12-15 "gap y")
+  @override
+  Widget build(BuildContext context, double shrink, bool overlaps) => Padding(
+        padding: const EdgeInsets.only(top: 16.0),
+        child: Align(alignment: Alignment.topLeft, child: child),
+      );
+  @override
+  bool shouldRebuild(covariant _DxStickyBar old) => old.child != child;
 }

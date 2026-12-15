@@ -57,25 +57,80 @@ extension _FeaturesPatientExamTabPart on _ErFlowHomeWidgetState {
       const [],
       empty: rs.isEmpty,
       emptyTitle: 'ยังไม่มีการตรวจร่างกาย',
-      emptySub: 'บันทึกได้ที่เมนูตรวจร่างกายทางขวา\nผลแต่ละครั้งจะเทียบกันที่นี่',
+      emptySub:
+          'บันทึกได้ที่เมนูตรวจร่างกายทางขวา\nผลแต่ละครั้งจะเทียบกันที่นี่',
       by: last?.by,
       at: last == null ? null : _examTime(last.time),
       // ภาพแพทย์ฟังปอดผู้ป่วย (Figma 484:150) ยืนบนเส้นใต้ tab แบบหน้า EMR
       heroArt: const SizedBox(width: 210.0, height: 150.0, child: _ExamHero()),
-      below: Transform.translate(
-        offset: const Offset(-4.0, 0.0),
-        child: _segmented(
-            // แสดง PE ก่อน ROS (ค่า _examMode คงเดิม: 0 = ROS · 1 = PE · 2 = ภาพถ่าย)
-            const ['ตรวจร่างกาย (PE)', 'ทบทวนระบบ (ROS)', 'ภาพถ่ายตรวจร่างกาย'],
-            _examMode == 2 ? 2 : 1 - _examMode,
-            (i) => setState(() {
-                  _examMode = i == 2 ? 2 : 1 - i;
-                  _examSel = null;
-                  _examSys = null;
-                  _examCellSel = null;
-                }),
-            line: false),
-      ),
+      // มือถือ: แท็บแบบ CC/HPI ชื่อสั้น เต็มกว้างแบ่งเท่ากัน (ชื่อยาวเดิมล้นจอ)
+      below: _ptPhone
+          ? Transform.translate(
+              offset: const Offset(-16.0, 0.0),
+              child: SizedBox(
+                width: MediaQuery.sizeOf(context).width,
+                child: Row(children: [
+                  for (final (i, label)
+                      in const ['ตรวจร่างกาย', 'ทบทวนระบบ', 'ภาพถ่าย'].indexed)
+                    Expanded(
+                      child: Builder(builder: (context) {
+                        final on = (_examMode == 2 ? 2 : 1 - _examMode) == i;
+                        return GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (on) return;
+                            HapticFeedback.selectionClick();
+                            setState(() {
+                              _examMode = i == 2 ? 2 : 1 - i;
+                              _examSel = null;
+                              _examSys = null;
+                              _examCellSel = null;
+                            });
+                          },
+                          child: SizedBox(
+                            height: 48.0,
+                            child: Column(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  Text(label,
+                                      maxLines: 1,
+                                      style: _t(15.0,
+                                          color: on ? _inkTitle : _ink3,
+                                          weight: on
+                                              ? FontWeight.w700
+                                              : FontWeight.w500)),
+                                  const SizedBox(height: 12.0),
+                                  AnimatedContainer(
+                                    duration: const Duration(milliseconds: 200),
+                                    height: 2.5,
+                                    color: on ? _blue : Colors.transparent,
+                                  ),
+                                ]),
+                          ),
+                        );
+                      }),
+                    ),
+                ]),
+              ),
+            )
+          : Transform.translate(
+              offset: const Offset(-4.0, 0.0),
+              child: _segmented(
+                  // แสดง PE ก่อน ROS (ค่า _examMode คงเดิม: 0 = ROS · 1 = PE · 2 = ภาพถ่าย)
+                  const [
+                    'ตรวจร่างกาย (PE)',
+                    'ทบทวนระบบ (ROS)',
+                    'ภาพถ่ายตรวจร่างกาย'
+                  ],
+                  _examMode == 2 ? 2 : 1 - _examMode,
+                  (i) => setState(() {
+                        _examMode = i == 2 ? 2 : 1 - i;
+                        _examSel = null;
+                        _examSys = null;
+                        _examCellSel = null;
+                      }),
+                  line: false),
+            ),
       // ตารางระบบ × ครั้งที่ตรวจ เต็มความกว้าง · ช่องเป็นข้อความผลตรวจ อ่านได้โดยไม่ต้องแตะ
       extra: [
         // แท็บภาพถ่าย: ภาพการตรวจร่างกาย (วาด/ปักบนหุ่นในขั้นตรวจร่างกาย)
@@ -471,7 +526,10 @@ extension _FeaturesPatientExamTabPart on _ErFlowHomeWidgetState {
   /// ประวัติการตรวจแบบ heatmap: แถว = ระบบ (ภาพ + ชื่อ) · คอลัมน์ = ครั้งที่ตรวจ (เก่า → ใหม่)
   /// ช่อง = สีตามผล ไม่มีข้อความยาว · แตะช่อง = รายละเอียดครั้งนั้นใต้แถว
   Widget _examGrid(List<_System> systems, List<_ExamRound> rs) {
-    const sysW = 150.0;
+    // มือถือ: คอลัมน์ระบบแคบลง ชิดขอบเนื้อหา (ผู้ใช้ 2026-12-14 "จัดวางไม่เลิศ")
+    // มือถือ ROS: ชื่อระบบยาว (Constitutional, Gastrointestinal, Musculoskeletal) = คอลัมน์ซ้ายกว้างขึ้น
+    // + ขึ้นได้ 2 บรรทัด (ผู้ใช้ 2026-12-14 "ทำหน้าทบทวนระบบต่อ")
+    final sysW = _ptPhone ? (_examMode == 0 ? 164.0 : 132.0) : 150.0;
     const latestBg = Color(0xFFF4F7FD);
     final last = rs.length - 1;
     String label(_System x) =>
@@ -497,6 +555,9 @@ extension _FeaturesPatientExamTabPart on _ErFlowHomeWidgetState {
           _ => (const Color(0xFFF8F9FA), _g5, null),
         };
 
+    // มือถือ: แตะช่อง = รายละเอียดใน bottom sheet (กำหนดหลังประกาศ detail)
+    late final void Function(_System x, int i) openCellSheet;
+
     Widget tile(int i, _System x) {
       final (f, _) = rs[i].of(x.key);
       final (bg, fg, icon) = look(f);
@@ -510,16 +571,24 @@ extension _FeaturesPatientExamTabPart on _ErFlowHomeWidgetState {
             curve: Curves.easeOutCubic,
             opacity: _examCellSel == null || on ? 1.0 : 0.35,
             child: GestureDetector(
-              onTap: () => setState(() {
+              onTap: () {
                 HapticFeedback.selectionClick();
-                _examCellSel = on ? null : '${x.key}|$i';
-              }),
+                // มือถือ: รายละเอียดขึ้นเป็น bottom sheet (ไม่กางในตาราง)
+                // (ผู้ใช้ 2026-12-14 "ก็ให้มันขึ้นเป็น bottom sheet สิ")
+                if (_ptPhone) {
+                  openCellSheet(x, i);
+                  return;
+                }
+                setState(() => _examCellSel = on ? null : '${x.key}|$i');
+              },
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 160),
                 height: 40.0,
+                // มือถือ: ไม่มีพื้นสีทั้งช่อง (หนักตา) เหลือป้ายสถานะ · เลือกอยู่ = กรอบกรมท่า
                 decoration: BoxDecoration(
-                  // พื้นช่องทึบ (ผสมบนขาวแล้ว) = ช่องอยู่เหนือพื้นไล่สีของคอลัมน์ ไม่ถูกย้อม
-                  color: Color.alphaBlend(bg, Colors.white),
+                  color: _ptPhone
+                      ? (on ? _panel : Colors.transparent)
+                      : Color.alphaBlend(bg, Colors.white),
                   borderRadius: BorderRadius.circular(10.0),
                   border: Border.all(
                       color: on ? _blue : Colors.transparent, width: 1.5),
@@ -543,7 +612,8 @@ extension _FeaturesPatientExamTabPart on _ErFlowHomeWidgetState {
     }
 
     // รายละเอียดช่องที่แตะ: เวลา ผู้ตรวจ ผล + บันทึก + การเปลี่ยนแปลง
-    Widget? detail(_System x) {
+    /// sheet = เนื้อหาใน bottom sheet มือถือ (ไม่มีกรอบการ์ด · หัวข้อใหญ่)
+    Widget? detail(_System x, {bool sheet = false}) {
       final sel = _examCellSel;
       if (sel == null || !sel.startsWith('${x.key}|')) return null;
       final i = int.tryParse(sel.split('|').last) ?? -1;
@@ -562,6 +632,104 @@ extension _FeaturesPatientExamTabPart on _ErFlowHomeWidgetState {
         _Change.better => 'ดีขึ้น',
         _ => null,
       };
+      // แถวข้อมูล: ชื่อซ้าย · ค่าชิดขวา (แบบหน้าสรุปก่อนบันทึก)
+      List<Widget> rows() => [
+            for (final (k, v) in <(String, Widget)>[
+              (
+                'ผลตรวจ',
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 10.0, vertical: 2.0),
+                  decoration: BoxDecoration(
+                    color: look(f).$1,
+                    borderRadius: BorderRadius.circular(100.0),
+                  ),
+                  child: Text(word,
+                      style: _t(12.5, color: fg, weight: FontWeight.w700)),
+                )
+              ),
+              if (note.isNotEmpty)
+                (
+                  'รายละเอียด',
+                  Text(note,
+                      textAlign: TextAlign.right,
+                      style: _t(14.0,
+                          color: _inkTitle,
+                          height: 1.45,
+                          weight: FontWeight.w600))
+                ),
+              if (ch != null)
+                (
+                  'เทียบครั้งก่อน',
+                  Text(ch,
+                      style: _t(13.5, color: _ink, weight: FontWeight.w600))
+                ),
+              (
+                'เวลาตรวจ',
+                Text(_examTime(rs[i].time),
+                    style: _num(13.5, color: _ink, weight: FontWeight.w600))
+              ),
+              (
+                'ผู้ตรวจ',
+                Text(rs[i].by,
+                    style: _t(13.5, color: _ink, weight: FontWeight.w600))
+              ),
+            ])
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5.0),
+                child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 110.0,
+                        child: Text(k,
+                            style: _t(13.0,
+                                color: _ink3, weight: FontWeight.w500)),
+                      ),
+                      Expanded(
+                          child:
+                              Align(alignment: Alignment.topRight, child: v)),
+                    ]),
+              ),
+          ];
+      // แถวมีหัวข้อกำกับ: ชื่อซ้าย · ค่าชิดขวา (แบบหน้าสรุปก่อนบันทึก)
+      // สูงตามเนื้อหา (bottom sheet ไม่ยืดเต็มจอ)
+      Widget body(List<Widget> head) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ...head,
+                for (final r in rows()) r,
+              ]);
+      if (sheet) {
+        // bottom sheet: ภาพอวัยวะ + ชื่อระบบ (หัว) · แถวข้อมูลเต็มกว้าง
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20.0, 20.0, 20.0, 16.0),
+          child: body([
+            Row(children: [
+              Image.asset(_peSysArt(label(x)), width: 40.0, height: 40.0),
+              const SizedBox(width: 12.0),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_sysName(x),
+                          style: _t(18.0,
+                              color: _inkTitle, weight: FontWeight.w700)),
+                      Text(_peSysFull(label(x)),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _t(13.0, color: _ink3)),
+                    ]),
+              ),
+              const SizedBox(width: 40.0),
+            ]),
+            const SizedBox(height: 12.0),
+            const Divider(height: 1.0, thickness: 0.5, color: _line),
+            const SizedBox(height: 6.0),
+          ]),
+        );
+      }
       return Container(
         margin: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 10.0),
         padding: const EdgeInsets.fromLTRB(14.0, 10.0, 14.0, 12.0),
@@ -570,80 +738,150 @@ extension _FeaturesPatientExamTabPart on _ErFlowHomeWidgetState {
           borderRadius: BorderRadius.circular(12.0),
           border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
         ),
-        // แถวมีหัวข้อกำกับ: ชื่อซ้าย · ค่าชิดขวา (แบบหน้าสรุปก่อนบันทึก)
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        child: body([
           Text('${_sysName(x)}  ${_peSysFull(label(x))}',
               style: _t(14.5, color: _inkTitle, weight: FontWeight.w700)),
           const SizedBox(height: 6.0),
-          for (final (k, v) in <(String, Widget)>[
-            (
-              'ผลตรวจ',
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10.0, vertical: 2.0),
-                decoration: BoxDecoration(
-                  color: look(f).$1,
-                  borderRadius: BorderRadius.circular(100.0),
-                ),
-                child: Text(word,
-                    style: _t(12.5, color: fg, weight: FontWeight.w700)),
-              )
-            ),
-            if (note.isNotEmpty)
-              (
-                'รายละเอียด',
-                Text(note,
-                    textAlign: TextAlign.right,
-                    style: _t(14.0,
-                        color: _inkTitle,
-                        height: 1.45,
-                        weight: FontWeight.w600))
-              ),
-            if (ch != null)
-              (
-                'เทียบครั้งก่อน',
-                Text(ch, style: _t(13.5, color: _ink, weight: FontWeight.w600))
-              ),
-            (
-              'เวลาตรวจ',
-              Text(_examTime(rs[i].time),
-                  style: _num(13.5, color: _ink, weight: FontWeight.w600))
-            ),
-            (
-              'ผู้ตรวจ',
-              Text(rs[i].by,
-                  style: _t(13.5, color: _ink, weight: FontWeight.w600))
-            ),
-          ])
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5.0),
-              child:
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                SizedBox(
-                  width: 110.0,
-                  child: Text(k,
-                      style: _t(13.0, color: _ink3, weight: FontWeight.w500)),
-                ),
-                Expanded(child: Align(alignment: Alignment.topRight, child: v)),
-              ]),
-            ),
         ]),
       );
+    }
+
+    openCellSheet = (x, i) {
+      setState(() => _examCellSel = '${x.key}|$i');
+      final body = detail(x, sheet: true);
+      if (body == null) return;
+      _placedSheet<void>(
+        context: context,
+        backgroundColor: _panel,
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20.0))),
+        builder: (ctx) => Stack(children: [
+          body,
+          Positioned(
+            right: 8.0,
+            top: 4.0,
+            child: IconButton(
+              tooltip: 'ปิด',
+              onPressed: () => Navigator.pop(ctx),
+              icon:
+                  const Icon(Icons.close_rounded, size: 24.0, color: _inkTitle),
+            ),
+          ),
+        ]),
+      ).whenComplete(() {
+        if (mounted) setState(() => _examCellSel = null);
+      });
+    };
+
+    // มือถือ: คอลัมน์ชื่อระบบอยู่นอกตัวเลื่อน (นิ่งสนิท ไม่เลื่อนย้อนตาม offset = ไม่สั่นตอนเด้งที่ขอบ)
+    // ฝั่งขวาเลื่อนแนวนอน · แถวสูงคงที่ (รายละเอียดอยู่ใน bottom sheet ไม่กางในตาราง)
+    // (ผู้ใช้ 2026-12-14 "side scroll behave ยังแปลก ๆ พอเลื่อนไปสุด ๆ แล้วซ้ายมันขยับเพี้ยน ๆ")
+    Widget phoneGrid(double viewW) {
+      const headH = 40.0, rowH = 48.0, colW = 72.0;
+      final rightW = math.max(viewW - sysW, colW * rs.length);
+      final cw = rightW / rs.length;
+      return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(
+          width: sysW,
+          child: Column(children: [
+            const SizedBox(height: headH),
+            for (final x in systems)
+              SizedBox(
+                height: rowH,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(0.0, 4.0, 4.0, 4.0),
+                  child: Row(children: [
+                    Image.asset(_peSysArt(label(x)), width: 28.0, height: 28.0),
+                    const SizedBox(width: 8.0),
+                    Expanded(
+                      child: Text(_sysName(x),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: _t(_examMode == 0 ? 13.5 : 14.0,
+                                  color: _inkTitle, weight: FontWeight.w600)
+                              .copyWith(height: 1.2)),
+                    ),
+                  ]),
+                ),
+              ),
+          ]),
+        ),
+        Expanded(
+          child: _HScrollEdge(
+            child: SizedBox(
+              width: rightW,
+              child: Stack(children: [
+                // คอลัมน์ล่าสุด: พื้นไล่สีฟ้าจาง
+                Positioned(
+                  left: cw * last,
+                  width: cw,
+                  top: 0.0,
+                  bottom: 0.0,
+                  child: const DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius:
+                          BorderRadius.vertical(top: Radius.circular(12.0)),
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [latestBg, Color(0x00FFFFFF)],
+                      ),
+                    ),
+                  ),
+                ),
+                Column(children: [
+                  SizedBox(
+                    height: headH,
+                    child: Row(children: [
+                      for (var i = 0; i < rs.length; i++)
+                        Expanded(
+                          child: Center(
+                            child: Text(_examTime(rs[i].time),
+                                maxLines: 1,
+                                style: _num(13.5,
+                                    color: i == last ? _blue : _inkTitle,
+                                    weight: FontWeight.w700)),
+                          ),
+                        ),
+                    ]),
+                  ),
+                  for (final x in systems)
+                    SizedBox(
+                      height: rowH,
+                      child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (var i = 0; i < rs.length; i++) tile(i, x)
+                          ]),
+                    ),
+                ]),
+              ]),
+            ),
+          ),
+        ),
+      ]);
     }
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 260),
       curve: Curves.easeOutCubic,
-      padding: const EdgeInsets.fromLTRB(8.0, 16.0, 8.0, 10.0),
-      decoration: _clyCardDeco.copyWith(
-        border: Border.all(
-            color: _examFlash ? _blue : const Color(0xFFDADCE0),
-            width: _examFlash ? 2.0 : 0.5),
-      ),
+      // มือถือ: การ์ดขาวไม่มีเส้นขอบ บนพื้นหน้า EFF4F8 (ผู้ใช้ 2026-12-15 "FFFFFF as surface")
+      padding: _ptPhone
+          ? const EdgeInsets.fromLTRB(16.0, 14.0, 12.0, 8.0)
+          : const EdgeInsets.fromLTRB(8.0, 16.0, 8.0, 10.0),
+      decoration: _ptPhone
+          ? BoxDecoration(
+              color: _panel, borderRadius: BorderRadius.circular(16.0))
+          : _clyCardDeco.copyWith(
+              border: Border.all(
+                  color: _examFlash ? _blue : const Color(0xFFDADCE0),
+                  width: _examFlash ? 2.0 : 0.5),
+            ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 12.0),
+          padding: _ptPhone
+              ? const EdgeInsets.only(bottom: 12.0)
+              : const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 12.0),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(
@@ -657,106 +895,162 @@ extension _FeaturesPatientExamTabPart on _ErFlowHomeWidgetState {
           ]),
         ),
         // คอลัมน์ล่าสุด: พื้นไล่สีฟ้าด้านบน → ขาวด้านล่าง (แผ่นเดียวทั้งคอลัมน์ อยู่ใต้ช่อง)
+        // มือถือ: phoneGrid (คอลัมน์เวลากว้าง 72 เลื่อนแนวนอน · คอลัมน์ชื่อระบบล็อกซ้าย)
+        // (ผู้ใช้ 2026-12-14 "เอาให้มัน side scroll ได้สิ แล้ว lock ฝั่งซ้าย")
         LayoutBuilder(builder: (context, box) {
-          final colW = (box.maxWidth - sysW) / rs.length;
-          return Stack(children: [
-            Positioned(
-              left: sysW + colW * last,
-              width: colW,
-              top: 0.0,
-              // ไล่สีจางยาวตลอดคอลัมน์ (ฟ้าอ่อนบน → ขาวล่าง)
-              bottom: 0.0,
-              child: const DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius:
-                      BorderRadius.vertical(top: Radius.circular(12.0)),
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [latestBg, Color(0x00FFFFFF)],
+          final viewW = box.maxWidth;
+          if (_ptPhone) return phoneGrid(viewW);
+          // แท็บเล็ต: ตารางเต็มกว้าง ไม่เลื่อน (dx = 0)
+          final contentW = viewW;
+          final colW = (contentW - sysW) / rs.length;
+          Widget grid(double dx) {
+            // แถว: ช่องผลเต็มแถว (เว้นซ้าย sysW) + ช่องซ้ายวางทับที่ตำแหน่ง dx (ค้างในจอ)
+            Widget lrow(Widget left, List<Widget> cells) => IntrinsicHeight(
+                  child: Stack(children: [
+                    Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [SizedBox(width: sysW), ...cells]),
+                    Positioned(
+                      left: dx,
+                      top: 0.0,
+                      bottom: 0.0,
+                      width: sysW,
+                      child: ColoredBox(color: _panel, child: left),
+                    ),
+                    // เลื่อนแล้ว: เงาจางที่ขอบขวาของคอลัมน์ที่ล็อก · อยู่ในแต่ละแถว (ต่อกันเป็นเส้นเดียว
+                    // และไม่ทับแผงรายละเอียดที่เป็นแถวของตัวเอง)
+                    if (dx > 0.5)
+                      Positioned(
+                        left: dx + sysW,
+                        top: 0.0,
+                        bottom: 0.0,
+                        width: 10.0,
+                        child: const IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(colors: [
+                                Color(0x141F2A44),
+                                Color(0x001F2A44)
+                              ]),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ]),
+                );
+            return SizedBox(
+              width: contentW,
+              child: Stack(children: [
+                Positioned(
+                  left: sysW + colW * last,
+                  width: colW,
+                  top: 0.0,
+                  // ไล่สีจางยาวตลอดคอลัมน์ (ฟ้าอ่อนบน → ขาวล่าง)
+                  bottom: 0.0,
+                  child: const DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius:
+                          BorderRadius.vertical(top: Radius.circular(12.0)),
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [latestBg, Color(0x00FFFFFF)],
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              // หัวคอลัมน์: เวลา + ผู้ตรวจ · ล่าสุดพื้นฟ้าจาง ตัวกรมท่า
-              IntrinsicHeight(
-                child: Row(
+                Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const SizedBox(width: sysW),
-                      for (var i = 0; i < rs.length; i++)
-                        Expanded(
-                          child: Container(
-                            padding:
-                                const EdgeInsets.fromLTRB(6.0, 10.0, 6.0, 8.0),
-                            child: Column(children: [
-                              Text(_examTime(rs[i].time),
-                                  style: _num(13.5,
-                                      color: i == last ? _blue : _inkTitle,
-                                      weight: FontWeight.w700)),
-                              Text(rs[i].by,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: _t(11.0,
-                                      color: _ink3, weight: FontWeight.w500)),
-                            ]),
-                          ),
-                        ),
-                    ]),
-              ),
-              for (final x in systems) ...[
-                IntrinsicHeight(
-                  child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(
-                          width: sysW,
-                          child: Padding(
-                            padding:
-                                const EdgeInsets.fromLTRB(8.0, 4.0, 8.0, 4.0),
-                            child: Row(children: [
-                              Image.asset(_peSysArt(label(x)),
-                                  width: 28.0, height: 28.0),
-                              const SizedBox(width: 8.0),
-                              Expanded(
-                                child: Text(_sysName(x),
+                      // หัวคอลัมน์: เวลา (+ ผู้ตรวจบนแท็บเล็ต) · ล่าสุดตัวกรมท่า
+                      lrow(const SizedBox.shrink(), [
+                        for (var i = 0; i < rs.length; i++)
+                          Expanded(
+                            child: Container(
+                              padding: const EdgeInsets.fromLTRB(
+                                  6.0, 10.0, 6.0, 8.0),
+                              child: Column(children: [
+                                Text(_examTime(rs[i].time),
                                     maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: _t(14.0,
-                                        color: _inkTitle,
-                                        weight: FontWeight.w600)),
-                              ),
-                            ]),
+                                    style: _num(13.5,
+                                        color: i == last ? _blue : _inkTitle,
+                                        weight: FontWeight.w700)),
+                                // มือถือ: เวลาอย่างเดียว (ชื่อผู้ตรวจดูได้ในรายละเอียดช่อง)
+                                if (!_ptPhone)
+                                  Text(rs[i].by,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: _t(11.0,
+                                          color: _ink3,
+                                          weight: FontWeight.w500)),
+                              ]),
+                            ),
                           ),
-                        ),
-                        for (var i = 0; i < rs.length; i++) tile(i, x),
                       ]),
-                ),
-                // รายละเอียด: กางลงนุ่ม ๆ แล้วเนื้อหาเลื่อนขึ้น + จางเข้า
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 260),
-                  curve: Curves.easeOutCubic,
-                  alignment: Alignment.topCenter,
-                  child: detail(x) == null
-                      ? const SizedBox(width: double.infinity)
-                      : TweenAnimationBuilder<double>(
-                          key: ValueKey('exam-detail-$_examCellSel'),
-                          tween: Tween(begin: 0.0, end: 1.0),
-                          duration: const Duration(milliseconds: 320),
+                      for (final x in systems) ...[
+                        lrow(
+                            Padding(
+                              padding: _ptPhone
+                                  ? const EdgeInsets.fromLTRB(
+                                      0.0, 4.0, 4.0, 4.0)
+                                  : const EdgeInsets.fromLTRB(
+                                      8.0, 4.0, 8.0, 4.0),
+                              child: Row(children: [
+                                Image.asset(_peSysArt(label(x)),
+                                    width: 28.0, height: 28.0),
+                                const SizedBox(width: 8.0),
+                                Expanded(
+                                  child: Text(_sysName(x),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: _t(14.0,
+                                          color: _inkTitle,
+                                          weight: FontWeight.w600)),
+                                ),
+                              ]),
+                            ),
+                            [for (var i = 0; i < rs.length; i++) tile(i, x)]),
+                        // รายละเอียด: กางลงนุ่ม ๆ แล้วเนื้อหาเลื่อนขึ้น + จางเข้า
+                        // เลื่อนแนวนอนอยู่: แผงกว้างเท่าจอ ค้างในจอ (ไม่เลื่อนตามตาราง)
+                        AnimatedSize(
+                          duration: const Duration(milliseconds: 260),
                           curve: Curves.easeOutCubic,
-                          builder: (context, v, child) => Opacity(
-                            opacity: v,
-                            child: Transform.translate(
-                                offset: Offset(0.0, 8.0 * (1.0 - v)),
-                                child: child),
-                          ),
-                          child: detail(x),
+                          alignment: Alignment.topCenter,
+                          child: detail(x) == null
+                              ? const SizedBox(width: double.infinity)
+                              : Align(
+                                  alignment: Alignment.topLeft,
+                                  child: Transform.translate(
+                                    offset: Offset(dx, 0.0),
+                                    child: SizedBox(
+                                      width: viewW,
+                                      child: TweenAnimationBuilder<double>(
+                                        key: ValueKey(
+                                            'exam-detail-$_examCellSel'),
+                                        tween: Tween(begin: 0.0, end: 1.0),
+                                        duration:
+                                            const Duration(milliseconds: 320),
+                                        curve: Curves.easeOutCubic,
+                                        builder: (context, v, child) => Opacity(
+                                          opacity: v,
+                                          child: Transform.translate(
+                                              offset:
+                                                  Offset(0.0, 8.0 * (1.0 - v)),
+                                              child: child),
+                                        ),
+                                        child: detail(x),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                         ),
-                ),
-              ],
-            ]),
-          ]);
+                      ],
+                    ]),
+              ]),
+            );
+          }
+
+          return grid(0.0);
         }),
       ]),
     );
@@ -859,14 +1153,12 @@ extension _FeaturesPatientExamTabPart on _ErFlowHomeWidgetState {
         top: 60.0,
         bottom: 16.0,
         width: 290.0,
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: 80.0),
-          children: [
-            for (final sy in systems) _examSysPill(sy, rs, at),
-            const SizedBox(height: 6.0),
-            _examNoteCard(systems, rs, at),
-          ],
-        ),
+        child:
+            ListView(padding: const EdgeInsets.only(bottom: 80.0), children: [
+          for (final sy in systems) _examSysPill(sy, rs, at),
+          const SizedBox(height: 6.0),
+          _examNoteCard(systems, rs, at),
+        ]),
       ),
       // ขวา: รอบการตรวจ (เลือกดูได้) + การเปลี่ยนแปลงเทียบครั้งก่อน
       Positioned(
@@ -1604,3 +1896,53 @@ const List<(String, int, bool)> _examArtPaths = [
     false
   ),
 ];
+
+/// เลื่อนแนวนอน + เงาจางที่ขอบซ้ายเมื่อเลื่อนแล้ว (ใต้คอลัมน์ที่ล็อกซึ่งอยู่นอกตัวเลื่อน)
+/// เก็บ controller ของตัวเอง (ไม่ใช้ controller ร่วม)
+class _HScrollEdge extends StatefulWidget {
+  const _HScrollEdge({required this.child});
+  final Widget child;
+  @override
+  State<_HScrollEdge> createState() => _HScrollEdgeState();
+}
+
+class _HScrollEdgeState extends State<_HScrollEdge> {
+  final ScrollController _c = ScrollController();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(children: [
+        SingleChildScrollView(
+          controller: _c,
+          scrollDirection: Axis.horizontal,
+          child: widget.child,
+        ),
+        Positioned(
+          left: 0.0,
+          top: 0.0,
+          bottom: 0.0,
+          width: 10.0,
+          child: IgnorePointer(
+            child: AnimatedBuilder(
+              animation: _c,
+              builder: (context, child) => AnimatedOpacity(
+                duration: const Duration(milliseconds: 160),
+                opacity: _c.hasClients && _c.offset > 0.5 ? 1.0 : 0.0,
+                child: child,
+              ),
+              child: const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                      colors: [Color(0x141F2A44), Color(0x001F2A44)]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ]);
+}

@@ -276,9 +276,6 @@ extension _FeaturesPatientPatientPagePart on _ErFlowHomeWidgetState {
                         ),
                       ),
                     ),
-                    // เลือกบริเวณที่ทำหัตถการ: bottom sheet ทับทั้งหน้า มีช่องมองทะลุเห็นหุ่น 3D ตัวเดิม
-                    if (_procSitePick != null)
-                      Positioned.fill(child: _procSiteSheet()),
                     // แตะพื้นที่ว่างเพื่อปิดลิ้นชักเส้นเวลา
                     if (_timelineOpen)
                       Positioned.fill(
@@ -838,6 +835,8 @@ extension _FeaturesPatientPatientPagePart on _ErFlowHomeWidgetState {
     _formAt = 0;
     _soEdit = null;
     _soPickOpen = false;
+    _soTplSheet = false;
+    _soCartOpen = false;
     _orderEditing = null;
     _agentBusy = false;
     _agentStatus = '';

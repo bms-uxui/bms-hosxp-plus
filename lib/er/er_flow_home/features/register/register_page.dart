@@ -8300,6 +8300,19 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                   if (!rightOnly)
                     Positioned(
                         left: 18.0, top: 12.0, child: _qTag(_mciTagLabel)),
+                  // มือถือ: ปุ่ม ยกเลิก ตกใต้ส่วนที่ล้น = ออกไม่ได้ (ผู้ใช้ 2026-12-14
+                  // "i cant get out off this page") · ปุ่มปิดมุมขวาบนชั่วคราวจนกว่าจะทำหน้านี้แบบมือถือ
+                  if (!rightOnly && MediaQuery.sizeOf(context).width < 600.0)
+                    Positioned(
+                      right: 6.0,
+                      top: 6.0,
+                      child: IconButton(
+                        tooltip: 'ปิด',
+                        onPressed: _mciClose,
+                        icon: const Icon(Icons.close_rounded,
+                            size: 24.0, color: _inkTitle),
+                      ),
+                    ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(28.0, 56.0, 36.0, 28.0),
                     child: Row(children: [

@@ -21,7 +21,9 @@ const String _txtKey = 'er_text_size';
 const List<(String, String, List<String>)> _fontOpts = [
   ('Google Sans', 'GoogleSans', ['NotoSansThai']),
   ('Sarabun', 'Sarabun', <String>[]),
-  ('IBM Plex Sans Thai', 'IBMPlexSansThaiLooped', <String>[]),
+  // แบบไม่มีหัว + แบบมีหัว (ผู้ใช้ 2026-12-15 "เพิ่ม font ibm plex sans thai แบบไม่ looped")
+  ('IBM Plex Sans Thai', 'IBMPlexSansThai', <String>[]),
+  ('IBM Plex Sans Thai Looped', 'IBMPlexSansThaiLooped', <String>[]),
   ('Noto Sans Thai', 'NotoSansThai', <String>[]),
 ];
 String _fontFam = 'GoogleSans';
@@ -1095,6 +1097,26 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
         .catchError((_) => true);
   }
 
+  /// การแสดงผลตรงค่าเริ่มต้นอยู่แล้ว (ขนาด M · ปิดโหมดตาบอดสี · ฟอนต์แรกในรายการ)
+  bool get _displayIsDefault =>
+      _txtScale == 1.0 && !_cvd && _fontFam == _fontOpts.first.$2;
+
+  /// คืนค่าการแสดงผลเริ่มต้น (ผู้ใช้ 2026-12-15 "add restore to default button") · ลบค่าที่จำในเครื่อง
+  void _resetDisplay() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _txtScale = 1.0;
+      _cvd = false;
+      _fontFam = _fontOpts.first.$2;
+    });
+    SharedPreferences.getInstance().then((p) async {
+      await p.remove(_txtKey);
+      await p.remove(_cvdKey);
+      await p.remove(_fontKey);
+      return true;
+    }).catchError((_) => true);
+  }
+
   void _setTextSize(double v) {
     HapticFeedback.selectionClick();
     setState(() => _txtScale = v);
@@ -1124,29 +1146,44 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
       ),
       pageBuilder: (ctx, _, __) => StatefulBuilder(
         builder: (ctx, set) {
+          // มือถือ (ผู้ใช้ 2026-12-15 "ทำหน้าที่เหลือให้พื้นเทาด้วย"): ทุกหน้าย่อยพื้น EFF4F8 · การ์ดขาวไม่มีเส้นขอบ มุม 20
+          // ไม่มีชื่อหน้าซ้ำในเนื้อหา (แถบบนบอกแล้ว) · คำอธิบายหน้าเป็นบรรทัดเล็กบนพื้น
+          const phPad = EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 8.0);
+          BoxDecoration phCardDeco(BoxDecoration tablet) => phone
+              ? BoxDecoration(
+                  color: _panel, borderRadius: BorderRadius.circular(20.0))
+              : tablet;
+          Widget phCaption(String t) => Padding(
+                padding: EdgeInsets.symmetric(horizontal: phone ? 4.0 : 0.0),
+                child: Text(t, style: _t(phone ? 13.0 : 12.0, color: _ink3)),
+              );
           final ai = Padding(
-            padding: const EdgeInsets.fromLTRB(28.0, 24.0, 28.0, 20.0),
+            padding: phone
+                ? phPad
+                : const EdgeInsets.fromLTRB(28.0, 24.0, 28.0, 20.0),
             child: SizedBox(
               width: phone ? double.infinity : 460.0,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('ผู้ช่วย AI',
-                      style:
-                          _t(17.0, color: _inkTitle, weight: FontWeight.w700)),
-                  const SizedBox(height: 4.0),
-                  Text('AI ช่วยสรุปและแนะนำ ผู้ใช้ตรวจทานและยืนยันเสมอ',
-                      style: _t(12.0, color: _ink3)),
-                  const SizedBox(height: 16.0),
+                  if (!phone) ...[
+                    Text('ผู้ช่วย AI',
+                        style: _t(17.0,
+                            color: _inkTitle, weight: FontWeight.w700)),
+                    const SizedBox(height: 4.0),
+                  ],
+                  phCaption('AI ช่วยสรุปและแนะนำ ผู้ใช้ตรวจทานและยืนยันเสมอ'),
+                  SizedBox(height: phone ? 10.0 : 16.0),
                   // เปิด/ปิด AI Overview บนหน้าภาพรวมผู้ป่วย
                   Container(
-                    padding: const EdgeInsets.fromLTRB(16.0, 10.0, 8.0, 10.0),
-                    decoration: BoxDecoration(
+                    padding: EdgeInsets.fromLTRB(
+                        16.0, phone ? 14.0 : 10.0, 8.0, phone ? 14.0 : 10.0),
+                    decoration: phCardDeco(BoxDecoration(
                       color: _panel,
                       borderRadius: BorderRadius.circular(12.0),
                       border: Border.all(color: const Color(0xFFDADCE0)),
-                    ),
+                    )),
                     child: Row(children: [
                       const Icon(Icons.auto_awesome_rounded,
                           size: 20.0, color: _blue),
@@ -1187,7 +1224,7 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                   padding: const EdgeInsets.symmetric(vertical: 14.0),
                   child: Row(children: [
                     SizedBox(
-                      width: 140.0,
+                      width: phone ? 112.0 : 140.0,
                       child: Text(k,
                           style:
                               _t(14.0, color: _ink2, weight: FontWeight.w500)),
@@ -1201,7 +1238,9 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                 ),
               ]);
           final profile = Padding(
-            padding: const EdgeInsets.fromLTRB(28.0, 24.0, 28.0, 20.0),
+            padding: phone
+                ? phPad
+                : const EdgeInsets.fromLTRB(28.0, 24.0, 28.0, 20.0),
             child: SizedBox(
               width: phone ? double.infinity : 460.0,
               child: me == null
@@ -1211,29 +1250,32 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('โปรไฟล์',
-                            style: _t(17.0,
-                                color: _inkTitle, weight: FontWeight.w700)),
-                        const SizedBox(height: 4.0),
-                        Text('ผู้ใช้ที่เข้าสู่ระบบอยู่ในเครื่องนี้',
-                            style: _t(12.0, color: _ink3)),
-                        const SizedBox(height: 16.0),
+                        if (!phone) ...[
+                          Text('โปรไฟล์',
+                              style: _t(17.0,
+                                  color: _inkTitle, weight: FontWeight.w700)),
+                          const SizedBox(height: 4.0),
+                        ],
+                        phCaption('ผู้ใช้ที่เข้าสู่ระบบอยู่ในเครื่องนี้'),
+                        SizedBox(height: phone ? 10.0 : 16.0),
                         Container(
-                          padding:
-                              const EdgeInsets.fromLTRB(20.0, 20.0, 20.0, 6.0),
-                          decoration: BoxDecoration(
+                          padding: phone
+                              ? const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 4.0)
+                              : const EdgeInsets.fromLTRB(
+                                  20.0, 20.0, 20.0, 6.0),
+                          decoration: phCardDeco(BoxDecoration(
                             color: _panel,
                             borderRadius: BorderRadius.circular(16.0),
                             border: Border.all(
                                 color: const Color(0xFFDADCE0), width: 0.5),
-                          ),
+                          )),
                           child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 Row(children: [
                                   Container(
-                                    width: 72.0,
-                                    height: 72.0,
+                                    width: phone ? 56.0 : 72.0,
+                                    height: phone ? 56.0 : 72.0,
                                     clipBehavior: Clip.antiAlias,
                                     decoration: const BoxDecoration(
                                         shape: BoxShape.circle,
@@ -1242,8 +1284,8 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                                       scale: 1.35,
                                       alignment: const Alignment(0.0, -0.55),
                                       child: Image.asset(me.face,
-                                          width: 72.0,
-                                          height: 72.0,
+                                          width: phone ? 56.0 : 72.0,
+                                          height: phone ? 56.0 : 72.0,
                                           fit: BoxFit.cover),
                                     ),
                                   ),
@@ -1254,7 +1296,7 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                                             CrossAxisAlignment.start,
                                         children: [
                                           Text(me.name,
-                                              style: _t(20.0,
+                                              style: _t(phone ? 18.0 : 20.0,
                                                   color: _inkTitle,
                                                   weight: FontWeight.w700)),
                                           const SizedBox(height: 2.0),
@@ -1288,7 +1330,8 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                               foregroundColor: _red,
                               backgroundColor: _red.withValues(alpha: 0.08),
                               shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16.0)),
+                                  borderRadius: BorderRadius.circular(
+                                      phone ? 100.0 : 16.0)),
                               minimumSize: const Size(0.0, 48.0),
                             ),
                             icon: const Icon(Icons.logout_rounded, size: 20.0),
@@ -1308,11 +1351,11 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
               Container(
                 margin: const EdgeInsets.only(bottom: 12.0),
                 padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 14.0),
-                decoration: BoxDecoration(
+                decoration: phCardDeco(BoxDecoration(
                   color: _panel,
                   borderRadius: BorderRadius.circular(12.0),
                   border: Border.all(color: const Color(0xFFDADCE0)),
-                ),
+                )),
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1345,20 +1388,23 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                     ]),
               );
           final credits = Padding(
-            padding: const EdgeInsets.fromLTRB(28.0, 24.0, 28.0, 20.0),
+            padding: phone
+                ? phPad
+                : const EdgeInsets.fromLTRB(28.0, 24.0, 28.0, 20.0),
             child: SizedBox(
               width: phone ? double.infinity : 460.0,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('เครดิต',
-                      style:
-                          _t(17.0, color: _inkTitle, weight: FontWeight.w700)),
-                  const SizedBox(height: 4.0),
-                  Text('ไอคอนและข้อมูลภาพที่ใช้ในโมดูล ER',
-                      style: _t(12.0, color: _ink3)),
-                  const SizedBox(height: 16.0),
+                  if (!phone) ...[
+                    Text('เครดิต',
+                        style: _t(17.0,
+                            color: _inkTitle, weight: FontWeight.w700)),
+                    const SizedBox(height: 4.0),
+                  ],
+                  phCaption('ไอคอนและข้อมูลภาพที่ใช้ในโมดูล ER'),
+                  SizedBox(height: phone ? 10.0 : 16.0),
                   credit(
                       'Phosphor Icons',
                       'โดย Helena Zhang และ Tobias Fried (MIT)',
@@ -1374,204 +1420,480 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
               ),
             ),
           );
-          final display = Padding(
-            padding: const EdgeInsets.fromLTRB(28.0, 24.0, 28.0, 20.0),
-            child: SizedBox(
-              width: phone ? double.infinity : 720.0,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('การแสดงผล',
-                      style:
-                          _t(17.0, color: _inkTitle, weight: FontWeight.w700)),
-                  const SizedBox(height: 16.0),
-                  Text('ขนาดตัวอักษร',
-                      style: _t(12.0, color: _ink2, weight: FontWeight.w600)),
-                  const SizedBox(height: 10.0),
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8.0),
-                    child: Row(children: [
-                      for (final (label, v) in _txtSizes) ...[
-                        if (label != _txtSizes.first.$1)
+          // ปุ่มคืนค่าเริ่มต้น (ผู้ใช้ 2026-12-15 "add restore to default button"): ขนาด M · ปิดโหมดตาบอดสี · Google Sans
+          // ค่าตรงค่าเริ่มต้นอยู่แล้ว = ปุ่มจาง แตะไม่ได้
+          Widget restoreBtn({required bool full}) {
+            final on = !_displayIsDefault;
+            return _Press(
+              radius: 100.0,
+              child: GestureDetector(
+                onTap: on ? () => set(_resetDisplay) : null,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 160),
+                  opacity: on ? 1.0 : 0.45,
+                  child: Container(
+                    height: full ? 48.0 : 40.0,
+                    padding: const EdgeInsets.symmetric(horizontal: 18.0),
+                    decoration: BoxDecoration(
+                      color: _panel,
+                      borderRadius: BorderRadius.circular(100.0),
+                      border: Border.all(
+                          color: const Color(0xFFDADCE0), width: 0.5),
+                    ),
+                    child: Row(
+                        mainAxisSize:
+                            full ? MainAxisSize.max : MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.restart_alt_rounded,
+                              size: 20.0, color: _blue),
                           const SizedBox(width: 8.0),
-                        Expanded(
-                          child: _Press(
-                            child: GestureDetector(
-                              onTap: () => set(() => _setTextSize(v)),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 180),
-                                height: 64.0,
-                                decoration: BoxDecoration(
-                                  gradient: _txtScale == v
-                                      ? _glossGrad(_blue)
-                                      : _glossWhite,
-                                  borderRadius: BorderRadius.circular(14.0),
-                                  border: Border.all(
-                                      color: _txtScale == v ? _blue : _line),
-                                ),
-                                child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      // ตัวอย่างขนาดจริง ไม่คูณ scale ปัจจุบัน
-                                      Text('ก',
-                                          style: TextStyle(
-                                              fontFamily: _fontFam,
-                                              fontFamilyFallback: _fontFb,
-                                              fontSize: 16.0 * v,
-                                              height: 1.1,
-                                              fontWeight: FontWeight.w600,
-                                              color: _txtScale == v
-                                                  ? Colors.white
-                                                  : _inkTitle)),
-                                      Text(label,
-                                          style: TextStyle(
-                                              fontFamily: _fontFam,
-                                              fontFamilyFallback: _fontFb,
-                                              fontSize: 10.0,
-                                              fontWeight: FontWeight.w600,
-                                              color: _txtScale == v
-                                                  ? Colors.white
-                                                  : _ink3)),
-                                    ]),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ]),
+                          Text('คืนค่าเริ่มต้น',
+                              style: _t(15.0,
+                                  color: _blue, weight: FontWeight.w500)),
+                        ]),
                   ),
-                  const SizedBox(height: 12.0),
-                  Text('ตัวอย่าง: ผู้ป่วยแน่นหน้าอก 2 ชั่วโมงก่อนมา รพ.',
-                      style: _t(12.0, color: _inkTitle)),
-                  const SizedBox(height: 24.0),
-                  // โหมดตาบอดสี: แถวสวิตช์แบบ AI Overview + ตัวอย่างสีที่จะเปลี่ยน
-                  Text('สี',
-                      style: _t(12.0, color: _ink2, weight: FontWeight.w600)),
-                  const SizedBox(height: 10.0),
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(16.0, 10.0, 8.0, 10.0),
-                    decoration: BoxDecoration(
-                      color: _panel,
-                      borderRadius: BorderRadius.circular(12.0),
-                      border: Border.all(color: const Color(0xFFDADCE0)),
-                    ),
-                    child: Row(children: [
-                      Expanded(
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('โหมดตาบอดสี',
-                                  style: _t(14.0,
-                                      color: _inkTitle,
-                                      weight: FontWeight.w600)),
-                              Text(
-                                  'เปลี่ยนสีแดง เขียว และสีระดับ ESI เป็นชุดที่แยกกันได้ชัด',
-                                  style: _t(12.0, color: _ink3)),
-                              const SizedBox(height: 8.0),
-                              // ตัวอย่างสี ESI 1-5 ตามโหมดปัจจุบัน
-                              Row(children: [
-                                for (final e in _Esi.values) ...[
-                                  Container(
-                                    width: 22.0,
-                                    height: 22.0,
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                        color: e.color,
-                                        borderRadius:
-                                            BorderRadius.circular(6.0)),
-                                    child: Text('${e.level}',
-                                        style: _t(11.0,
-                                            color: Colors.white,
-                                            weight: FontWeight.w700)),
-                                  ),
-                                  const SizedBox(width: 6.0),
-                                ],
-                                const SizedBox(width: 6.0),
-                                Text('ผิดปกติ',
-                                    style: _t(12.0,
-                                        color: _red, weight: FontWeight.w700)),
-                                const SizedBox(width: 10.0),
-                                Text('ปกติ',
-                                    style: _t(12.0,
-                                        color: _green,
-                                        weight: FontWeight.w700)),
-                              ]),
-                            ]),
-                      ),
-                      Switch(
-                        value: _cvd,
-                        activeThumbColor: Colors.white,
-                        activeTrackColor: _blue,
-                        onChanged: (v) => set(() => _setCvd(v)),
-                      ),
-                    ]),
-                  ),
-                  const SizedBox(height: 24.0),
-                  // ฟอนต์: แถวละฟอนต์ (แบบรายการตั้งค่า) ชื่อ + ตัวอย่างไทย/อังกฤษ/ตัวเลข ด้วยฟอนต์นั้นจริง
-                  Text('ฟอนต์',
-                      style: _t(12.0, color: _ink2, weight: FontWeight.w600)),
-                  const SizedBox(height: 10.0),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: _panel,
-                      borderRadius: BorderRadius.circular(12.0),
-                      border: Border.all(color: const Color(0xFFDADCE0)),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Column(children: [
-                      for (final (i, (name, fam, fb)) in _fontOpts.indexed) ...[
-                        if (i > 0)
-                          const Divider(
-                              height: 1.0,
-                              thickness: 1.0,
-                              color: Color(0xFFE8EAED)),
-                        InkWell(
-                          onTap: () => set(() => _setFont(fam)),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                                16.0, 12.0, 12.0, 12.0),
-                            child: Row(children: [
-                              Expanded(
-                                child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      // แบบหน้า Google Fonts: ชื่อเล็กสีเทา · ประโยคตัวอย่างตัวใหญ่ด้วยฟอนต์นั้น
-                                      Text(name,
-                                          style: _t(12.0,
-                                              color: _ink3,
-                                              weight: FontWeight.w500)),
-                                      const SizedBox(height: 4.0),
-                                      Text(
-                                          'มนุษย์ทั้งหลายเกิดมามีอิสระและเสมอภาคกันในเกียรติศักดิ์และสิทธิ',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                              fontFamily: fam,
-                                              fontFamilyFallback: fb,
-                                              fontSize: 22.0 * _txtScale,
-                                              height: 1.35,
-                                              fontWeight: FontWeight.w500,
-                                              color: _inkTitle)),
-                                    ]),
-                              ),
-                              AnimatedOpacity(
-                                duration: const Duration(milliseconds: 160),
-                                opacity: _fontFam == fam ? 1.0 : 0.0,
-                                child: const Icon(Icons.check_rounded,
-                                    size: 22.0, color: _blue),
-                              ),
-                            ]),
-                          ),
-                        ),
-                      ],
-                    ]),
-                  ),
-                ],
+                ),
               ),
-            ),
+            );
+          }
+
+          // มือถือ (ผู้ใช้ 2026-12-15 "responsive mobile"): พื้นหน้า EFF4F8 · หัวข้อบนพื้น · เนื้อหาในการ์ดขาว
+          // ไม่มีชื่อหน้าซ้ำ (แถบบนบอกแล้ว) · ชิ้นซ้อนในการ์ด = ขาว + เส้น 0.5 · มุมซ้อน การ์ด 20 − ขอบใน 8 = 12
+          Widget phSec(String title, Widget card) => Padding(
+                padding: const EdgeInsets.only(bottom: 20.0),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4.0, 0.0, 4.0, 8.0),
+                        child: Text(title,
+                            style: _t(14.0,
+                                color: _ink2, weight: FontWeight.w500)),
+                      ),
+                      card,
+                    ]),
+              );
+          Widget phCard(Widget child,
+                  {EdgeInsets pad = const EdgeInsets.all(8.0)}) =>
+              Container(
+                padding: pad,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: _panel,
+                  borderRadius: BorderRadius.circular(20.0),
+                ),
+                child: child,
+              );
+          final displayPhone = Padding(
+            padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 8.0),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  phSec(
+                      'ขนาดตัวอักษร',
+                      phCard(Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(children: [
+                              for (final (j, (label, v))
+                                  in _txtSizes.indexed) ...[
+                                if (j > 0) const SizedBox(width: 8.0),
+                                Expanded(
+                                  child: _Press(
+                                    child: GestureDetector(
+                                      onTap: () => set(() => _setTextSize(v)),
+                                      child: AnimatedContainer(
+                                        duration:
+                                            const Duration(milliseconds: 180),
+                                        height: 60.0,
+                                        decoration: BoxDecoration(
+                                          color:
+                                              _txtScale == v ? _blue : _panel,
+                                          borderRadius:
+                                              BorderRadius.circular(12.0),
+                                          border: _txtScale == v
+                                              ? null
+                                              : Border.all(
+                                                  color:
+                                                      const Color(0xFFDADCE0),
+                                                  width: 0.5),
+                                        ),
+                                        child: Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              // ตัวอย่างขนาดจริง ไม่คูณ scale ปัจจุบัน
+                                              Text('ก',
+                                                  style: TextStyle(
+                                                      fontFamily: _fontFam,
+                                                      fontFamilyFallback:
+                                                          _fontFb,
+                                                      fontSize: 16.0 * v,
+                                                      height: 1.1,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                      color: _txtScale == v
+                                                          ? Colors.white
+                                                          : _inkTitle)),
+                                              Text(label,
+                                                  style: TextStyle(
+                                                      fontFamily: _fontFam,
+                                                      fontFamilyFallback:
+                                                          _fontFb,
+                                                      fontSize: 10.0,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                      color: _txtScale == v
+                                                          ? Colors.white
+                                                              .withValues(
+                                                                  alpha: 0.8)
+                                                          : _ink3)),
+                                            ]),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ]),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                  8.0, 12.0, 8.0, 6.0),
+                              child: Text(
+                                  'ตัวอย่าง: ผู้ป่วยแน่นหน้าอก 2 ชั่วโมงก่อนมา รพ.',
+                                  style: _t(14.0, color: _inkTitle)),
+                            ),
+                          ]))),
+                  phSec(
+                      'สี',
+                      phCard(
+                          Row(children: [
+                            Expanded(
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('โหมดตาบอดสี',
+                                        style: _t(15.0,
+                                            color: _inkTitle,
+                                            weight: FontWeight.w500)),
+                                    const SizedBox(height: 2.0),
+                                    Text(
+                                        'เปลี่ยนสีแดง เขียว และสีระดับ ESI เป็นชุดที่แยกกันได้ชัด',
+                                        style: _t(13.0, color: _ink3)),
+                                    const SizedBox(height: 10.0),
+                                    // ตัวอย่างสี ESI 1-5 ตามโหมดปัจจุบัน
+                                    Wrap(
+                                        spacing: 6.0,
+                                        runSpacing: 6.0,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          for (final e in _Esi.values)
+                                            Container(
+                                              width: 22.0,
+                                              height: 22.0,
+                                              alignment: Alignment.center,
+                                              decoration: BoxDecoration(
+                                                  color: e.color,
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          6.0)),
+                                              child: Text('${e.level}',
+                                                  style: _t(11.0,
+                                                      color: Colors.white,
+                                                      weight: FontWeight.w500)),
+                                            ),
+                                          const SizedBox(width: 4.0),
+                                          Text('ผิดปกติ',
+                                              style: _t(13.0,
+                                                  color: _red,
+                                                  weight: FontWeight.w500)),
+                                          Text('ปกติ',
+                                              style: _t(13.0,
+                                                  color: _green,
+                                                  weight: FontWeight.w500)),
+                                        ]),
+                                  ]),
+                            ),
+                            const SizedBox(width: 8.0),
+                            Switch(
+                              value: _cvd,
+                              activeThumbColor: Colors.white,
+                              activeTrackColor: _blue,
+                              onChanged: (v) => set(() => _setCvd(v)),
+                            ),
+                          ]),
+                          pad: const EdgeInsets.fromLTRB(
+                              16.0, 14.0, 8.0, 14.0))),
+                  // ฟอนต์: แถวละฟอนต์ ชื่อเล็กสีเทา + ประโยคตัวอย่างด้วยฟอนต์นั้นจริง · เส้นคั่นเต็มกว้าง
+                  phSec(
+                      'ฟอนต์',
+                      phCard(
+                          Column(children: [
+                            for (final (i, (name, fam, fb))
+                                in _fontOpts.indexed) ...[
+                              if (i > 0)
+                                const Divider(
+                                    height: 0.5, thickness: 0.5, color: _line),
+                              InkWell(
+                                onTap: () => set(() => _setFont(fam)),
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                      16.0, 12.0, 12.0, 12.0),
+                                  child: Row(children: [
+                                    Expanded(
+                                      child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(name,
+                                                style: _t(12.0,
+                                                    color: _ink3,
+                                                    weight: FontWeight.w500)),
+                                            const SizedBox(height: 2.0),
+                                            Text(
+                                                'มนุษย์ทั้งหลายเกิดมามีอิสระและเสมอภาคกันในเกียรติศักดิ์และสิทธิ',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                    fontFamily: fam,
+                                                    fontFamilyFallback: fb,
+                                                    fontSize: 18.0 * _txtScale,
+                                                    height: 1.35,
+                                                    fontWeight: FontWeight.w500,
+                                                    color: _inkTitle)),
+                                          ]),
+                                    ),
+                                    const SizedBox(width: 8.0),
+                                    AnimatedOpacity(
+                                      duration:
+                                          const Duration(milliseconds: 160),
+                                      opacity: _fontFam == fam ? 1.0 : 0.0,
+                                      child: const Icon(Icons.check_rounded,
+                                          size: 22.0, color: _blue),
+                                    ),
+                                  ]),
+                                ),
+                              ),
+                            ],
+                          ]),
+                          pad: EdgeInsets.zero)),
+                  restoreBtn(full: true),
+                ]),
           );
+          final display = phone
+              ? displayPhone
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(28.0, 24.0, 28.0, 20.0),
+                  child: SizedBox(
+                    width: phone ? double.infinity : 720.0,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('การแสดงผล',
+                            style: _t(17.0,
+                                color: _inkTitle, weight: FontWeight.w700)),
+                        const SizedBox(height: 16.0),
+                        Text('ขนาดตัวอักษร',
+                            style: _t(12.0,
+                                color: _ink2, weight: FontWeight.w600)),
+                        const SizedBox(height: 10.0),
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8.0),
+                          child: Row(children: [
+                            for (final (label, v) in _txtSizes) ...[
+                              if (label != _txtSizes.first.$1)
+                                const SizedBox(width: 8.0),
+                              Expanded(
+                                child: _Press(
+                                  child: GestureDetector(
+                                    onTap: () => set(() => _setTextSize(v)),
+                                    child: AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 180),
+                                      height: 64.0,
+                                      decoration: BoxDecoration(
+                                        gradient: _txtScale == v
+                                            ? _glossGrad(_blue)
+                                            : _glossWhite,
+                                        borderRadius:
+                                            BorderRadius.circular(14.0),
+                                        border: Border.all(
+                                            color:
+                                                _txtScale == v ? _blue : _line),
+                                      ),
+                                      child: Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            // ตัวอย่างขนาดจริง ไม่คูณ scale ปัจจุบัน
+                                            Text('ก',
+                                                style: TextStyle(
+                                                    fontFamily: _fontFam,
+                                                    fontFamilyFallback: _fontFb,
+                                                    fontSize: 16.0 * v,
+                                                    height: 1.1,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: _txtScale == v
+                                                        ? Colors.white
+                                                        : _inkTitle)),
+                                            Text(label,
+                                                style: TextStyle(
+                                                    fontFamily: _fontFam,
+                                                    fontFamilyFallback: _fontFb,
+                                                    fontSize: 10.0,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: _txtScale == v
+                                                        ? Colors.white
+                                                        : _ink3)),
+                                          ]),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ]),
+                        ),
+                        const SizedBox(height: 12.0),
+                        Text('ตัวอย่าง: ผู้ป่วยแน่นหน้าอก 2 ชั่วโมงก่อนมา รพ.',
+                            style: _t(12.0, color: _inkTitle)),
+                        const SizedBox(height: 24.0),
+                        // โหมดตาบอดสี: แถวสวิตช์แบบ AI Overview + ตัวอย่างสีที่จะเปลี่ยน
+                        Text('สี',
+                            style: _t(12.0,
+                                color: _ink2, weight: FontWeight.w600)),
+                        const SizedBox(height: 10.0),
+                        Container(
+                          padding:
+                              const EdgeInsets.fromLTRB(16.0, 10.0, 8.0, 10.0),
+                          decoration: BoxDecoration(
+                            color: _panel,
+                            borderRadius: BorderRadius.circular(12.0),
+                            border: Border.all(color: const Color(0xFFDADCE0)),
+                          ),
+                          child: Row(children: [
+                            Expanded(
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('โหมดตาบอดสี',
+                                        style: _t(14.0,
+                                            color: _inkTitle,
+                                            weight: FontWeight.w600)),
+                                    Text(
+                                        'เปลี่ยนสีแดง เขียว และสีระดับ ESI เป็นชุดที่แยกกันได้ชัด',
+                                        style: _t(12.0, color: _ink3)),
+                                    const SizedBox(height: 8.0),
+                                    // ตัวอย่างสี ESI 1-5 ตามโหมดปัจจุบัน
+                                    Row(children: [
+                                      for (final e in _Esi.values) ...[
+                                        Container(
+                                          width: 22.0,
+                                          height: 22.0,
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(
+                                              color: e.color,
+                                              borderRadius:
+                                                  BorderRadius.circular(6.0)),
+                                          child: Text('${e.level}',
+                                              style: _t(11.0,
+                                                  color: Colors.white,
+                                                  weight: FontWeight.w700)),
+                                        ),
+                                        const SizedBox(width: 6.0),
+                                      ],
+                                      const SizedBox(width: 6.0),
+                                      Text('ผิดปกติ',
+                                          style: _t(12.0,
+                                              color: _red,
+                                              weight: FontWeight.w700)),
+                                      const SizedBox(width: 10.0),
+                                      Text('ปกติ',
+                                          style: _t(12.0,
+                                              color: _green,
+                                              weight: FontWeight.w700)),
+                                    ]),
+                                  ]),
+                            ),
+                            Switch(
+                              value: _cvd,
+                              activeThumbColor: Colors.white,
+                              activeTrackColor: _blue,
+                              onChanged: (v) => set(() => _setCvd(v)),
+                            ),
+                          ]),
+                        ),
+                        const SizedBox(height: 24.0),
+                        // ฟอนต์: แถวละฟอนต์ (แบบรายการตั้งค่า) ชื่อ + ตัวอย่างไทย/อังกฤษ/ตัวเลข ด้วยฟอนต์นั้นจริง
+                        Text('ฟอนต์',
+                            style: _t(12.0,
+                                color: _ink2, weight: FontWeight.w600)),
+                        const SizedBox(height: 10.0),
+                        Container(
+                          decoration: BoxDecoration(
+                            color: _panel,
+                            borderRadius: BorderRadius.circular(12.0),
+                            border: Border.all(color: const Color(0xFFDADCE0)),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Column(children: [
+                            for (final (i, (name, fam, fb))
+                                in _fontOpts.indexed) ...[
+                              if (i > 0)
+                                const Divider(
+                                    height: 1.0,
+                                    thickness: 1.0,
+                                    color: Color(0xFFE8EAED)),
+                              InkWell(
+                                onTap: () => set(() => _setFont(fam)),
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                      16.0, 12.0, 12.0, 12.0),
+                                  child: Row(children: [
+                                    Expanded(
+                                      child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            // แบบหน้า Google Fonts: ชื่อเล็กสีเทา · ประโยคตัวอย่างตัวใหญ่ด้วยฟอนต์นั้น
+                                            Text(name,
+                                                style: _t(12.0,
+                                                    color: _ink3,
+                                                    weight: FontWeight.w500)),
+                                            const SizedBox(height: 4.0),
+                                            Text(
+                                                'มนุษย์ทั้งหลายเกิดมามีอิสระและเสมอภาคกันในเกียรติศักดิ์และสิทธิ',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                    fontFamily: fam,
+                                                    fontFamilyFallback: fb,
+                                                    fontSize: 22.0 * _txtScale,
+                                                    height: 1.35,
+                                                    fontWeight: FontWeight.w500,
+                                                    color: _inkTitle)),
+                                          ]),
+                                    ),
+                                    AnimatedOpacity(
+                                      duration:
+                                          const Duration(milliseconds: 160),
+                                      opacity: _fontFam == fam ? 1.0 : 0.0,
+                                      child: const Icon(Icons.check_rounded,
+                                          size: 22.0, color: _blue),
+                                    ),
+                                  ]),
+                                ),
+                              ),
+                            ],
+                          ]),
+                        ),
+                        const SizedBox(height: 24.0),
+                        restoreBtn(full: false),
+                      ],
+                    ),
+                  ),
+                );
           // โครงเดียวกับหน้าคัดกรอง: แท็บแนวตั้ง แผ่นขาวของแท็บที่เลือกต่อเข้าแผงเนื้อหา
           const tabH = 78.0, tabGap = 4.0, slide = Duration(milliseconds: 260);
           const tabs = [
@@ -1630,19 +1952,20 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
             final list = ListView(
               padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 24.0),
               children: [
+                // การ์ดขาวบนพื้น EFF4F8 (กฎสีมือถือ ผู้ใช้ 2026-12-15)
                 Container(
                   clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF4F6FA),
-                    borderRadius: BorderRadius.circular(14.0),
+                    color: _panel,
+                    borderRadius: BorderRadius.circular(20.0),
                   ),
                   child: Column(children: [
-                    for (final (j, (i, _, filled, t)) in menu.indexed) ...[
+                    for (final (j, (i, outline, _, t)) in menu.indexed) ...[
                       if (j > 0)
                         const Divider(
                             height: 0.5,
                             thickness: 0.5,
-                            indent: 64.0,
+                            indent: 60.0,
                             color: _line),
                       InkWell(
                         onTap: () {
@@ -1653,8 +1976,12 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 12.0, vertical: 10.0),
                           child: Row(children: [
-                            _McGIcon(filled,
-                                size: 40.0, navy: true, backing: false),
+                            // ไอคอนเส้นสีดำ ไม่มีวงกลมล้อม (ผู้ใช้ 2026-12-15 "ไอคอนไม่ต้องมีวงกลมล้อม"
+                            // แล้ว "เอาสีดำ outline") แบบแถวรายการในแผ่นบัญชี
+                            SizedBox(
+                                width: 36.0,
+                                child: Icon(outline,
+                                    size: 24.0, color: _inkTitle)),
                             const SizedBox(width: 12.0),
                             Expanded(
                               child: Text(t,
@@ -1686,7 +2013,8 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                 if (!did) set(() => tab = -1);
               },
               child: Material(
-                color: _panel,
+                // ทุกหน้าในตั้งค่ามือถือพื้น EFF4F8 การ์ดขาว (กฎสีมือถือ ผู้ใช้ 2026-12-15)
+                color: _phBg,
                 child: SafeArea(
                   bottom: false,
                   child: Column(children: [

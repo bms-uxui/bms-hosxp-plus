@@ -261,6 +261,11 @@ extension _FeaturesPatientF9DrawerPart on _ErFlowHomeWidgetState {
     ];
     final pg = _f9Page.clamp(0, 3);
     final intro = pg == 0;
+    // มือถือ: พื้นแผ่น EFF4F8 · surface (การ์ด/แผง) ขาว (ผู้ใช้ 2026-12-15 "EFF4F8 as bg FFFFFF as surface")
+    // ของที่ซ้อนในแผงขาว (ไทล์ แถวที่เลือก) = ขาว + เส้นขอบ 0.5 แบบ nested card
+    final phone = _ptPhone;
+    const phBg = Color(0xFFEFF4F8);
+    const nestLine = Color(0xFFDADCE0);
     void go(int i) {
       HapticFeedback.selectionClick();
       setState(() {
@@ -353,15 +358,18 @@ extension _FeaturesPatientF9DrawerPart on _ErFlowHomeWidgetState {
         );
     Widget fadePanel(Widget child) => Container(
           padding: const EdgeInsets.all(12.0),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [_panelSoft, _panel],
-              stops: [0.25, 1.0],
-            ),
-            borderRadius: BorderRadius.circular(16.0),
-          ),
+          decoration: phone
+              ? BoxDecoration(
+                  color: _panel, borderRadius: BorderRadius.circular(16.0))
+              : BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [_panelSoft, _panel],
+                    stops: [0.25, 1.0],
+                  ),
+                  borderRadius: BorderRadius.circular(16.0),
+                ),
           child: child,
         );
     // ไทล์: เลือกแล้ว = พื้นกรมท่าทึบ ไอคอน/ชื่อขาว + ✓ ท้ายปุ่ม (ไม่มีเส้นขอบ)
@@ -385,6 +393,10 @@ extension _FeaturesPatientF9DrawerPart on _ErFlowHomeWidgetState {
                   decoration: BoxDecoration(
                     color: Color.lerp(_panel, _blue, v),
                     borderRadius: BorderRadius.circular(14.0),
+                    border: phone
+                        ? Border.all(
+                            color: Color.lerp(nestLine, _blue, v)!, width: 0.5)
+                        : null,
                   ),
                   child: Row(children: [
                     Container(
@@ -430,7 +442,9 @@ extension _FeaturesPatientF9DrawerPart on _ErFlowHomeWidgetState {
           decoration: BoxDecoration(
             color: _panel,
             borderRadius: BorderRadius.circular(16.0),
-            border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+            border: phone
+                ? null
+                : Border.all(color: const Color(0xFFDADCE0), width: 0.5),
           ),
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch, children: kids),
@@ -577,6 +591,13 @@ extension _FeaturesPatientF9DrawerPart on _ErFlowHomeWidgetState {
                                 ? _panel
                                 : _panel.withValues(alpha: 0.0),
                             borderRadius: BorderRadius.circular(14.0),
+                            border: phone
+                                ? Border.all(
+                                    color: k == sel
+                                        ? nestLine
+                                        : nestLine.withValues(alpha: 0.0),
+                                    width: 0.5)
+                                : null,
                           ),
                           child: Row(children: [
                             Expanded(
@@ -684,6 +705,9 @@ extension _FeaturesPatientF9DrawerPart on _ErFlowHomeWidgetState {
                     : BoxDecoration(
                         color: _panel,
                         borderRadius: BorderRadius.circular(14.0),
+                        border: phone
+                            ? Border.all(color: nestLine, width: 0.5)
+                            : null,
                       ),
                 child: Row(children: [
                   Container(
@@ -786,7 +810,7 @@ extension _FeaturesPatientF9DrawerPart on _ErFlowHomeWidgetState {
       padding: EdgeInsets.fromLTRB(18.0, _f9Collapsed ? 12.0 : 16.0, 18.0, 0.0),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: _panelSoft,
+        color: phone ? _panel : _panelSoft,
         borderRadius: BorderRadius.circular(20.0),
       ),
       // ย่อแล้วคำอธิบายล้นความสูงการ์ด (จางหาย + ถูกตัด) ไม่ให้ขึ้นแถบ overflow
@@ -866,21 +890,26 @@ extension _FeaturesPatientF9DrawerPart on _ErFlowHomeWidgetState {
         ]);
 
     // ลิ้นชักเต็มสูงขอบขวา (พื้นขาว เส้นซ้าย + เงา แบบลิ้นชักอื่นของหน้าผู้ป่วย)
+    // มือถือ = bottom sheet เต็มกว้าง มุมบนมน 24 เงาขึ้นบน · ขอบข้าง 16 เท่าหน้าอื่นบนมือถือ
     final panel = Container(
-      width: 440.0,
+      width: phone ? double.infinity : 440.0,
       decoration: BoxDecoration(
-        color: _panel,
-        border: const Border(left: BorderSide(color: _line)),
+        color: phone ? phBg : _panel,
+        borderRadius: phone
+            ? const BorderRadius.vertical(top: Radius.circular(24.0))
+            : null,
+        border: phone ? null : const Border(left: BorderSide(color: _line)),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.10),
             blurRadius: 24.0,
-            offset: const Offset(-6, 0),
+            offset: phone ? const Offset(0, -6) : const Offset(-6, 0),
           ),
         ],
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20.0, 20.0, 20.0, 0.0),
+        padding: EdgeInsets.fromLTRB(
+            phone ? 16.0 : 20.0, phone ? 16.0 : 20.0, phone ? 16.0 : 20.0, 0.0),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           stack(),
@@ -907,8 +936,9 @@ extension _FeaturesPatientF9DrawerPart on _ErFlowHomeWidgetState {
                     // หน้าแนะนำ: รายการสิ่งที่ต้องตรวจ ชุดเดียวกับหน้าแนะนำของ workflow
                     ? ListView(
                         key: ValueKey('f9-intro-$_f9Gen'),
-                        padding:
-                            const EdgeInsets.fromLTRB(4.0, 8.0, 4.0, 100.0),
+                        // มือถือ: ชิดขอบเดียวกับการ์ดหัว (16)
+                        padding: EdgeInsets.fromLTRB(
+                            phone ? 0.0 : 4.0, 8.0, phone ? 0.0 : 4.0, 100.0),
                         children: [
                           _stepIntroList(
                               [for (final (n, d, _) in steps) (n, d)])
@@ -939,7 +969,14 @@ extension _FeaturesPatientF9DrawerPart on _ErFlowHomeWidgetState {
                       ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(0.0, 8.0, 0.0, 28.0),
+                // มือถือ: เว้นพ้นแถบ home ของเครื่อง
+                padding: EdgeInsets.fromLTRB(
+                    0.0,
+                    8.0,
+                    0.0,
+                    phone
+                        ? math.max(16.0, MediaQuery.paddingOf(context).bottom)
+                        : 28.0),
                 child: Row(children: [
                   // หน้าแนะนำ = ปิดลิ้นชัก (×) · หน้าตรวจ = ย้อนกลับ (ปุ่มกลมชุดเดียวกับ footer workflow)
                   intro
@@ -972,8 +1009,8 @@ extension _FeaturesPatientF9DrawerPart on _ErFlowHomeWidgetState {
         ]),
       ),
     );
-    // หน้าสำเร็จสีเขียวทับทั้งลิ้นชักหลังยืนยัน
-    return Stack(children: [
+    // หน้าสำเร็จสีเขียวทับทั้งลิ้นชักหลังยืนยัน (มือถือ: ตัดตามมุมบนมนของแผ่น)
+    final all = Stack(children: [
       panel,
       if (_f9Sent != null)
         Positioned.fill(
@@ -987,6 +1024,12 @@ extension _FeaturesPatientF9DrawerPart on _ErFlowHomeWidgetState {
           ),
         ),
     ]);
+    return phone
+        ? ClipRRect(
+            borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(24.0)),
+            child: all)
+        : all;
   }
 }
 

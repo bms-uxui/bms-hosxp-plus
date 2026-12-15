@@ -1277,21 +1277,28 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
     String val(String s) => s.trim().isEmpty ? '-' : s.trim();
 
     // การ์ดข้อความยาว: ชุดเดียวกับการ์ดข้อความของหน้าอุบัติเหตุ (เต็มความกว้าง)
+    // มือถือ: ไม่มีการ์ดครอบ หัวข้อ + เนื้อหา คั่นด้วยเส้นบน (ผู้ใช้ 2026-12-14 ทำ Observe ต่อ)
     Widget textCard(String name, List<Widget> kids) => Padding(
-          padding: const EdgeInsets.only(bottom: 12.0),
+          padding: EdgeInsets.only(bottom: _ptPhone ? 4.0 : 12.0),
           child: Container(
-            padding: const EdgeInsets.fromLTRB(20.0, 14.0, 16.0, 14.0),
-            decoration: BoxDecoration(
-              color: _panel,
-              borderRadius: BorderRadius.circular(16.0),
-              border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
-            ),
+            padding: _ptPhone
+                ? const EdgeInsets.symmetric(vertical: 14.0)
+                : const EdgeInsets.fromLTRB(20.0, 14.0, 16.0, 14.0),
+            decoration: _ptPhone
+                ? const BoxDecoration(
+                    border: Border(top: BorderSide(color: _line, width: 0.5)))
+                : BoxDecoration(
+                    color: _panel,
+                    borderRadius: BorderRadius.circular(16.0),
+                    border:
+                        Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+                  ),
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(name,
-                      style:
-                          _t(16.0, color: _inkTitle, weight: FontWeight.w700)),
+                      style: _t(_ptPhone ? 17.0 : 16.0,
+                          color: _inkTitle, weight: FontWeight.w700)),
                   const SizedBox(height: 8.0),
                   ...kids,
                 ]),
@@ -1327,10 +1334,70 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
       at: o == null ? '' : _fmtDateTime(o.at),
       empty: o == null && (_obsDrafts[p.hn]?.plan.isEmpty ?? true),
       emptyTitle: 'ยังไม่ได้เริ่มสังเกตอาการ',
-      emptySub: 'เริ่มได้ที่เมนู Observe ทางขวา\nรอบประเมินและกิจกรรมจะแสดงที่นี่',
+      // มือถือ: ไม่มีแผงขวา = ไม่บอกตำแหน่งเมนู
+      emptySub: _ptPhone
+          ? 'รอบประเมินและกิจกรรมจะแสดงที่นี่\nเมื่อเริ่มสังเกตอาการ'
+          : 'เริ่มได้ที่เมนู Observe ทางขวา\nรอบประเมินและกิจกรรมจะแสดงที่นี่',
+      // มือถือ: แท็บแบบ CC/HPI ใต้หัว (แทนแฟ้มแท็บ) · เนื้อหาแท็บวางตรงบนพื้นขาว
+      // ยังไม่มีข้อมูล = ไม่มีแถบแท็บ (หน้าว่างอย่างเดียว)
+      below: !_ptPhone ||
+              (o == null && (_obsDrafts[p.hn]?.plan.isEmpty ?? true))
+          ? null
+          : Transform.translate(
+              offset: const Offset(-16.0, 0.0),
+              child: SizedBox(
+                width: MediaQuery.sizeOf(context).width,
+                child: Row(children: [
+                  for (final (i, label) in [
+                    'สังเกตอาการ${(_obsDrafts[p.hn]?.plan.length ?? 0) > 0 ? ' ${_obsDrafts[p.hn]!.plan.length}' : ''}',
+                    'วินิจฉัย${ndx.isNotEmpty ? ' ${ndx.length}' : ''}',
+                  ].indexed)
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          if (_obsFolderTab == i) return;
+                          HapticFeedback.selectionClick();
+                          setState(() => _obsFolderTab = i);
+                        },
+                        child: SizedBox(
+                          height: 48.0,
+                          child: Column(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                Text(label,
+                                    maxLines: 1,
+                                    style: _t(15.0,
+                                        color: _obsFolderTab == i
+                                            ? _inkTitle
+                                            : _ink3,
+                                        weight: _obsFolderTab == i
+                                            ? FontWeight.w700
+                                            : FontWeight.w500)),
+                                const SizedBox(height: 12.0),
+                                AnimatedContainer(
+                                  duration: const Duration(milliseconds: 200),
+                                  height: 2.5,
+                                  color: _obsFolderTab == i
+                                      ? _blue
+                                      : Colors.transparent,
+                                ),
+                              ]),
+                        ),
+                      ),
+                    ),
+                ]),
+              ),
+            ),
       extra: [
         // แฟ้มแท็บแบบประวัติคำสั่งแพทย์ (One Day | Continuation): สังเกตอาการ | วินิจฉัย (ตามเมนูย่อยในรางขวา)
-        _soDeckFolder([
+        // มือถือ: เนื้อหาแท็บที่เลือกอย่างเดียว (แถบแท็บอยู่ใต้หัวแล้ว)
+        (_ptPhone
+                ? (List<(String, int?, Widget Function())> t,
+                        {Map<String, double>? prog,
+                        (int Function(), void Function(int))? tab}) =>
+                    t[_obsFolderTab.clamp(0, t.length - 1)].$3()
+                : _soDeckFolder)([
           (
             'สังเกตอาการ',
             _obsDrafts[p.hn]?.plan.length,
@@ -1342,7 +1409,7 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
                       if (o == null)
                         textCard('บันทึกสังเกตอาการ', [
                           body(
-                              canKey
+                              canKey && !_ptPhone
                                   ? 'ยังไม่มีบันทึก กรอกได้ที่เมนู Observe ด้านขวา'
                                   : 'ยังไม่มีบันทึกสังเกตอาการ',
                               color: _ink3),

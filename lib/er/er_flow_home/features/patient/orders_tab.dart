@@ -53,6 +53,22 @@ mixin _FeaturesPatientOrdersTabState on State<ErFlowHomeWidget> {
   /// หน้าย่อย "เลือกชุด" ของขั้น Order Set เปิดอยู่
   bool _soPickOpen = false;
 
+  /// มือถือ: แผ่นเลือกเทมเพลตแบบ bottom sheet เปิดอยู่ (แทนหน้าย่อย)
+  bool _soTplSheet = false;
+
+  /// รอบการเปิดแผ่น (เปลี่ยน = แผ่นใหม่พร้อมตัวคุมใหม่ เริ่มความสูงตั้งต้นเสมอ)
+  int _soSheetGen = 0;
+
+  /// มือถือ: หน้ารายละเอียดในแผ่นตะกร้าที่ขยายแผ่นเต็มไปแล้ว (ขยายครั้งเดียวต่อการเข้า)
+  String? _soCartExpandedFor;
+
+  /// มือถือ: แฟ้มที่ดูในแผ่นคำสั่งที่เลือก 1 One Day · 2 Continuation (ชิปแยก ผู้ใช้ 2026-12-15)
+  int _soCartFolder = 1;
+
+  /// มือถือ: แผ่นตะกร้าคำสั่ง (เปิดจากปุ่มลอยตะกร้า)
+  bool _soCartOpen = false;
+  int _soCartGen = 0;
+
   /// ชุดที่กาง/หุบรายละเอียดเอง (ค่าเริ่ม: ชุดที่ใช้อยู่กาง ชุดอื่นหุบ)
   final Map<String, bool> _soPickExpand = {};
 
@@ -289,7 +305,14 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
         if (mounted) setState(() => _detailTab = 3);
       });
     }
-    if (_soPickOpen) return [_soPickPage()];
+    if (_soPickOpen && _ptPhone) {
+      // มือถือเลือกเทมเพลตใน bottom sheet แทนหน้าย่อย (หน้าเลือกชุดมีได้ที่เดียว GlobalKey ไม่ซ้ำ)
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _soPickOpen) setState(() => _soPickOpen = false);
+      });
+    } else if (_soPickOpen) {
+      return [_soPickPage()];
+    }
     // เคสที่ยังไม่เคยสั่ง: ล้างใบติ๊กตัวอย่างที่ค้างจากเคสอื่นก่อนเริ่ม
     if (!_soStarted && (_orderPicked.isNotEmpty || _soPnPick.isNotEmpty)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -308,15 +331,728 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
 
   /// หน้าย่อยเลือกชุดเปิดอยู่ (หัวแผง = breadcrumb · footer ย้อนกลับ)
   bool get _soPickNested =>
+      !_ptPhone &&
       (_soPickOpen || _soEdit != null) &&
       _speechOpen &&
       _steps[_speechStep].$2 == 'สั่งการรักษา';
 
   void _soPickEnter() {
     HapticFeedback.selectionClick();
+    // มือถือ: เลือกเทมเพลตเป็น bottom sheet (ผู้ใช้ 2026-12-15 "หน้าเลือก template order set เปลี่ยนเป็น bottom sheet")
+    if (_ptPhone) {
+      setState(() {
+        _soSheetGen++;
+        _soTplSheet = true;
+        _soPickFocus = false;
+      });
+      return;
+    }
     setState(() {
       _formFwd = true;
       _soPickOpen = true;
+    });
+  }
+
+  void _soPickSheetClose() {
+    if (!_soTplSheet) return;
+    setState(() {
+      _soTplSheet = false;
+      _soPickFocus = false;
+    });
+  }
+
+  /// มือถือ: แผ่นเลือกเทมเพลต (ชุดคำสั่ง) แบบ bottom sheet เต็มกว้าง (แบบแผ่นส่งต่อ F9)
+  /// เปิดมาครึ่งจอก่อน (ผู้ใช้ 2026-12-15 "แสดงมาแค่ครึ่งก่อน") ลากหัวแผ่น/เลื่อนรายการขึ้น = ขยายเต็ม
+  /// ลากลงต่ำกว่าครึ่ง / แตะพื้นหลัง = ปิด · พื้น EFF4F8 การ์ดชุดสีขาว · เนื้อหา = หน้าเลือกชุดเดิม (_soPickPage)
+  /// เลือกชุดแล้ว = ปุ่ม footer "ใช้ชุด <ชื่อชุด>" (= ถัดไป ของแท็บเล็ต) ลอยล่างแผ่น เนื้อหาใต้ปุ่มจางลง (ผู้ใช้ 2026-12-15 "กดเลือกชุดแล้วให้มี footer button")
+  Widget _soPickSheetPanel() {
+    final inset = MediaQuery.paddingOf(context).bottom;
+    final picked = _soSetPicked.contains(_caseP().hn);
+    const footH = 52.0 + 12.0 + 24.0;
+    return _PtSheetHost(
+        key: ValueKey('so-sheet-$_soSheetGen'),
+        builder: (dc) => LayoutBuilder(builder: (context, box) {
+              final h = box.maxHeight;
+              void dragEnd(DragEndDetails d) {
+                if (!dc.isAttached) return;
+                final v = d.primaryVelocity ?? 0.0;
+                final at = dc.size;
+                if (v > 900.0 || at < 0.3) {
+                  _soPickSheetClose();
+                  return;
+                }
+                dc.animateTo(v < -700.0 || at > 0.75 ? 1.0 : 0.5,
+                    duration: const Duration(milliseconds: 260),
+                    curve: Curves.easeOutCubic);
+              }
+
+              return NotificationListener<DraggableScrollableNotification>(
+                // ปัด/เลื่อนลงจนแผ่นเหลือน้อย = ปิด
+                onNotification: (n) {
+                  if (n.extent < 0.18 && _soTplSheet) _soPickSheetClose();
+                  return false;
+                },
+                child: DraggableScrollableSheet(
+                  controller: dc,
+                  initialChildSize: 0.5,
+                  minChildSize: 0.0,
+                  maxChildSize: 1.0,
+                  snap: true,
+                  snapSizes: const [0.5],
+                  builder: (context, sc) => ClipRRect(
+                    borderRadius:
+                        const BorderRadius.vertical(top: Radius.circular(24.0)),
+                    // พื้นแผ่นไล่จาก EFF4F8 ลงเป็นขาวด้านล่าง (ผู้ใช้ 2026-12-15 "bottom sheet เอาให้มันไล่สู่ล่างขาว")
+                    child: DecoratedBox(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0xFFEFF4F8), Colors.white],
+                          stops: [0.35, 1.0],
+                        ),
+                      ),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // หัวแผ่น: ขีดจับ + ชื่อ · ลากขึ้น/ลงคุมความสูงแผ่น
+                            GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onVerticalDragUpdate: (d) {
+                                if (!dc.isAttached || h <= 0.0) return;
+                                dc.jumpTo(
+                                    (dc.size - d.delta.dy / h).clamp(0.0, 1.0));
+                              },
+                              onVerticalDragEnd: dragEnd,
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                    20.0, 8.0, 20.0, 12.0),
+                                child: Column(children: [
+                                  Container(
+                                    width: 36.0,
+                                    height: 4.0,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFDADCE0),
+                                      borderRadius:
+                                          BorderRadius.circular(100.0),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12.0),
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Text('เทมเพลต',
+                                        style: _t(18.0,
+                                            color: _inkTitle,
+                                            weight: FontWeight.w500)),
+                                  ),
+                                ]),
+                              ),
+                            ),
+                            Expanded(
+                              child: Stack(children: [
+                                Positioned.fill(
+                                  // กฎ footer มือถือ: เนื้อหาใต้ปุ่มโปร่งลง 50% → 20% (เห็นว่ามีต่อ ไม่ตัดแข็ง)
+                                  child: ShaderMask(
+                                    blendMode: BlendMode.dstIn,
+                                    shaderCallback: (r) {
+                                      final rh = r.height;
+                                      double at(double px) =>
+                                          (1.0 - px / rh).clamp(0.0, 1.0);
+                                      return LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: const [
+                                          Colors.white,
+                                          Colors.white,
+                                          Color(0x80FFFFFF),
+                                          Color(0x33FFFFFF),
+                                        ],
+                                        stops: [
+                                          0.0,
+                                          picked
+                                              ? at(footH + inset + 16.0)
+                                              : 1.0,
+                                          picked
+                                              ? at(22.0 + inset + 12.0)
+                                              : 1.0,
+                                          1.0,
+                                        ],
+                                      ).createShader(r);
+                                    },
+                                    child: SingleChildScrollView(
+                                      controller: sc,
+                                      padding: EdgeInsets.fromLTRB(
+                                          16.0,
+                                          4.0,
+                                          16.0,
+                                          inset +
+                                              (picked ? footH + 8.0 : 24.0)),
+                                      child: _soPickPage(),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  left: 20.0,
+                                  right: 20.0,
+                                  bottom: 12.0 + inset,
+                                  child: IgnorePointer(
+                                    ignoring: !picked,
+                                    child: AnimatedSlide(
+                                      offset: picked
+                                          ? Offset.zero
+                                          : const Offset(0.0, 0.6),
+                                      duration:
+                                          const Duration(milliseconds: 240),
+                                      curve: Curves.easeOutCubic,
+                                      child: AnimatedOpacity(
+                                        opacity: picked ? 1.0 : 0.0,
+                                        duration:
+                                            const Duration(milliseconds: 200),
+                                        // บอกชื่อชุด (ผู้ใช้ 2026-12-15 "ใช้ชุดนี้ บอกชื่อชุดด้วย") · ยาวเกิน = ตัด …
+                                        child: _navBtn(
+                                            'ใช้ชุด ${_setName(_template)}',
+                                            Icons.chevron_right_rounded, () {
+                                          HapticFeedback.selectionClick();
+                                          // แบบปุ่ม "ถัดไป" ของหน้าเทมเพลตบนแท็บเล็ต: ไปหน้าแฟ้มของชุด (ติ๊กรายการลงตะกร้า)
+                                          _soAfterPick();
+                                        }, trailing: true),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ]),
+                            ),
+                          ]),
+                    ),
+                  ),
+                ),
+              );
+            }));
+  }
+
+  /// ไปต่อหลังเลือกชุด / สั่งเอง / สั่งต่อจากคำสั่งเดิม = หน้าแฟ้มถัดไป (ติ๊กรายการลงตะกร้า) ทั้งแท็บเล็ตและมือถือ
+  void _soAfterPick() {
+    final seq = _uiSeq;
+    _pageGo(seq, _pageAt(seq) + 1);
+  }
+
+  /// รายการในตะกร้า (มือถือ) = รายการที่ติ๊กของชุดที่ใช้อยู่ ไม่รวมหัวข้อ Progress Note (หน้าประเมิน)
+  List<_SoDeckItem> _soCartItems() => _soSetPicked.contains(_caseP().hn)
+      ? [
+          for (final x in _soDeckItems())
+            if (x.section != 'Progress Note') x
+        ]
+      : const <_SoDeckItem>[];
+
+  /// มือถือ: ปุ่มตะกร้าคำสั่งข้างปุ่ม "ถัดไป" ใน footer (ผู้ใช้ 2026-12-15 "ตะกร้าเป็นเหมือน FAB"
+  /// แล้ว "เอาเป็นปุ่มข้าง ๆ ปุ่มถัดไปสิ") · ติ๊กรายการในใบ = ลงตะกร้า (ตัวเลขเด้ง)
+  /// แตะ = แผ่นตะกร้า แล้วแตะรายการเพื่อกรอกรายละเอียด
+  Widget _soCartFootBtn() {
+    final n = _soCartItems().length;
+    // คีย์ = จุดยึดกล่องคำแนะนำครั้งแรก (_SoTipLayer) · ไม่มีเอฟเฟกต์เรืองแสงแล้ว
+    // (ผู้ใช้ 2026-12-15 "ไม่เอาละ เอาเป็นครั้งแรกของการ add item ให้ขึ้น overlay tooltip แนะนำ")
+    return KeyedSubtree(
+      key: _soCartBtnKey,
+      child: SizedBox.square(
+        dimension: 52.0,
+        child: Stack(children: [
+          // ไอคอนคำสั่งแพทย์ชุดเดียวกับเมนูผู้ป่วย (ผู้ใช้ 2026-12-15 "ไม่เอาไอคอนตะกร้า")
+          // คำบนจอไม่ใช้คำว่า "ตะกร้า" (ผู้ใช้ 2026-12-15) = "คำสั่งที่เลือก"
+          _wfIconBtn(
+              Icons.assignment_outlined, 'คำสั่งที่เลือก', _soCartOpenSheet),
+          if (n > 0)
+            Positioned(
+              top: 0.0,
+              right: 0.0,
+              child: IgnorePointer(
+                // จำนวนรายการ: นับขึ้น/ลงแบบหมุนตัวเลข (ผู้ใช้ 2026-12-15 "transition แบบ count up down")
+                child: _SoCountBadge(
+                  n,
+                  style: _t(11.0, color: Colors.white, weight: FontWeight.w500)
+                      .copyWith(height: 1.0),
+                ),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  /// เพิ่มรายการลงคำสั่งที่เลือกครั้งแรกในเครื่องนี้ (มือถือ): กล่องคำแนะนำชี้ปุ่มคำสั่งที่เลือกข้าง "ถัดไป"
+  /// ครั้งต่อไปไม่ขึ้นอีก (จำในเครื่อง) · แตะตรงไหนก็ปิด
+  void _soCartBump() {
+    if (!_ptPhone || _soTipChecked) return;
+    _soTipChecked = true;
+    () async {
+      try {
+        final p = await SharedPreferences.getInstance();
+        if (p.getBool(_soTipPref) ?? false) return;
+        await p.setBool(_soTipPref, true);
+      } catch (_) {
+        return;
+      }
+      // รอให้ตัวเลขบนปุ่มขึ้นก่อน แล้วค่อยชี้
+      await Future<void>.delayed(const Duration(milliseconds: 280));
+      if (!mounted) return;
+      _soTipShow.value = true;
+    }();
+  }
+
+  void _soCartOpenSheet() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _soCartGen++;
+      _soCartOpen = true;
+    });
+  }
+
+  /// ปิดแผ่นตะกร้า (จากหน้าไหนก็ได้): ค่าที่กรอกยังอยู่
+  void _soCartClose() {
+    if (!_soCartOpen) return;
+    _ftCommit?.call();
+    setState(() {
+      _soCartOpen = false;
+      _formFwd = false;
+      _soEdit = null;
+    });
+  }
+
+  /// มือถือ: แผ่นตะกร้าคำสั่ง (เปิดครึ่งจอ ลากขยายเต็มได้) แผ่นเดียวสองหน้า:
+  /// หน้ารายการ = แยกหมวด แต่ละแถวบอกสถานะ · แตะแถว = เข้าหน้ารายละเอียดของรายการนั้นในแผ่นเดิม
+  /// (ผู้ใช้ 2026-12-15 "กดแล้วให้เข้าไปเป็นอีกหน้าของ bottomsheet ห้ามทำหน้าซ้อนกัน")
+  /// หน้ารายละเอียด = ← กลับตะกร้า · ฟอร์มเดิม (_soEditPage) · ปุ่มยืนยันคำสั่งนี้ (ยืนยันแล้วกลับหน้ารายการ)
+  Widget _soCartSheetPanel() {
+    final inset = MediaQuery.paddingOf(context).bottom;
+    final items = _soCartItems();
+    final left = items.where((x) => !_soDone.contains(x.id)).length;
+    // ชิปแยกแฟ้ม One Day / Continuation · แฟ้มที่เลือกว่างแต่อีกแฟ้มมี = แสดงแฟ้มที่มี
+    final oneDay = [
+      for (final x in items)
+        if (x.section == 'One Day') x
+    ];
+    final cont = [
+      for (final x in items)
+        if (x.section != 'One Day') x
+    ];
+    var tab = _soCartFolder;
+    if (tab == 1 && oneDay.isEmpty && cont.isNotEmpty) tab = 2;
+    if (tab == 2 && cont.isEmpty && oneDay.isNotEmpty) tab = 1;
+    final shown = tab == 1 ? oneDay : cont;
+    Widget chip(int id, String label, int n) {
+      final on = tab == id;
+      return _Press(
+        radius: 100.0,
+        child: GestureDetector(
+          onTap: () {
+            if (on) return;
+            HapticFeedback.selectionClick();
+            setState(() => _soCartFolder = id);
+          },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            height: 36.0,
+            padding: const EdgeInsets.symmetric(horizontal: 14.0),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? const Color(0xFFE2EAF8) : _panel,
+              borderRadius: BorderRadius.circular(100.0),
+              border: on
+                  ? null
+                  : Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+            ),
+            child: Text('$label ($n)',
+                style: _t(14.0,
+                    color: on ? _blue : _ink2, weight: FontWeight.w500)),
+          ),
+        ),
+      );
+    }
+
+    final eid = _soEdit;
+    final it = eid == null
+        ? null
+        : _soDeckItems().where((x) => x.id == eid).firstOrNull;
+    final detail = it != null;
+    const footH = 52.0 + 12.0 + 24.0;
+    // ภาพหมวดชุดเดียวกับแผ่นเทมเพลต
+    String artOf(String cat) => switch (cat) {
+          'Medication' => 'assets/images/er_os_med.png',
+          'Lab' => 'assets/images/er_os_lab.png',
+          'X-ray' => 'assets/images/er_os_xray.png',
+          'Procedure' => 'assets/images/er_os_proc_cap.png',
+          _ => 'assets/images/er_os_other.png',
+        };
+    // แถว (ผู้ใช้ 2026-12-15 "ไม่เลิศ อ่านยาก"): ภาพหมวดซ้าย · ชื่อตัวใหญ่เข้ม · บรรทัดรองวลีเดียว
+    // (รายละเอียดในใบ ตามด้วยแฟ้มในวงเล็บ) · ระบุแล้ว = ติ๊กเขียวขวา · ยังไม่ระบุ = ›
+    Widget row(_SoDeckItem it) {
+      final done = _soDone.contains(it.id);
+      final name = it.cat == 'Lab' ? _soLabFormOf(it) : it.name;
+      // แฟ้มบอกด้วยชิปด้านบนแล้ว บรรทัดรอง = รายละเอียดในใบอย่างเดียว (ไม่มี = ไม่แสดง)
+      final sub = it.detail;
+      return InkWell(
+        onTap: () => _soEditOpen(it.id),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12.0, 14.0, 10.0, 14.0),
+          child: Row(children: [
+            Image.asset(artOf(it.cat),
+                width: 30.0, height: 30.0, filterQuality: FilterQuality.medium),
+            const SizedBox(width: 12.0),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: _t(16.0,
+                            color: _inkTitle, weight: FontWeight.w500)),
+                    if (sub.isNotEmpty) ...[
+                      const SizedBox(height: 2.0),
+                      Text(sub,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _t(14.0, color: _ink2)),
+                    ],
+                  ]),
+            ),
+            const SizedBox(width: 8.0),
+            done
+                ? const SizedBox(
+                    width: 24.0,
+                    height: 24.0,
+                    child: FittedBox(child: _SoStatusCoin.done()))
+                : const Icon(Icons.chevron_right_rounded,
+                    size: 24.0, color: _ink2),
+          ]),
+        ),
+      );
+    }
+
+    // ส่วนล่างหัวแผ่น: หน้ารายการ = ชื่อ + สถานะ · หน้ารายละเอียด = ปุ่มกลับตะกร้า
+    final headBody = detail
+        ? Row(children: [
+            _Press(
+              radius: 100.0,
+              child: GestureDetector(
+                onTap: _soItemSheetClose,
+                child: Container(
+                  width: 40.0,
+                  height: 40.0,
+                  decoration: BoxDecoration(
+                    color: _panel,
+                    shape: BoxShape.circle,
+                    border:
+                        Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+                  ),
+                  child: const Icon(Icons.arrow_back_rounded,
+                      size: 22.0, color: _inkTitle),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12.0),
+            Text('คำสั่งที่เลือก',
+                style: _t(16.0, color: _inkTitle, weight: FontWeight.w500)),
+          ])
+        // หน้ารายการ: ชื่อแผ่น + สถานะบรรทัดเดียว + ชิปแยกแฟ้ม (ผู้ใช้ 2026-12-15 "ไม่เลิศ อ่านยาก")
+        // ภาพใบคำสั่งแบบภาพหัวการ์ด: หันอีกด้าน ใหญ่ ล้นมุมขวาบนอยู่หลังตัวหนังสือ ล่างจางหาย
+        // (ผู้ใช้ 2026-12-15 "เอารูปประกอบนี้มาใส่" → "แทบมองไม่เห็น" → "หันอีกด้าน ใหญ่ ๆ และ bottom opacity จาง")
+        : Stack(clipBehavior: Clip.none, children: [
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('คำสั่งที่เลือก',
+                  style: _t(20.0, color: _inkTitle, weight: FontWeight.w500)),
+              if (items.isNotEmpty) ...[
+                const SizedBox(height: 2.0),
+                Text(
+                    left == 0
+                        ? 'ระบุรายละเอียดครบ ${items.length} รายการ'
+                        : 'ระบุแล้ว ${items.length - left} จาก ${items.length} รายการ',
+                    style: _t(14.0, color: _ink2)),
+                // ชิปแยกแฟ้ม (ผู้ใช้ 2026-12-15 "ทำ chip ไว้แยก one day / con")
+                const SizedBox(height: 14.0),
+                Row(children: [
+                  chip(1, 'One Day', oneDay.length),
+                  const SizedBox(width: 8.0),
+                  chip(2, 'Continuation', cont.length),
+                ]),
+              ],
+            ]),
+          ]);
+    return _PtSheetHost(
+        key: ValueKey('so-cart-$_soCartGen'),
+        builder: (dc) => LayoutBuilder(builder: (context, box) {
+              final h = box.maxHeight;
+              // เข้าหน้ารายละเอียด = ขยายแผ่นเต็ม (ฟอร์มยาว) ครั้งเดียวต่อการเข้า
+              if (detail && _soCartExpandedFor != eid) {
+                _soCartExpandedFor = eid;
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (dc.isAttached && dc.size < 0.99) {
+                    dc.animateTo(1.0,
+                        duration: const Duration(milliseconds: 280),
+                        curve: Curves.easeOutCubic);
+                  }
+                });
+              } else if (!detail) {
+                _soCartExpandedFor = null;
+              }
+              void dragEnd(DragEndDetails d) {
+                if (!dc.isAttached) return;
+                final v = d.primaryVelocity ?? 0.0;
+                final at = dc.size;
+                if (v > 900.0 || at < 0.3) {
+                  _soCartClose();
+                  return;
+                }
+                dc.animateTo(v < -700.0 || at > 0.8 ? 1.0 : 0.6,
+                    duration: const Duration(milliseconds: 260),
+                    curve: Curves.easeOutCubic);
+              }
+
+              // เนื้อหาแต่ละหน้า: สร้างใหม่ตอนสลับหน้า (มีตัวเลื่อนตัวเดียวผูกกับแผ่นเสมอ)
+              // เข้า = เลื่อนเข้าจากขวา · กลับ = เลื่อนเข้าจากซ้าย
+              Widget page(ScrollController sc) => TweenAnimationBuilder<double>(
+                    key: ValueKey(detail ? 'd-$eid' : 'list'),
+                    tween: Tween(begin: 0.0, end: 1.0),
+                    duration: const Duration(milliseconds: 260),
+                    curve: Curves.easeOutCubic,
+                    builder: (context, t, child) => Opacity(
+                      opacity: t,
+                      child: Transform.translate(
+                          offset:
+                              Offset((1.0 - t) * (detail ? 48.0 : -48.0), 0.0),
+                          child: child),
+                    ),
+                    child: detail
+                        ? Stack(children: [
+                            Positioned.fill(
+                              // กฎ footer มือถือ: เนื้อหาใต้ปุ่มโปร่งลง 50% → 20%
+                              child: ShaderMask(
+                                blendMode: BlendMode.dstIn,
+                                shaderCallback: (r) {
+                                  final rh = r.height;
+                                  double at(double px) =>
+                                      (1.0 - px / rh).clamp(0.0, 1.0);
+                                  return LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: const [
+                                      Colors.white,
+                                      Colors.white,
+                                      Color(0x80FFFFFF),
+                                      Color(0x33FFFFFF),
+                                    ],
+                                    stops: [
+                                      0.0,
+                                      at(footH + inset + 16.0),
+                                      at(22.0 + inset + 12.0),
+                                      1.0,
+                                    ],
+                                  ).createShader(r);
+                                },
+                                child: SingleChildScrollView(
+                                  controller: sc,
+                                  padding: EdgeInsets.fromLTRB(
+                                      16.0, 0.0, 16.0, inset + footH + 8.0),
+                                  child: _soEditPage(it),
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              left: 20.0,
+                              right: 20.0,
+                              bottom: 12.0 + inset,
+                              child: _navBtn(
+                                  _soDone.contains(it.id)
+                                      ? 'บันทึก'
+                                      : 'ยืนยันคำสั่งนี้',
+                                  Icons.check_rounded,
+                                  _soEditSave),
+                            ),
+                          ])
+                        : ListView(
+                            controller: sc,
+                            padding: EdgeInsets.fromLTRB(
+                                16.0, 0.0, 16.0, inset + 24.0),
+                            children: [
+                              if (items.isEmpty)
+                                Container(
+                                  decoration: BoxDecoration(
+                                    color: _panel,
+                                    borderRadius: BorderRadius.circular(20.0),
+                                  ),
+                                  child: _soDeckTabEmpty(
+                                      'แตะรายการในใบคำสั่งเพื่อเลือก'),
+                                )
+                              else
+                                // แบ่งตามสิ่งที่ต้องทำ: ยังไม่ระบุขึ้นก่อน แล้วค่อยระบุแล้ว
+                                for (final (title, xs) in [
+                                  (
+                                    'ต้องระบุรายละเอียด',
+                                    [
+                                      for (final x in shown)
+                                        if (!_soDone.contains(x.id)) x
+                                    ]
+                                  ),
+                                  (
+                                    'ระบุแล้ว',
+                                    [
+                                      for (final x in shown)
+                                        if (_soDone.contains(x.id)) x
+                                    ]
+                                  ),
+                                ])
+                                  if (xs.isNotEmpty) ...[
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          4.0, 4.0, 4.0, 8.0),
+                                      child: Row(children: [
+                                        Expanded(
+                                          child: Text(title,
+                                              style: _t(15.0,
+                                                  color: _inkTitle,
+                                                  weight: FontWeight.w500)),
+                                        ),
+                                        Text('${xs.length} รายการ',
+                                            style: _t(14.0, color: _ink2)),
+                                      ]),
+                                    ),
+                                    _phGroup([for (final x in xs) row(x)]),
+                                    const SizedBox(height: 20.0),
+                                  ],
+                            ],
+                          ),
+                  );
+
+              return NotificationListener<DraggableScrollableNotification>(
+                onNotification: (n) {
+                  if (n.extent < 0.18 && _soCartOpen) _soCartClose();
+                  return false;
+                },
+                child: DraggableScrollableSheet(
+                  controller: dc,
+                  // คงที่ (เปลี่ยนค่านี้ = แผ่นรีเซ็ตความสูง) · เข้าหน้ารายละเอียดขยายเต็มด้วย animateTo
+                  initialChildSize: 0.6,
+                  minChildSize: 0.0,
+                  maxChildSize: 1.0,
+                  snap: true,
+                  snapSizes: const [0.6],
+                  // ชั้น: พื้นแผ่น → ภาพใบคำสั่ง (ล้นขอบบนแผ่นได้ ผู้ใช้ 2026-12-15 "top ล้นได้ show overflow")
+                  // → เนื้อหา (ตัวหนังสืออยู่หน้าภาพ)
+                  builder: (context, sc) =>
+                      Stack(clipBehavior: Clip.none, children: [
+                    // พื้นแผ่นไล่จาก EFF4F8 ลงเป็นขาวด้านล่าง (ผู้ใช้ 2026-12-15 "bottom sheet เอาให้มันไล่สู่ล่างขาว")
+                    const Positioned.fill(
+                      child: ClipRRect(
+                        borderRadius:
+                            BorderRadius.vertical(top: Radius.circular(24.0)),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Color(0xFFEFF4F8), Colors.white],
+                              stops: [0.35, 1.0],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    // ภาพใบคำสั่งแบบภาพหัวการ์ด: หันอีกด้าน ใหญ่ นอนราบ เยื้องขวามาก ล่างจางหาย
+                    // (ผู้ใช้ 2026-12-15 "หันอีกด้าน ใหญ่ ๆ และ bottom opacity จาง" · "กระดาษไปขวาเยอะ ๆ"
+                    // · "องศานอนเยอะกว่านี้" แล้ว "ลดองศานอน" = 0.88) · ยังไม่มีรายการ = ภาพเดียวกันอยู่ในการ์ดว่างแล้ว
+                    if (!detail && items.isNotEmpty)
+                      // เยื้องจากขวา (ผู้ใช้ 2026-12-15 "กระดาษไปขวาเยอะ ๆ" แล้ว "ซ้ายอีก" · "ใหญ่อีก" 320 แล้ว "ใหญ่ไป" สองรอบ = 236)
+                      Positioned(
+                        right: -46.0,
+                        // ต่ำลง (ผู้ใช้ 2026-12-15 "ลงอีก")
+                        top: -16.0,
+                        child: IgnorePointer(
+                          child: ShaderMask(
+                            blendMode: BlendMode.dstIn,
+                            shaderCallback: (r) => const LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.white,
+                                Colors.white,
+                                Color(0x00FFFFFF)
+                              ],
+                              stops: [0.0, 0.45, 1.0],
+                            ).createShader(r),
+                            child: Transform.flip(
+                              flipX: true,
+                              child: const SizedBox(
+                                width: 236.0,
+                                height: 146.0,
+                                child: FittedBox(
+                                    child:
+                                        _SoEmptyPaperArt(focus: 2, lie: 0.88)),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    Positioned.fill(
+                      child: ClipRRect(
+                        borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(24.0)),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              // หัวแผ่น: ขีดจับ · ลากขึ้น/ลงคุมความสูงแผ่น
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onVerticalDragUpdate: (d) {
+                                  if (!dc.isAttached || h <= 0.0) return;
+                                  dc.jumpTo((dc.size - d.delta.dy / h)
+                                      .clamp(0.0, 1.0));
+                                },
+                                onVerticalDragEnd: dragEnd,
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                      16.0, 8.0, 20.0, 12.0),
+                                  child: Column(children: [
+                                    Container(
+                                      width: 36.0,
+                                      height: 4.0,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFDADCE0),
+                                        borderRadius:
+                                            BorderRadius.circular(100.0),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12.0),
+                                    headBody,
+                                  ]),
+                                ),
+                              ),
+                              Expanded(child: page(sc)),
+                            ]),
+                      ),
+                    ),
+                  ]),
+                ),
+              );
+            }));
+  }
+
+  /// ปุ่มตะกร้าใน footer แสดงเมื่อ: มือถือ · ขั้นสั่งการรักษา · เลือกชุดแล้ว · ไม่ใช่หน้าแนะนำของขั้น
+  bool get _soCartBtnOn {
+    if (!_ptPhone || !_wfReady || !_speechOpen) return false;
+    if (_speechStep >= _steps.length ||
+        _steps[_speechStep].$2 != 'สั่งการรักษา') {
+      return false;
+    }
+    if (!_soSetPicked.contains(_caseP().hn)) return false;
+    return _pageAt(_uiSeq) > 0;
+  }
+
+  /// ออกจากหน้ารายละเอียด (ไม่ยืนยัน) กลับหน้ารายการในแผ่นตะกร้า: ค่าที่กรอกยังอยู่ กลับมาเปิดต่อได้
+  void _soItemSheetClose() {
+    if (_soEdit == null) return;
+    _ftCommit?.call();
+    setState(() {
+      _formFwd = false;
+      _soEdit = null;
     });
   }
 
@@ -746,11 +1482,12 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             // ชุดแนะนำ (ยังไม่เลือก) = pill ไล่สี AI ตัวขาว แทนป้าย "แนะนำ"
+                            // ปุ่มเลือกใช้ = พื้นขาว (ผู้ใช้ 2026-12-15 "ปุ่มเลือกใช้ ใส่สีขาว" บนพื้นเทามือถือ)
                             color: on
                                 ? _panelSoft
                                 : recd
                                     ? null
-                                    : Colors.transparent,
+                                    : _panel,
                             gradient: !on && recd
                                 ? const LinearGradient(colors: [
                                     Color(0xFF4285F4),
@@ -1248,8 +1985,7 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
         if (_soNote[snap] case final n?) _soNote[it.$1] = n;
       }
     });
-    final seq = _uiSeq;
-    _pageGo(seq, _pageAt(seq) + 1);
+    _soAfterPick();
   }
 
   /// การ์ดคำสั่งเดิม (หน้าแรกของขั้น): ชุด ครั้งที่ เวลา ผู้สั่ง ความคืบหน้า · ปุ่มเดียว สั่งเพิ่ม / แก้ไข
@@ -5719,6 +6455,53 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
       });
     }
 
+    // แถวชุดคำสั่ง: ชื่อชุด · แพทย์ผู้สั่งล่าสุด เวลา (สั่งหลายครั้ง = บอกจำนวน) · ดินสอ = สั่งเพิ่ม/แก้ไข เฉพาะชุดล่าสุด
+    // แตะแถว = ฝั่งซ้ายเปิดคำสั่งของชุดนั้น
+    final rowWs = [
+      for (final (i, (last, n)) in rows.indexed)
+        _gListRow(
+          first: i == 0,
+          inset: 8.0,
+          titleLines: 2,
+          title: _setName(last.set),
+          sub: [
+            last.by,
+            _clock(last.time),
+            if (n > 1) 'สั่ง $n ครั้ง',
+          ].join('  '),
+          onTap: () => show(last),
+          trail: last == latest
+              ? IconButton(
+                  onPressed: _soContinue,
+                  tooltip: 'สั่งเพิ่มหรือแก้ไข',
+                  iconSize: 20.0,
+                  constraints:
+                      const BoxConstraints(minWidth: 40.0, minHeight: 40.0),
+                  icon: const Icon(Icons.edit_outlined, color: _ink3),
+                )
+              : const SizedBox(width: 40.0),
+        ),
+    ];
+    // มือถือ (mobile principle ผู้ใช้ 2026-12-11 · ย้ำ 2026-12-15): ไม่ซ้อนการ์ด · hero เป็นหัวหน้าแล้ว
+    // = หัวข้อบนพื้นหน้า + การ์ดขาวใบเดียวของรายการ (แบบหน้าหัตถการ) · ปุ่มอยู่แถบค้างบน (_ptStickyPills)
+    if (_ptPhone) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 8.0),
+          child: Text('Standing Order',
+              style: _t(16.0, color: _inkTitle, weight: FontWeight.w700)),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8.0),
+          decoration: BoxDecoration(
+            color: _panel,
+            borderRadius: BorderRadius.circular(16.0),
+          ),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch, children: rowWs),
+        ),
+      ]);
+    }
     return _dxCard(
       'Standing Order',
       'ชุดคำสั่งตามโรค สั่งครบในครั้งเดียว',
@@ -5730,31 +6513,7 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
           (Icons.auto_awesome_rounded, 'AI แนะนำ', _soRecAsk),
         ]),
         // แถวรายการแบบการ์ด Diagnosis Text (ไม่มีการ์ดซ้อน ไม่มีปุ่มรองในแถว)
-        // ชื่อชุด · แพทย์ผู้สั่งล่าสุด เวลา (สั่งหลายครั้ง = บอกจำนวน) · ดินสอ = สั่งเพิ่ม/แก้ไข เฉพาะชุดล่าสุด
-        // แตะแถว = ฝั่งซ้ายเปิดคำสั่งของชุดนั้น
-        for (final (i, (last, n)) in rows.indexed)
-          _gListRow(
-            first: i == 0,
-            inset: 8.0,
-            titleLines: 2,
-            title: _setName(last.set),
-            sub: [
-              last.by,
-              _clock(last.time),
-              if (n > 1) 'สั่ง $n ครั้ง',
-            ].join('  '),
-            onTap: () => show(last),
-            trail: last == latest
-                ? IconButton(
-                    onPressed: _soContinue,
-                    tooltip: 'สั่งเพิ่มหรือแก้ไข',
-                    iconSize: 20.0,
-                    constraints:
-                        const BoxConstraints(minWidth: 40.0, minHeight: 40.0),
-                    icon: const Icon(Icons.edit_outlined, color: _ink3),
-                  )
-                : const SizedBox(width: 40.0),
-          ),
+        ...rowWs,
         const SizedBox(height: 4.0),
       ]),
     );
@@ -6340,25 +7099,52 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
         if (_soPrev != null)
           _soOrderListCard()
         else ...[
-          _dxCard(
-            'Standing Order',
-            'ชุดคำสั่งตามโรค สั่งครบในครั้งเดียว',
-            // ภาพประกอบ Standing Order (Figma 876:392) วางแบบภาพการ์ด Diagnosis Text (ขอบล่างจาง)
-            _soOrderHero(),
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              // แผ่นปุ่มแถวเดียวแบบ Diagnosis Text (เพิ่ม / เทมเพลต / Re-Diag)
-              _dxTiles([
-                (Icons.post_add_rounded, 'เทมเพลต', _soPickEnter),
-                // ไม่ใช้เทมเพลต: เปิดใบเปล่า แล้วเพิ่มรายการเองตามหมวดในหน้า One Day / Continuation
-                (Icons.edit_note_rounded, 'สั่งเอง', _soCustomStart),
-                (Icons.auto_awesome_rounded, 'AI แนะนำ', _soRecAsk),
+          // มือถือ: หน้าแรกของขั้นที่ยังไม่มีข้อมูล = หน้าว่างกลาง (_ptEmptyStep หลักการเดียวกับทุกขั้น
+          // ผู้ใช้ 2026-12-15 "ผิดหลักการหน้าแรก") ปุ่มหลักเลือกเทมเพลต · ปุ่มรองสั่งเอง / AI แนะนำ
+          // ไม่มีการ์ดซ้ำชื่อ/ภาพกับ hero · ปุ่มค้างบน (_ptStickyPills) แสดงเมื่อมีรายการแล้วเท่านั้น
+          if (_ptPhone)
+            if (!_soSetPicked.contains(_caseP().hn) &&
+                !_soRecAsked.contains(_caseP().hn) &&
+                !_soRecBusy.contains(_caseP().hn))
+              Padding(
+                padding: const EdgeInsets.only(top: 12.0),
+                child: _ptEmptyStep(
+                  title: 'Standing Order',
+                  sub: 'ชุดคำสั่งตามโรค สั่งครบในครั้งเดียว',
+                  primary: (
+                    Icons.post_add_rounded,
+                    'เลือกเทมเพลต',
+                    _soPickEnter
+                  ),
+                  more: [
+                    (Icons.edit_note_rounded, 'สั่งเอง', _soCustomStart),
+                    (Icons.auto_awesome_rounded, 'AI แนะนำ', _soRecAsk),
+                  ],
+                ),
+              )
+            else
+              const SizedBox.shrink()
+          else
+            _dxCard(
+              'Standing Order',
+              'ชุดคำสั่งตามโรค สั่งครบในครั้งเดียว',
+              // ภาพประกอบ Standing Order (Figma 876:392) วางแบบภาพการ์ด Diagnosis Text (ขอบล่างจาง)
+              _soOrderHero(),
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                // แผ่นปุ่มแถวเดียวแบบ Diagnosis Text (เพิ่ม / เทมเพลต / Re-Diag)
+                _dxTiles([
+                  (Icons.post_add_rounded, 'เทมเพลต', _soPickEnter),
+                  // ไม่ใช้เทมเพลต: เปิดใบเปล่า แล้วเพิ่มรายการเองตามหมวดในหน้า One Day / Continuation
+                  (Icons.edit_note_rounded, 'สั่งเอง', _soCustomStart),
+                  (Icons.auto_awesome_rounded, 'AI แนะนำ', _soRecAsk),
+                ]),
               ]),
-            ]),
-          ),
+            ),
           // เลือกชุดแล้ว: การ์ดชุดที่เลือกอยู่ (แบบการ์ดในหน้าเลือกชุด สีปกติ) แทนการ์ด AI แนะนำ
           if (_soSetPicked.contains(_caseP().hn) && _template != _soCustom)
             Padding(
-              padding: const EdgeInsets.only(top: 16.0),
+              // มือถือ: เป็นการ์ดแรกใต้ปุ่มที่ค้างบน (ระยะ 16 อยู่ที่แถบปุ่มแล้ว)
+              padding: EdgeInsets.only(top: _ptPhone ? 0.0 : 16.0),
               child: _soPickPage(selectedOnly: true),
             )
           else
@@ -6373,7 +7159,7 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
                 child: _soRecBusy.contains(_caseP().hn)
                     ? Padding(
                         key: const ValueKey('rec-busy'),
-                        padding: const EdgeInsets.only(top: 16.0),
+                        padding: EdgeInsets.only(top: _ptPhone ? 0.0 : 16.0),
                         child: _soRecBusyCard(),
                       )
                     : !_soRecAsked.contains(_caseP().hn)
@@ -6381,7 +7167,8 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
                             key: ValueKey('rec-none'), width: double.infinity)
                         : Padding(
                             key: const ValueKey('rec-card'),
-                            padding: const EdgeInsets.only(top: 16.0),
+                            padding:
+                                EdgeInsets.only(top: _ptPhone ? 0.0 : 16.0),
                             child: _soRecommend() == null
                                 ? _soRecNone()
                                 : _soPickPage(recOnly: true),
@@ -6405,7 +7192,7 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
       _soSetPicked.add(_caseP().hn);
       _soDraftHn.add(_caseP().hn);
     });
-    _pageGo(_uiSeq, _pageAt(_uiSeq) + 1);
+    _soAfterPick();
   }
 
   /// รหัสชุดของคำสั่งที่บันทึก (คำสั่งที่บันทึกก่อนแก้เก็บเป็นชื่อแสดง → หารหัสกลับ)
@@ -7990,9 +8777,18 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
         Padding(padding: const EdgeInsets.only(bottom: 8.0), child: nurseBtn()),
       ]),
       // ความคืบหน้าของครั้งนี้: แถบเขียวตามสัดส่วนที่ทำแล้ว
+      // มือถือ: การ์ดขาวบนพื้นหน้า EFF4F8 (ผู้ใช้ 2026-12-15 "FFFFFF as surface")
       lead: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4.0, 0.0, 4.0, 14.0),
+        Container(
+          margin:
+              _ptPhone ? const EdgeInsets.only(bottom: 14.0) : EdgeInsets.zero,
+          padding: _ptPhone
+              ? const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 16.0)
+              : const EdgeInsets.fromLTRB(4.0, 0.0, 4.0, 14.0),
+          decoration: _ptPhone
+              ? BoxDecoration(
+                  color: _panel, borderRadius: BorderRadius.circular(16.0))
+              : null,
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
@@ -11361,7 +12157,9 @@ extension _SoDocPagePart on _ErFlowHomeWidgetState {
     // Progress Note = ประเมินผู้ป่วยแบบ SOAP (แทนรายการเกณฑ์ของชุด)
     if (id == 0) return _soSoapPage();
     final ed = _soEditItem;
-    if (ed != null && _soSecId(ed.section) == id) return _soEditPage(ed);
+    if (!_ptPhone && ed != null && _soSecId(ed.section) == id) {
+      return _soEditPage(ed);
+    }
     final folders = _soFolders();
     final i = folders.indexWhere((f) => f.$1 == id);
     if (i < 0) return const SizedBox.shrink();
@@ -11788,9 +12586,11 @@ extension _SoDocPagePart on _ErFlowHomeWidgetState {
                                     ),
                                     const Spacer(),
                                     CustomPaint(
-                                      painter: const _SoNotch(
-                                          extra: Offset(0.5, 4.5),
-                                          line: Color(0xFFDADCE0)),
+                                      painter: _SoNotch(
+                                          extra: const Offset(0.5, 4.5),
+                                          line: const Color(0xFFDADCE0),
+                                          page:
+                                              _ptPhone ? _phBg : Colors.white),
                                       child: Padding(
                                         padding: const EdgeInsets.fromLTRB(
                                             8.0, 8.0, 7.5, 3.5),
@@ -12249,7 +13049,13 @@ extension _SoDocPagePart on _ErFlowHomeWidgetState {
             .add((n.trim(), '', code0, fid != 2));
         _orderPicked.add(n.trim());
       });
-      _soEditOpen(n.trim());
+      // มือถือ: เพิ่มแล้วแค่ลงคำสั่งที่เลือก (ตัวเลขบนปุ่มเพิ่ม) ไม่เด้งเข้าหน้ากรอก
+      // (ผู้ใช้ 2026-12-15 "กดเลือกแล้วมันเด้งให้ config เลย ซึ่งไม่ใช่") แท็บเล็ตเข้าหน้ากรอกเหมือนเดิม
+      if (_ptPhone) {
+        _soCartBump();
+      } else {
+        _soEditOpen(n.trim());
+      }
     }
 
     await _soFilterSheet(
@@ -12315,7 +13121,13 @@ extension _SoDocPagePart on _ErFlowHomeWidgetState {
           _soVal['$name|labForm'] = p[0];
           _soVal['$name|labTests'] = name;
         });
-        _soEditOpen(name);
+        // มือถือ: เพิ่มแล้วแค่ลงคำสั่งที่เลือก (ตัวเลขบนปุ่มเพิ่ม) ไม่เด้งเข้าหน้ากรอก
+        // (ผู้ใช้ 2026-12-15 "กดเลือกแล้วมันเด้งให้ config เลย ซึ่งไม่ใช่") แท็บเล็ตเข้าหน้ากรอกเหมือนเดิม
+        if (_ptPhone) {
+          _soCartBump();
+        } else {
+          _soEditOpen(name);
+        }
       },
       customLabel: 'ระบุเอง',
       onCustom: () => _soAddCustom(fid, code0: 'L'),
@@ -12506,7 +13318,13 @@ extension _SoDocPagePart on _ErFlowHomeWidgetState {
       _soExtra.putIfAbsent(_template, () => []).add((n, '', code, fid != 2));
       _orderPicked.add(n);
     });
-    _soEditOpen(n);
+    // มือถือ: เพิ่มแล้วแค่ลงคำสั่งที่เลือก (ตัวเลขบนปุ่มเพิ่ม) ไม่เด้งเข้าหน้ากรอก
+    // (ผู้ใช้ 2026-12-15 "กดเลือกแล้วมันเด้งให้ config เลย ซึ่งไม่ใช่") แท็บเล็ตเข้าหน้ากรอกเหมือนเดิม
+    if (_ptPhone) {
+      _soCartBump();
+    } else {
+      _soEditOpen(n);
+    }
   }
 
   /// ชื่อรายการที่อยู่ในชุดนี้แล้ว (ทุกแฟ้ม: ในใบ + ที่เพิ่มนอกเทมเพลต)
@@ -12847,7 +13665,13 @@ extension _SoDocPagePart on _ErFlowHomeWidgetState {
           final k = '$_template|${it.$1}';
           final n = (_soMore[k] ?? 0) + 1;
           setState(() => _soMore[k] = n);
-          _soEditOpen('${it.$1}#${n + 1}');
+          // มือถือ: เพิ่มแล้วแค่ลงคำสั่งที่เลือก (ตัวเลขบนปุ่มเพิ่ม) ไม่เด้งเข้าหน้ากรอก
+          // (ผู้ใช้ 2026-12-15 "กดเลือกแล้วมันเด้งให้ config เลย ซึ่งไม่ใช่") แท็บเล็ตเข้าหน้ากรอกเหมือนเดิม
+          if (_ptPhone) {
+            _soCartBump();
+          } else {
+            _soEditOpen('${it.$1}#${n + 1}');
+          }
           return;
         }
         // act == 'cancel' → ยกเลิกคำสั่งเดิม (เอาติ๊กออกด้านล่าง)
@@ -12861,6 +13685,8 @@ extension _SoDocPagePart on _ErFlowHomeWidgetState {
           picks.add(id);
         }
       });
+      // ติ๊กเพิ่ม = ปุ่มคำสั่งที่เลือกเด้งรับ (มือถือ)
+      if (!on) _soCartBump();
     }
 
     // แตะแถว = ติ๊ก/เอาออก (ยังไม่เข้าหน้ากรอก) · รายการที่ติ๊กแล้วมีปุ่ม "ระบุรายละเอียด"
@@ -16380,6 +17206,21 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
     _ftCommit?.call();
     final it = _soDeckItems().where((x) => x.id == id).firstOrNull;
     if (it == null) return;
+    // มือถือ: หน้ารายละเอียดในแผ่นตะกร้า (แผ่นเดียว ไม่ซ้อน) ไม่ย้ายหน้าของขั้น
+    // เปิดจากนอกแผ่น (เช่น หน้าสรุป "ระบุรายการที่ขาด") = เปิดแผ่นตะกร้าตรงหน้ารายละเอียด
+    if (_ptPhone) {
+      HapticFeedback.selectionClick();
+      setState(() {
+        if (!_soCartOpen) {
+          _soCartGen++;
+          _soCartOpen = true;
+        }
+        _soEdit = id;
+        _soTplSheet = false;
+      });
+      _soLabJumped = null;
+      return;
+    }
     HapticFeedback.selectionClick();
     final seq = _uiSeq;
     final fid = _soSecId(it.section);
@@ -20329,8 +21170,224 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
       ),
     ]);
 
+    // ---- มือถือ (ผู้ใช้ 2026-12-15 "ไม่ผ่านครับ cognitive load"): เปิดทีละขั้น
+    // รายการตัวเลือกเลือกได้อันเดียว (แต่ละแถวบอกเวลาจริง) · "กำหนดเอง" แตะแล้วค่อยกางวงล้อ วัน | ชม. : นาที
+    // ไม่มีปฏิทินทั้งเดือน · ปุ่มหลักปุ่มเดียวเต็มกว้าง
+    const monthsShort = [
+      'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', //
+      'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.',
+    ];
+    bool same(DateTime a, DateTime b) => hm(a) == hm(b) && dayOf(a) == dayOf(b);
+    String dayLabel(DateTime d) {
+      final k = dayOf(d).difference(dayOf(now)).inDays;
+      if (k == 0) return 'วันนี้';
+      if (k == 1) return 'พรุ่งนี้';
+      return '${days[d.weekday % 7]} ${d.day} ${monthsShort[d.month - 1]}';
+    }
+
+    String whenText(DateTime d) => dayOf(d) == dayOf(now)
+        ? _clock(hm(d))
+        : '${dayLabel(d)} ${_clock(hm(d))}';
+    final anyQuick = quick.any((q) => same(q.$2, st.sel));
+    final customOn = st.custom || !anyQuick;
+    Widget radio(bool on) => AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          width: 22.0,
+          height: 22.0,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+                color: on ? _blue : const Color(0xFFBDC1C6),
+                width: on ? 6.5 : 1.5),
+          ),
+        );
+    Widget optRow(String t, DateTime d) {
+      final on = !st.custom && same(d, st.sel);
+      return InkWell(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          set(() {
+            st.custom = false;
+            st.sel = d;
+            st.month = DateTime(d.year, d.month);
+          });
+        },
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 14.0),
+          child: Row(children: [
+            radio(on),
+            const SizedBox(width: 12.0),
+            Expanded(
+              child: Text(t,
+                  style: _t(15.0, color: _inkTitle, weight: FontWeight.w500)),
+            ),
+            // ชื่อแถวบอกเวลาอยู่แล้ว (เช่น พรุ่งนี้ 08:00 น.) = ไม่บอกซ้ำทางขวา
+            if (!t.contains(_clock(hm(d))))
+              Text(whenText(d), style: _t(14.0, color: _ink2)),
+          ]),
+        ),
+      );
+    }
+
+    // วงล้อกำหนดเอง: วัน (ตามช่วงที่เลือกได้ สูงสุด 60 วัน) | ชั่วโมง : นาที · สร้างตัวคุมใหม่ทุกครั้งที่กาง
+    final dayList = [
+      for (var d = dayOf(first);
+          !d.isAfter(dayOf(last)) && d.difference(dayOf(first)).inDays <= 60;
+          d = DateTime(d.year, d.month, d.day + 1))
+        if (dayEnabled?.call(d) ?? true) d
+    ];
+    Widget phWheel(String key, int count, int initial,
+            String Function(int) label, void Function(int) onPick,
+            {double width = 56.0}) =>
+        SizedBox(
+          width: width,
+          child: ListWheelScrollView.useDelegate(
+            controller: st.tc.putIfAbsent('$key|${st.customGen}',
+                () => FixedExtentScrollController(initialItem: initial)),
+            itemExtent: 44.0,
+            diameterRatio: 1.6,
+            perspective: 0.004,
+            overAndUnderCenterOpacity: 0.35,
+            physics: const FixedExtentScrollPhysics(),
+            onSelectedItemChanged: (i) {
+              HapticFeedback.selectionClick();
+              onPick(i);
+            },
+            childDelegate: ListWheelChildBuilderDelegate(
+              childCount: count,
+              builder: (_, i) => Center(
+                child: Text(label(i),
+                    style:
+                        _num(18.0, color: _inkTitle, weight: FontWeight.w500)),
+              ),
+            ),
+          ),
+        );
+    final dayIdx = math.max(0, dayList.indexWhere((d) => d == dayOf(st.sel)));
+    final customWheels = SizedBox(
+      height: 176.0,
+      child: ClipRect(
+        child: Stack(alignment: Alignment.center, children: [
+          Container(
+            height: 44.0,
+            decoration: BoxDecoration(
+              color: const Color(0xFFE2EAF8),
+              borderRadius: BorderRadius.circular(12.0),
+            ),
+          ),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            if (dayList.length > 1) ...[
+              phWheel(
+                  'pd',
+                  dayList.length,
+                  dayIdx,
+                  (i) => dayLabel(dayList[i]),
+                  (i) => set(() => st.sel = DateTime(
+                      dayList[i].year,
+                      dayList[i].month,
+                      dayList[i].day,
+                      st.sel.hour,
+                      st.sel.minute)),
+                  width: 128.0),
+              const SizedBox(width: 8.0),
+            ],
+            phWheel(
+                'ph',
+                24,
+                st.sel.hour,
+                (i) => i.toString().padLeft(2, '0'),
+                (i) => set(() => st.sel = DateTime(
+                    st.sel.year, st.sel.month, st.sel.day, i, st.sel.minute))),
+            Text(':',
+                style: _num(18.0, color: _inkTitle, weight: FontWeight.w500)),
+            phWheel(
+                'pm',
+                60,
+                st.sel.minute,
+                (i) => i.toString().padLeft(2, '0'),
+                (i) => set(() => st.sel = DateTime(
+                    st.sel.year, st.sel.month, st.sel.day, st.sel.hour, i))),
+            Text('น.', style: _t(14.0, color: _ink2)),
+          ]),
+        ]),
+      ),
+    );
+    final phoneBody = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 12.0),
+          Container(
+            decoration: BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.circular(16.0),
+              border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(children: [
+              for (final (i, (t, d)) in quick.indexed) ...[
+                if (i > 0)
+                  const Divider(height: 0.5, thickness: 0.5, color: _line),
+                optRow(t, d),
+              ],
+              if (quick.isNotEmpty)
+                const Divider(height: 0.5, thickness: 0.5, color: _line),
+              // กำหนดเอง: แตะ = กาง/หุบวงล้อ · เลือกอยู่ = บอกวันเวลาที่ตั้งไว้
+              InkWell(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  set(() {
+                    st.custom = !st.custom;
+                    if (st.custom) st.customGen++;
+                  });
+                },
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16.0, 14.0, 12.0, 14.0),
+                  child: Row(children: [
+                    radio(customOn),
+                    const SizedBox(width: 12.0),
+                    Expanded(
+                      child: Text('กำหนดเอง',
+                          style: _t(15.0,
+                              color: _inkTitle, weight: FontWeight.w500)),
+                    ),
+                    if (customOn && !st.custom)
+                      Text(whenText(st.sel), style: _t(14.0, color: _ink2)),
+                    AnimatedRotation(
+                      turns: st.custom ? 0.5 : 0.0,
+                      duration: const Duration(milliseconds: 200),
+                      child: const Icon(Icons.expand_more_rounded,
+                          size: 22.0, color: _ink2),
+                    ),
+                  ]),
+                ),
+              ),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: st.custom
+                    ? Padding(
+                        padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 8.0),
+                        child: customWheels,
+                      )
+                    : const SizedBox(width: double.infinity),
+              ),
+            ]),
+          ),
+        ]);
+
     // วงล้อเวลาอย่างเดียว (แผ่นเวลาให้ยาวางเองซ้าย/ขวา + ปุ่มของตัวเอง)
     if (wheelOnly) return wheels;
+    // วงล้อหมุนเลยช่วงได้: ใช้ค่าในช่วง (ไม่ก่อน first ไม่เกิน last) · เฉพาะเวลา: นอกช่วง = กดไม่ได้
+    final VoidCallback? useTap =
+        (timeOnly && bad) || (dayEnabled != null && !dayEnabled(st.sel))
+            ? null
+            : () => onUse(st.sel.isAfter(last)
+                ? last
+                : st.sel.isBefore(first)
+                    ? first
+                    : st.sel);
     return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -20342,7 +21399,9 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
             if (dateOnly) ...[
               const SizedBox(height: 8.0),
               cal,
-            ] else ...[
+            ] else if (_ptPhone)
+              phoneBody
+            else ...[
               if (!noQuick) ...[
                 const SizedBox(height: 12.0),
                 Wrap(spacing: 8.0, runSpacing: 8.0, children: [
@@ -20364,61 +21423,72 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
               ),
             ],
           ],
-          const SizedBox(height: 8.0),
-          const Divider(height: 1.0, color: _line),
-          const SizedBox(height: 12.0),
-          Row(children: [
-            Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _ftDayText(
-                        caption?.call(st.sel) ??
-                            (timeOnly
-                                ? _clock(hm(st.sel))
-                                : dateOnly
-                                    ? _thDate(st.sel)
-                                    : '${_thDate(st.sel)} ${_clock(hm(st.sel))}'),
-                        _t(15.0,
-                            color: timeOnly && bad ? _red : _inkTitle,
-                            weight: FontWeight.w700),
-                        _t(12.0, color: _blue, weight: FontWeight.w600)),
-                    // เฉพาะเวลา: นอกช่วง = บอกเหตุผล (ไม่แอบปัดค่าให้)
-                    if (timeOnly && bad)
-                      Text(
-                          why ??
-                              (st.sel.isAfter(last)
-                                  ? lateNote ??
-                                      'ต้องไม่เกิน ${_clock(hm(last))}'
-                                  : earlyNote ??
-                                      'ต้องไม่ก่อน ${_clock(hm(first))}'),
-                          style:
-                              _t(12.5, color: _red, weight: FontWeight.w500)),
-                  ]),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: _blue,
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 24.0, vertical: 14.0),
-                shape: const StadiumBorder(),
+          // มือถือ: ปุ่มหลักปุ่มเดียวเต็มกว้าง (แต่ละตัวเลือกบอกเวลาอยู่แล้ว ไม่ต้องมีแถวสรุปซ้ำ)
+          if (_ptPhone && !timeOnly && !dateOnly) ...[
+            const SizedBox(height: 16.0),
+            SizedBox(
+              height: 52.0,
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _blue,
+                  shape: const StadiumBorder(),
+                ),
+                onPressed: useTap,
+                child: Text(useLabel,
+                    style:
+                        _t(16.0, color: Colors.white, weight: FontWeight.w500)),
               ),
-              // วงล้อหมุนเลยช่วงได้: ใช้ค่าในช่วง (ไม่ก่อน first ไม่เกิน last)
-              // เฉพาะเวลา: นอกช่วง = กดไม่ได้
-              onPressed: (timeOnly && bad) ||
-                      (dayEnabled != null && !dayEnabled(st.sel))
-                  ? null
-                  : () => onUse(st.sel.isAfter(last)
-                      ? last
-                      : st.sel.isBefore(first)
-                          ? first
-                          : st.sel),
-              child: Text(useLabel,
-                  style:
-                      _t(15.0, color: Colors.white, weight: FontWeight.w700)),
             ),
-          ]),
+          ] else ...[
+            const SizedBox(height: 8.0),
+            const Divider(height: 1.0, color: _line),
+            const SizedBox(height: 12.0),
+            Row(children: [
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _ftDayText(
+                          caption?.call(st.sel) ??
+                              (timeOnly
+                                  ? _clock(hm(st.sel))
+                                  : dateOnly
+                                      ? _thDate(st.sel)
+                                      : '${_thDate(st.sel)} ${_clock(hm(st.sel))}'),
+                          _t(15.0,
+                              color: timeOnly && bad ? _red : _inkTitle,
+                              weight: FontWeight.w700),
+                          _t(12.0, color: _blue, weight: FontWeight.w600)),
+                      // เฉพาะเวลา: นอกช่วง = บอกเหตุผล (ไม่แอบปัดค่าให้)
+                      if (timeOnly && bad)
+                        Text(
+                            why ??
+                                (st.sel.isAfter(last)
+                                    ? lateNote ??
+                                        'ต้องไม่เกิน ${_clock(hm(last))}'
+                                    : earlyNote ??
+                                        'ต้องไม่ก่อน ${_clock(hm(first))}'),
+                            style:
+                                _t(12.5, color: _red, weight: FontWeight.w500)),
+                    ]),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _blue,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 24.0, vertical: 14.0),
+                  shape: const StadiumBorder(),
+                ),
+                // วงล้อหมุนเลยช่วงได้: ใช้ค่าในช่วง (ไม่ก่อน first ไม่เกิน last)
+                // เฉพาะเวลา: นอกช่วง = กดไม่ได้
+                onPressed: useTap,
+                child: Text(useLabel,
+                    style:
+                        _t(15.0, color: Colors.white, weight: FontWeight.w700)),
+              ),
+            ]),
+          ],
         ]);
   }
 
@@ -20449,7 +21519,9 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
             color: _panel,
             borderRadius: BorderRadius.all(Radius.circular(20.0)),
           ),
-          padding: const EdgeInsets.fromLTRB(24.0, 20.0, 16.0, 16.0),
+          padding: _ptPhone
+              ? const EdgeInsets.fromLTRB(20.0, 16.0, 12.0, 12.0)
+              : const EdgeInsets.fromLTRB(24.0, 20.0, 16.0, 16.0),
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize:
@@ -20587,7 +21659,10 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
             child: InkWell(
               onTap: used ? null : () => pick(o),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(8.0, 16.0, 4.0, 16.0),
+                // มือถือ: ข้อความชิดขอบเดียวกับหัวแผ่น (ไม่เยื้องเข้า)
+                padding: _ptPhone
+                    ? const EdgeInsets.fromLTRB(0.0, 14.0, 4.0, 14.0)
+                    : const EdgeInsets.fromLTRB(8.0, 16.0, 4.0, 16.0),
                 child: Row(children: [
                   Expanded(
                     child: Column(
@@ -20644,9 +21719,12 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Padding(
-                    padding: narrow
-                        ? const EdgeInsets.fromLTRB(16.0, 12.0, 4.0, 8.0)
-                        : const EdgeInsets.fromLTRB(24.0, 22.0, 12.0, 12.0),
+                    // มือถือ: ระยะแนวตั้งเท่ากันทุกช่วง หัว → ชิป → ค้นหา → รายการ (ผู้ใช้ 2026-12-15 "gap y search height")
+                    padding: _ptPhone
+                        ? const EdgeInsets.fromLTRB(16.0, 16.0, 4.0, 12.0)
+                        : narrow
+                            ? const EdgeInsets.fromLTRB(16.0, 12.0, 4.0, 8.0)
+                            : const EdgeInsets.fromLTRB(24.0, 22.0, 12.0, 12.0),
                     child: Row(children: [
                       Expanded(
                         child: Column(
@@ -20671,16 +21749,20 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
                   ),
                   if (narrow && cats.length > 1)
                     SizedBox(
-                      height: 44.0,
+                      height: _ptPhone ? 36.0 : 44.0,
                       child: ListView(
                           scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.symmetric(horizontal: 12.0),
+                          padding: EdgeInsets.symmetric(
+                              horizontal: _ptPhone ? 16.0 : 12.0),
                           children: [
                             for (final (i, (title, _)) in cats.indexed)
                               Padding(
                                 padding: const EdgeInsets.only(right: 6.0),
                                 // ชิปหมวดแบบแอป: เลือก = กรมท่าตัวขาว · ไม่เลือก = ขาวขอบบาง
                                 child: ChoiceChip(
+                                  materialTapTargetSize: _ptPhone
+                                      ? MaterialTapTargetSize.shrinkWrap
+                                      : null,
                                   label: Text(title),
                                   selected: i == sel && !searching,
                                   showCheckmark: false,
@@ -20704,6 +21786,8 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
                               ),
                           ]),
                     ),
+                  if (_ptPhone && narrow && cats.length > 1)
+                    const SizedBox(height: 12.0),
                   Flexible(
                     child: Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -20786,8 +21870,11 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        16.0, 0.0, 20.0, 4.0),
+                                    padding: _ptPhone
+                                        ? const EdgeInsets.fromLTRB(
+                                            16.0, 0.0, 16.0, 8.0)
+                                        : const EdgeInsets.fromLTRB(
+                                            16.0, 0.0, 20.0, 4.0),
                                     child: TextField(
                                       onChanged: (v) => set(() => q = v),
                                       style: _t(15.0,
@@ -20799,13 +21886,17 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
                                             Icons.search_rounded,
                                             size: 22.0,
                                             color: _ink3),
+                                        // มือถือ: สูง 44 คงที่ (ไอคอนไม่ดันช่องให้สูงตามขนาดปุ่ม 48)
+                                        prefixIconConstraints: _ptPhone
+                                            ? const BoxConstraints(
+                                                minWidth: 44.0, minHeight: 44.0)
+                                            : null,
                                         hintText: 'ค้นหา',
                                         hintStyle: _t(15.0, color: _ink3),
                                         filled: true,
                                         fillColor: const Color(0xFFF1F3F6),
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                                vertical: 14.0),
+                                        contentPadding: EdgeInsets.symmetric(
+                                            vertical: _ptPhone ? 12.0 : 14.0),
                                         border: OutlineInputBorder(
                                             borderRadius:
                                                 BorderRadius.circular(14.0),
@@ -20824,8 +21915,11 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
                                                     weight: FontWeight.w500)),
                                           )
                                         : ListView.separated(
-                                            padding: const EdgeInsets.fromLTRB(
-                                                16.0, 0.0, 20.0, 8.0),
+                                            padding: _ptPhone
+                                                ? const EdgeInsets.fromLTRB(
+                                                    16.0, 0.0, 16.0, 8.0)
+                                                : const EdgeInsets.fromLTRB(
+                                                    16.0, 0.0, 20.0, 8.0),
                                             itemCount: list.length,
                                             separatorBuilder: (_, __) =>
                                                 const Divider(
@@ -20854,6 +21948,31 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
                                                   color: _blue,
                                                   weight: FontWeight.w600)),
                                         ]),
+                                      ),
+                                    ),
+                                  // แผ่นแคบ (มือถือ/แผงข้าง): ไม่มีคอลัมน์หมวดซ้าย = ปุ่มเอาออกอยู่ท้ายแผ่น
+                                  // ข้อความแดง ไม่มีพื้น (ผู้ใช้ 2026-12-15 ICD-9 "ต้องลบออกได้ด้วยนะ")
+                                  if (narrow && removeLabel != null)
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          16.0, 4.0, 16.0, 4.0),
+                                      child: TextButton.icon(
+                                        onPressed: () {
+                                          Navigator.pop(ctx);
+                                          onRemove?.call();
+                                        },
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: _red,
+                                          minimumSize:
+                                              const Size(double.infinity, 40.0),
+                                        ),
+                                        icon: const Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 16.0),
+                                        label: Text(removeLabel,
+                                            style: _t(13.0,
+                                                color: _red,
+                                                weight: FontWeight.w500)),
                                       ),
                                     ),
                                 ]),
@@ -21527,9 +22646,10 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
                                 ),
                                 const Spacer(),
                                 CustomPaint(
-                                  painter: const _SoNotch(
-                                      extra: Offset(8.5, 6.5),
-                                      line: Color(0xFFDADCE0)),
+                                  painter: _SoNotch(
+                                      extra: const Offset(8.5, 6.5),
+                                      line: const Color(0xFFDADCE0),
+                                      page: _ptPhone ? _phBg : Colors.white),
                                   child: Padding(
                                     padding: const EdgeInsets.fromLTRB(
                                         8.0, 8.0, 0.0, 0.0),
@@ -24252,10 +25372,13 @@ class _MiniDonut extends CustomPainter {
 /// ภาพประกอบแฟ้มว่าง: ใบ standing order (3 คอลัมน์ โทนจาง) วางราบบนโต๊ะ (มุมมอง 3/4) มุมซ้ายล่างม้วนขึ้น
 /// (ม้วนแบบเดียวกับกระดาษปลาย stepper) มีเงานุ่มใต้แผ่น
 class _SoEmptyPaperArt extends StatefulWidget {
-  const _SoEmptyPaperArt({this.focus});
+  const _SoEmptyPaperArt({this.focus, this.lie = 0.7});
 
   /// คอลัมน์ที่เน้น (ตามแฟ้มในใบจริง: 0 Progress Note · 1 One Day · 2 Continuation) · null = ไม่เน้น
   final int? focus;
+
+  /// มุมเอนนอนของกระดาษ (rad · มากขึ้น = นอนราบขึ้น) · ภาพหัวแผ่นคำสั่งที่เลือกใช้นอนมากกว่า
+  final double lie;
 
   @override
   State<_SoEmptyPaperArt> createState() => _SoEmptyPaperArtState();
@@ -24346,7 +25469,7 @@ class _SoEmptyPaperArtState extends State<_SoEmptyPaperArt>
               transform: Matrix4.identity()
                 ..setEntry(3, 2, 0.0008)
                 // ร่อนลง: เริ่มเอนน้อยกว่าและหมุนค้างนิด แล้ววางราบ
-                ..rotateX(0.7 - 0.25 * (1.0 - land))
+                ..rotateX(widget.lie - 0.25 * (1.0 - land))
                 ..rotateZ(-0.52 + 0.12 * (1.0 - land)),
               // กระดาษ A4 (1 : 1.414): แผ่น · เส้นบรรทัด · ม้วนมุมวาดทับหน้าสุด
               child: CustomPaint(
@@ -24658,6 +25781,10 @@ class _DtState {
   DateTime sel;
   DateTime month;
   final FixedExtentScrollController hc, mc;
+
+  /// มือถือ: กาง "กำหนดเอง" อยู่ · รอบการกาง (ตัวคุมวงล้อใหม่ทุกครั้งที่กาง เริ่มที่ค่าปัจจุบัน)
+  bool custom = false;
+  int customGen = 0;
 
   /// วงล้อแบบเฉพาะเวลา (ไม่วน · มีแค่ค่าที่เลือกได้): controller ต่อชุดค่า (คีย์ = ช่วงค่า)
   final Map<String, FixedExtentScrollController> tc = {};
@@ -25685,19 +26812,45 @@ class _SoClipBelow extends CustomClipper<Rect> {
 /// รอยเว้ามุมขวาล่างของการ์ด (ปุ่มนั่งในรอยบาก): ทาสีพื้นทับขอบเดิมตรงมุม แล้ววาดขอบใหม่
 /// ตามรอยเว้า · extra = ระยะจากขอบกล่องนี้ถึงขอบนอกการ์ด (ขวา, ล่าง)
 class _SoNotch extends CustomPainter {
-  const _SoNotch({required this.extra, required this.line});
+  const _SoNotch(
+      {required this.extra, required this.line, this.page = Colors.white});
   final Offset extra;
   final Color line;
+
+  /// สีพื้นหน้าใต้การ์ด (ทาทับมุมการ์ดในรอยเว้า) · มือถือ = EFF4F8 (ทาขาวบนพื้นเทา = มุมเว้าเพี้ยน
+  /// ผู้ใช้ 2026-12-15 "มุมเว้าเพี้ยน")
+  final Color page;
 
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width + extra.dx, h = size.height + extra.dy;
     const f = 14.0, r = 20.0;
-    final bg = Paint()..color = Colors.white;
-    // เฉพาะแถบขอบเดิม + ภายในรอยเว้า (ไม่ทับการ์ดรายการด้านบน)
-    canvas.drawRect(Rect.fromLTRB(0.0, 0.0, w + 1.0, h + 1.0), bg);
-    canvas.drawRect(Rect.fromLTRB(w - 2.0, -f - 1.0, w + 1.0, 0.0), bg);
-    canvas.drawRect(Rect.fromLTRB(-f - 1.0, h - 2.0, 0.0, h + 1.0), bg);
+    final bg = Paint()..color = page;
+    // ทาสีพื้นตามรูปทรงรอยเว้าจริง (โค้งเดียวกับเส้นขอบ) ไม่ทาเป็นสี่เหลี่ยม
+    // (สีพื้นต่างจากการ์ดบนมือถือ = มุมที่ทาเป็นเหลี่ยมเห็นชัด ผู้ใช้ 2026-12-15 "มุมเว้ามันเหลี่ยม")
+    final fill = Path()
+      // ภายในรอยเว้า: มุมในโค้ง r
+      ..moveTo(0.0, h + 1.0)
+      ..lineTo(0.0, r)
+      ..quadraticBezierTo(0.0, 0.0, r, 0.0)
+      ..lineTo(w + 1.0, 0.0)
+      ..lineTo(w + 1.0, h + 1.0)
+      ..close()
+      // มุมนูนของการ์ดเหนือรอยเว้า: ส่วนนอกโค้ง (ลบมุมเหลี่ยม + ขอบเดิม)
+      ..moveTo(w - f, 0.0)
+      ..quadraticBezierTo(w, 0.0, w, -f)
+      ..lineTo(w + 1.0, -f)
+      ..lineTo(w + 1.0, 0.5)
+      ..lineTo(w - f, 0.5)
+      ..close()
+      // มุมนูนของการ์ดซ้ายรอยเว้า: ส่วนนอกโค้ง
+      ..moveTo(-f, h)
+      ..quadraticBezierTo(0.0, h, 0.0, h - f)
+      ..lineTo(0.5, h - f)
+      ..lineTo(0.5, h + 1.0)
+      ..lineTo(-f, h + 1.0)
+      ..close();
+    canvas.drawPath(fill, bg);
     final p = Path()
       ..moveTo(-f - 1.0, h - 0.25)
       // มุมการ์ดซ้ายรอยเว้า (นูน) ขอบล่าง → ขึ้น
@@ -25719,7 +26872,8 @@ class _SoNotch extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SoNotch o) => o.extra != extra || o.line != line;
+  bool shouldRepaint(_SoNotch o) =>
+      o.extra != extra || o.line != line || o.page != page;
 }
 
 /// วงเลือกในแถวรายการ: ไม่เลือก = วงขอบสี surface · เลือก = วงทึบ surface + ✓ วาดเส้นเข้า
@@ -27513,7 +28667,11 @@ class _WfText {
       this.aiConfirm,
       this.crumb,
       this.chips = const [],
-      this.aiIcon});
+      this.aiIcon,
+      this.sheet = false});
+
+  /// มือถือ: เปิดเป็น bottom sheet เต็มสูง (หัว ✕ ชื่อ ✓) แทนหน้าย่อยในแผง (ผู้ใช้ 2026-12-15)
+  final bool sheet;
 
   /// ไอคอนปุ่มเติมข้อความ (ไม่ใช่ AI เช่น ดึงจากเวชระเบียน): ไอคอนนี้ + ขอบเทา แทน ✦ ไล่สี
   final IconData? aiIcon;
@@ -27552,6 +28710,9 @@ Future<bool> Function(String title)? _wfConfirmReplaceAi;
 
 /// หน้าย่อยพิมพ์ที่เปิดอยู่ใน workflow panel (null = ไม่มี) · แผง workflow วาดใหม่ผ่าน [_wfTextRebuild]
 _WfText? _wfText;
+
+/// หน้าพิมพ์ที่เปิดอยู่เป็น bottom sheet (แผงขั้นตอนไม่ต้องวาดหน้าย่อยซ้ำ)
+bool _wfTextSheet = false;
 VoidCallback? _wfTextRebuild;
 
 /// หน้าเต็มที่วางหน้าพิมพ์ในหน้าเองได้ (หน้าลงทะเบียน/คัดกรอง): ทุกช่องข้อความเปิดเป็นหน้าย่อย ไม่ใช่แผ่นลอย
@@ -27787,6 +28948,7 @@ class _FtPageState extends State<_FtPage> with TickerProviderStateMixin {
   }
 
   // ตัวอักษรแบบเดียวกับ _t ของแอป (State นี้อยู่นอก _ErFlowHomeWidgetState)
+  // มือถือ: หนาสุด w500 ตามกติกาทั้งแอป (เดิมหน้านี้ไม่จำกัด หัวข้อหนากว่าส่วนอื่น · ผู้ใช้ 2026-12-15)
   TextStyle _t(double size,
           {Color color = _ink, FontWeight weight = FontWeight.w500}) =>
       TextStyle(
@@ -27794,7 +28956,9 @@ class _FtPageState extends State<_FtPage> with TickerProviderStateMixin {
           fontFamilyFallback: _fontFb,
           fontSize: size * _txtScale,
           color: color,
-          fontWeight: _minW(weight),
+          fontWeight: _ph && _minW(weight).value > 500
+              ? FontWeight.w500
+              : _minW(weight),
           height: _fontLineH,
           leadingDistribution: TextLeadingDistribution.even);
 
@@ -27824,24 +28988,46 @@ class _FtPageState extends State<_FtPage> with TickerProviderStateMixin {
 
   /// ปุ่มลบท้ายเนื้อหา: action รอง ไม่เด่น (ข้อความเทา ไม่มีพื้น) · ไม่แข่งกับปุ่มบันทึก
   /// แตะแล้วยืนยันก่อนเสมอ (dialog ยกเลิก + ลบ) จึงไม่ต้องเตือนด้วยสีแดงที่ปุ่ม
-  Widget _deleteBtn() => Padding(
-        padding: const EdgeInsets.only(top: 8.0),
-        child: Center(
+  Widget _deleteBtn() => _ph
+      // มือถือ: ปุ่มเต็มกว้าง แดงจางมีพื้น (แบบปุ่มลบในหน้าแก้หัตถการ) ดูเป็นปุ่มจริง
+      // (ผู้ใช้ 2026-12-15 "ปุ่มลบดูไม่เป็นทีเป็นทาง") · แตะแล้วยืนยันก่อนเหมือนเดิม
+      ? Padding(
+          padding: const EdgeInsets.only(top: 24.0),
           child: TextButton.icon(
             onPressed: _delete,
             style: TextButton.styleFrom(
-              foregroundColor: _ink3,
-              shape: const StadiumBorder(),
-              minimumSize: const Size(0.0, 40.0),
-              padding: const EdgeInsets.symmetric(horizontal: 14.0),
+              foregroundColor: _red,
+              // ไม่มีพื้นสี ไม่มีเส้นขอบ (ผู้ใช้ 2026-12-15 "remove surface color" · ไม่ได้ขอเส้นขอบ)
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16.0)),
+              minimumSize: const Size(double.infinity, 40.0),
             ),
-            icon: const Icon(Icons.delete_outline_rounded,
-                size: 18.0, color: _ink3),
-            label: Text('ลบรายการนี้',
-                style: _t(13.0, color: _ink3, weight: FontWeight.w500)),
+            // ขนาดเล็กลง (ผู้ใช้ 2026-12-15 "text and icon are too big")
+            icon: const Icon(Icons.delete_outline_rounded, size: 16.0),
+            // หน้าคำวินิจฉัย = "ลบการวินิจฉัย" (ผู้ใช้ 2026-12-15) · หน้าอื่น = ลบรายการนี้
+            label: Text(
+                _w.title == 'Diagnosis Text' ? 'ลบการวินิจฉัย' : 'ลบรายการนี้',
+                style: _t(13.0, color: _red, weight: FontWeight.w500)),
           ),
-        ),
-      );
+        )
+      : Padding(
+          padding: const EdgeInsets.only(top: 8.0),
+          child: Center(
+            child: TextButton.icon(
+              onPressed: _delete,
+              style: TextButton.styleFrom(
+                foregroundColor: _ink3,
+                shape: const StadiumBorder(),
+                minimumSize: const Size(0.0, 40.0),
+                padding: const EdgeInsets.symmetric(horizontal: 14.0),
+              ),
+              icon: const Icon(Icons.delete_outline_rounded,
+                  size: 18.0, color: _ink3),
+              label: Text('ลบรายการนี้',
+                  style: _t(13.0, color: _ink3, weight: FontWeight.w500)),
+            ),
+          ),
+        );
 
   /// ปุ่มลบในหัวหน้า (แก้รายการเดิม): ยืนยันก่อน (ยกเลิก + ปุ่มแดง) แล้วบันทึกเป็นว่าง = ลบรายการ
   Future<void> _delete() async {
@@ -27968,9 +29154,13 @@ class _FtPageState extends State<_FtPage> with TickerProviderStateMixin {
               child: InkWell(
                 customBorder: const StadiumBorder(),
                 onTap: _aiBusy ? null : _runAi,
+                // มือถือ: ปุ่มเตี้ยลง (สูง ~36 · ผู้ใช้ 2026-12-15 "ปุ่ม AI ใหญ่ไป")
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 16.0, vertical: 10.0),
+                  padding: _ph
+                      ? const EdgeInsets.symmetric(
+                          horizontal: 12.0, vertical: 6.0)
+                      : const EdgeInsets.symmetric(
+                          horizontal: 16.0, vertical: 10.0),
                   child: AnimatedSize(
                     duration: const Duration(milliseconds: 320),
                     curve: Curves.easeOutCubic,
@@ -27987,7 +29177,7 @@ class _FtPageState extends State<_FtPage> with TickerProviderStateMixin {
                           duration: const Duration(milliseconds: 200),
                           opacity: _aiBusy ? 0.0 : 1.0,
                           child: _aiBusy
-                              ? const SizedBox(width: 0.0, height: 26.0)
+                              ? SizedBox(width: 0.0, height: _ph ? 22.0 : 26.0)
                               : sw(KeyedSubtree(
                                   key: ValueKey(undo ? 'iu' : 'iai'),
                                   child: undo
@@ -28040,7 +29230,7 @@ class _FtPageState extends State<_FtPage> with TickerProviderStateMixin {
                                   ], loading: true, ink: _blue, wave: true),
                                 ),
                               )
-                            : const SizedBox(height: 26.0),
+                            : SizedBox(height: _ph ? 22.0 : 26.0),
                       ),
                       // กำลังกรอก = ไม่มีข้อความ ไอคอนแหล่งข้อมูลวนเด้งบอกสถานะเอง
                       // ข้อความหดหายไปพร้อมปุ่มที่แคบลงเป็นแคปซูลไอคอน
@@ -28132,6 +29322,53 @@ class _FtPageState extends State<_FtPage> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    final body = _buildBody(context);
+    if (!_w.sheet) return body;
+    // มือถือ bottom sheet (ภาพอ้างอิง "Add task"): หัว ✕ ปิด · ชื่อกลาง · ✓ บันทึก (กรมท่า)
+    Widget round(IconData ic, String tip, VoidCallback onTap,
+            {bool main = false}) =>
+        Tooltip(
+          message: tip,
+          child: _Press(
+            radius: 100.0,
+            child: GestureDetector(
+              onTap: onTap,
+              child: Container(
+                width: 48.0,
+                height: 48.0,
+                decoration: BoxDecoration(
+                  color: main ? _blue : _panel,
+                  shape: BoxShape.circle,
+                  border: main
+                      ? null
+                      : Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+                ),
+                child: Icon(ic,
+                    size: 24.0, color: main ? Colors.white : _inkTitle),
+              ),
+            ),
+          ),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 4.0),
+        child: Row(children: [
+          round(Icons.close_rounded, 'ปิด', () => _wfTextClose(null)),
+          Expanded(
+            child: Text(_w.title,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _t(18.0, color: _inkTitle, weight: FontWeight.w500)),
+          ),
+          round(Icons.check_rounded, 'บันทึก', _send, main: true),
+        ]),
+      ),
+      Expanded(child: body),
+    ]);
+  }
+
+  Widget _buildBody(BuildContext context) {
     return Padding(
       // nested card: กล่องพิมพ์ห่างขอบ 16 · หัวเยื้องเข้าอีก 8
       padding: const EdgeInsets.fromLTRB(16.0, 6.0, 16.0, 10.0),
@@ -28261,108 +29498,142 @@ class _FtPageState extends State<_FtPage> with TickerProviderStateMixin {
                         }
                         return false;
                       },
-                      child: ListView(
-                          padding: const EdgeInsets.only(
-                              top: _ftHdrH + 12.0, bottom: 84.0),
-                          children: [
-                            // หลัก nested card: การ์ดนอกขอบใน 8 · หัวข้อเยื้อง 16 · การ์ดในขาว + เส้น 0.5
-                            Container(
-                              padding: const EdgeInsets.fromLTRB(
-                                  8.0, 14.0, 8.0, 12.0),
-                              decoration: BoxDecoration(
-                                color: _panel,
-                                borderRadius: BorderRadius.circular(16.0),
-                                border: Border.all(
-                                    color: const Color(0xFFDADCE0), width: 0.5),
-                              ),
-                              child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    // หัวการ์ด + ปุ่มลบขวา (แก้รายการเดิม) · สูงคงที่ มี/ไม่มีปุ่มเท่ากัน
-                                    SizedBox(
-                                      height: 36.0,
-                                      child: Row(children: [
-                                        Expanded(
-                                          child: Padding(
-                                            padding: const EdgeInsets.only(
-                                                left: 8.0),
-                                            child: Text('ลงบันทึกคำวินิจฉัย',
-                                                style: _t(15.0,
-                                                    color: _inkTitle,
-                                                    weight: FontWeight.w700)),
+                      // มือถือ: ช่องพิมพ์ยืดเต็มที่เหลือ · ICD-10 ชิดล่าง (ผู้ใช้ 2026-12-15 "เหมือนเดิมเลยหนิ")
+                      child: _ph
+                          ? _phoneDxBody(ex)
+                          : ListView(
+                              padding: EdgeInsets.only(
+                                  top: _ph ? 8.0 : _ftHdrH + 12.0,
+                                  bottom: 84.0),
+                              children: [
+                                  // หลัก nested card: การ์ดนอกขอบใน 8 · หัวข้อเยื้อง 16 · การ์ดในขาว + เส้น 0.5
+                                  // มือถือ: ไม่ซ้อนการ์ด (หัวข้อ + กล่อง + ส่วนรหัส วางบนแผงตรง ๆ)
+                                  Container(
+                                    padding: _ph
+                                        ? EdgeInsets.zero
+                                        : const EdgeInsets.fromLTRB(
+                                            8.0, 14.0, 8.0, 12.0),
+                                    decoration: _ph
+                                        ? null
+                                        : BoxDecoration(
+                                            color: _panel,
+                                            borderRadius:
+                                                BorderRadius.circular(16.0),
+                                            border: Border.all(
+                                                color: const Color(0xFFDADCE0),
+                                                width: 0.5),
                                           ),
-                                        ),
-                                      ]),
-                                    ),
-                                    const SizedBox(height: 4.0),
-                                    // ข้อความ = nested card พื้น surface เทาจาง ไม่มีเส้นขอบ
-                                    // กลับจากข้อเสนอ AI = โผล่ไล่ลำดับ (ข้อความ → ICD-10 → แถวรหัส)
-                                    _Appear(
-                                      key: ValueKey('ft-text-$_dxAppearTick'),
-                                      index: 0,
-                                      child: Container(
-                                        constraints: const BoxConstraints(
-                                            minHeight: 76.0),
-                                        padding: const EdgeInsets.fromLTRB(
-                                            14.0, 12.0, 14.0, 12.0),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFF8F9FA),
-                                          borderRadius:
-                                              BorderRadius.circular(12.0),
-                                        ),
-                                        child: TextField(
-                                          controller: _ct,
-                                          focusNode: _focus,
-                                          minLines: 2,
-                                          maxLines: 8,
-                                          cursorColor: _blue,
-                                          keyboardType: TextInputType.multiline,
-                                          onChanged: (_) =>
-                                              setState(() => _ct.hi = const []),
-                                          style: _t(15.0,
-                                              color: _ink2,
-                                              weight: FontWeight.w500),
-                                          decoration: InputDecoration(
-                                            isDense: true,
-                                            border: InputBorder.none,
-                                            contentPadding: EdgeInsets.zero,
-                                            hintText: _w.hint,
-                                            hintStyle: _t(15.0,
-                                                color: _g5,
-                                                weight: FontWeight.w500),
+                                    child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          // หัวการ์ด + ปุ่มลบขวา (แก้รายการเดิม) · สูงคงที่ มี/ไม่มีปุ่มเท่ากัน
+                                          // มือถือ: หัวเดียว = ลำดับรายการ + ปุ่ม AI (ไม่มีหัวลอยแยกอีกแถว)
+                                          // มือถือ (ผู้ใช้ 2026-12-15 "ทำให้มันเป็นสัดส่วน ใช้ง่ายสำหรับ mobile"):
+                                          // การ์ด surface = หัว (ลำดับรายการ + ปุ่ม AI) · nested card ขาว = ข้อความ (แตะ = แผ่นพิมพ์)
+                                          if (_ph)
+                                            _phoneDxCard()
+                                          else
+                                            SizedBox(
+                                              height: 36.0,
+                                              child: Row(children: [
+                                                Expanded(
+                                                  child: Padding(
+                                                    padding: EdgeInsets.only(
+                                                        left: _ph ? 0.0 : 8.0),
+                                                    child: Text(
+                                                        'ลงบันทึกคำวินิจฉัย',
+                                                        style: _t(
+                                                            _ph ? 16.0 : 15.0,
+                                                            color: _inkTitle,
+                                                            weight: FontWeight
+                                                                .w700)),
+                                                  ),
+                                                ),
+                                              ]),
+                                            ),
+                                          if (!_ph) const SizedBox(height: 4.0),
+                                          // ข้อความ = nested card พื้น surface เทาจาง ไม่มีเส้นขอบ
+                                          // กลับจากข้อเสนอ AI = โผล่ไล่ลำดับ (ข้อความ → ICD-10 → แถวรหัส)
+                                          if (!_ph)
+                                            _Appear(
+                                              key: ValueKey(
+                                                  'ft-text-$_dxAppearTick'),
+                                              index: 0,
+                                              child: Container(
+                                                constraints:
+                                                    const BoxConstraints(
+                                                        minHeight: 76.0),
+                                                padding:
+                                                    const EdgeInsets.fromLTRB(
+                                                        14.0, 12.0, 14.0, 12.0),
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      const Color(0xFFF8F9FA),
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          12.0),
+                                                ),
+                                                child: TextField(
+                                                  controller: _ct,
+                                                  focusNode: _focus,
+                                                  minLines: 2,
+                                                  maxLines: 8,
+                                                  cursorColor: _blue,
+                                                  keyboardType:
+                                                      TextInputType.multiline,
+                                                  onChanged: (_) => setState(
+                                                      () => _ct.hi = const []),
+                                                  style: _t(15.0,
+                                                      color: _ink2,
+                                                      weight: FontWeight.w500),
+                                                  decoration: InputDecoration(
+                                                    isDense: true,
+                                                    border: InputBorder.none,
+                                                    contentPadding:
+                                                        EdgeInsets.zero,
+                                                    hintText: _w.hint,
+                                                    hintStyle: _t(15.0,
+                                                        color: _g5,
+                                                        weight:
+                                                            FontWeight.w500),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          SizedBox(height: _ph ? 24.0 : 14.0),
+                                          _Appear(
+                                            key: ValueKey(
+                                                'ft-icd-$_dxAppearTick'),
+                                            index: 1,
+                                            // การ์ดรหัส = การ์ดใน (ขอบใน 8 เท่าช่องพิมพ์) · หัวข้อเยื้อง 16 อยู่ใน ex
+                                            child: ex(() {
+                                              if (mounted) setState(() {});
+                                            }),
                                           ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 14.0),
-                                    _Appear(
-                                      key: ValueKey('ft-icd-$_dxAppearTick'),
-                                      index: 1,
-                                      // การ์ดรหัส = การ์ดใน (ขอบใน 8 เท่าช่องพิมพ์) · หัวข้อเยื้อง 16 อยู่ใน ex
-                                      child: ex(() {
-                                        if (mounted) setState(() {});
-                                      }),
-                                    ),
-                                  ]),
-                            ),
-                            // แก้รายการเดิม = ปุ่มลบใต้การ์ด (นอกการ์ด)
-                            if (_canDelete) _deleteBtn(),
-                          ]),
+                                        ]),
+                                  ),
+                                  // แก้รายการเดิม = ปุ่มลบใต้การ์ด (นอกการ์ด)
+                                  if (_canDelete) _deleteBtn(),
+                                ]),
                     ),
                   ),
                 ),
-                Positioned(
-                    left: 0.0, right: 0.0, bottom: 0.0, child: _ftFooter()),
-                Positioned(
-                  left: 0.0,
-                  right: 0.0,
-                  top: -_hdrOff,
-                  child: IgnorePointer(
-                    ignoring: _hdrOff > 20.0,
-                    child: _ftHeader(),
+                // sheet: บันทึกที่ ✓ บนหัวแล้ว ไม่มี footer
+                if (!_w.sheet)
+                  Positioned(
+                      left: 0.0, right: 0.0, bottom: 0.0, child: _ftFooter()),
+                // มือถือ: หัวอยู่ในรายการแล้ว (แถวลำดับ + ปุ่ม AI)
+                if (!_ph)
+                  Positioned(
+                    left: 0.0,
+                    right: 0.0,
+                    top: -_hdrOff,
+                    child: IgnorePointer(
+                      ignoring: _hdrOff > 20.0,
+                      child: _ftHeader(),
+                    ),
                   ),
-                ),
               ]),
             )
           else
@@ -28394,6 +29665,164 @@ class _FtPageState extends State<_FtPage> with TickerProviderStateMixin {
     );
   }
 
+  bool get _ph => MediaQuery.sizeOf(context).width < 600.0;
+
+  /// มือถือ: ช่องข้อความ = กล่อง _panelSoft มุม 16 (แบบ _ptQuickField) แตะ = แผ่นพิมพ์ติดคีย์บอร์ด
+  /// สูงราว 1 ใน 3 ของจอ ใช้พื้นที่ให้คุ้ม (ผู้ใช้ 2026-12-15 "ช่องพิมพ์เล็ก/พื้นที่ว่างเยอะ")
+  Widget _phoneTextBox() {
+    final v = _ct.text.trim();
+    const minH = 140.0;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () async {
+        final out = await _ptQuickSheet(context, _ct.text, _w.hint);
+        if (out == null || !mounted) return;
+        setState(() {
+          _ct.text = out.trim();
+          _ct.hi = const [];
+        });
+      },
+      child: Container(
+        constraints: BoxConstraints(minHeight: minH),
+        padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 14.0),
+        decoration: BoxDecoration(
+          color: _panelSoft,
+          borderRadius: BorderRadius.circular(16.0),
+        ),
+        child: Text(v.isEmpty ? _w.hint : v,
+            style: _t(17.0,
+                    color: v.isEmpty ? _ink3 : _inkTitle,
+                    weight: FontWeight.w500)
+                .copyWith(height: 1.5)),
+      ),
+    );
+  }
+
+  /// มือถือ: หน้าพิมพ์คำวินิจฉัยแบบหน้าเขียนโน้ต · หัว (ลำดับรายการ + ปุ่ม AI)
+  /// ช่องพิมพ์ยืดเต็มพื้นที่ที่เหลือ · ส่วน ICD-10 ชิดล่างเหนือปุ่มบันทึก · ยาวเกินจอ = เลื่อนได้
+  /// มือถือ หน้า Diagnosis Text ตาม Figma "Mobile - Details Page Structure" (node 1722:2)
+  /// การ์ด AI ไล่สี (ฟ้า → ชมพู) + ปุ่มวงกลมขวา · หัวข้อ การวินิจฉัย + แถวช่อง (ป้ายซ้าย ค่าขวา)
+  /// · หัวข้อ รหัส ICD-10 + แถวช่อง · แถวช่อง = พื้นดำ 2% มุม 12
+  Widget _phoneDxBody(Widget Function(VoidCallback) ex) {
+    final v = _ct.text.trim();
+    Future<void> edit() async {
+      final out = await _ptQuickSheet(context, _ct.text, _w.hint);
+      if (out == null || !mounted) return;
+      setState(() {
+        _ct.text = out.trim();
+        _ct.hi = const [];
+      });
+    }
+
+    return ListView(
+      // ล่าง: พ้นปุ่มบันทึก (หน้าย่อยไม่มีจุดบอกหน้าแล้ว)
+      padding: const EdgeInsets.only(top: 10.0, bottom: 88.0),
+      children: [
+        // หัวข้อ การวินิจฉัย + ปุ่ม AI เดิม (ผู้ใช้ 2026-12-15 ลองแบนเนอร์แล้ว "ไม่เอา banner แล้ว เอาปุ่มเดิม")
+        Row(children: [
+          Expanded(
+            child: Text('การวินิจฉัย',
+                style: _t(16.0, color: _inkTitle, weight: FontWeight.w600)),
+          ),
+          if (_w.aiRun != null) _aiPill(),
+        ]),
+        const SizedBox(height: 8.0),
+        _Appear(
+          key: ValueKey('ft-text-$_dxAppearTick'),
+          index: 0,
+          child: _dxFieldRow('รายละเอียดการวินิจฉัย', v.isEmpty ? null : v,
+              onTap: edit),
+        ),
+        const SizedBox(height: 20.0),
+        _Appear(
+          key: ValueKey('ft-icd-$_dxAppearTick'),
+          index: 1,
+          child: ex(() {
+            if (mounted) setState(() {});
+          }),
+        ),
+        if (_canDelete) _deleteBtn(),
+      ],
+    );
+  }
+
+  /// แถวช่อง (Figma 1726:47): พื้นดำ 2% มุม 12 · ป้ายซ้าย · ค่าขวา (ว่าง = "ระบุข้อมูล" เทา)
+  /// ค่ายาวเกินบรรทัดเดียวข้างป้าย = ขึ้นบรรทัดใต้ป้าย ชิดซ้ายเต็มกว้าง (ผู้ใช้ 2026-12-15)
+  Widget _dxFieldRow(String label, String? value, {VoidCallback? onTap}) {
+    final labelStyle = _t(14.0, color: _ink2, weight: FontWeight.w500);
+    final valueStyle = _t(14.0,
+        color: value == null ? _ink3 : _inkTitle, weight: FontWeight.w500);
+    return _Press(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48.0),
+          padding: const EdgeInsets.all(12.0),
+          decoration: BoxDecoration(
+            // พื้นช่องเด่นขึ้น (เดิมดำ 2% ตาม Figma จางเกิน · ผู้ใช้ 2026-12-15 "ทำให้ฟอร์มเด่นกว่านี้")
+            color: _panel,
+            borderRadius: BorderRadius.circular(12.0),
+          ),
+          child: LayoutBuilder(builder: (context, box) {
+            final text = value ?? 'ระบุข้อมูล';
+            final scale = MediaQuery.textScalerOf(context);
+            double w(String t, TextStyle st) => (TextPainter(
+                  text: TextSpan(text: t, style: st),
+                  maxLines: 1,
+                  textScaler: scale,
+                  textDirection: TextDirection.ltr,
+                )..layout())
+                    .width;
+            final fits = w(label, labelStyle) + 12.0 + w(text, valueStyle) <=
+                box.maxWidth;
+            if (fits || value == null) {
+              return Row(children: [
+                Text(label, style: labelStyle),
+                const SizedBox(width: 12.0),
+                Expanded(
+                  child: Text(text,
+                      textAlign: TextAlign.right,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: valueStyle),
+                ),
+              ]);
+            }
+            return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: labelStyle),
+                  const SizedBox(height: 4.0),
+                  Text(text,
+                      style: valueStyle.copyWith(fontSize: 15.0, height: 1.4)),
+                ]);
+          }),
+        ),
+      ),
+    );
+  }
+
+  /// มือถือ: หัว (ลำดับรายการ + ปุ่ม AI) แล้วช่องพิมพ์ใหญ่ วางบนพื้นหน้าตรง ๆ ไม่มีการ์ดครอบ
+  /// (ผู้ใช้ 2026-12-15 "ไม่ควรเป็นการ์ด surface")
+  Widget _phoneDxCard() =>
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10.0),
+          child: Row(children: [
+            Expanded(
+              child: Text(_w.sub ?? 'คำวินิจฉัย',
+                  style: _t(17.0, color: _inkTitle, weight: FontWeight.w500)),
+            ),
+            if (_w.aiRun != null) _aiPill(),
+          ]),
+        ),
+        _Appear(
+            key: ValueKey('ft-text-$_dxAppearTick'),
+            index: 0,
+            child: _phoneTextBox()),
+      ]);
+
   // สูงขั้นต่ำเท่าปุ่ม AI: ไม่มีปุ่ม AI แล้ว breadcrumb ยังอยู่ระดับเดียวกับหน้าที่มีปุ่ม (ไม่ชิดขอบบน)
   // หัวตรงขอบซ้ายเดียวกับกล่องพิมพ์และ breadcrumb (เดิมเยื้อง 8 = ไม่ตรงแนว)
   Widget _ftHeader() => Padding(
@@ -28406,24 +29835,27 @@ class _FtPageState extends State<_FtPage> with TickerProviderStateMixin {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // เลื่อนดูข้อเสนอ = หัวหดลง (ชื่อเล็กลง ซ่อนบรรทัดรอง)
-                    AnimatedDefaultTextStyle(
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeOut,
-                      style:
-                          _t(17.0, color: _inkTitle, weight: FontWeight.w700),
-                      // มีหน้าแม่ = breadcrumb (หน้าแม่ › ชื่อหน้า) ชุดเดียวกับหน้าย่อยอื่นในแผง
-                      child: _w.crumb == null
-                          ? Text(_w.title)
-                          : Row(children: [
-                              _CrumbPrev(_w.crumb!,
-                                  onTap: () => _wfTextClose(null)),
-                              const _CrumbSep(),
-                              Flexible(
-                                  child: Text(_w.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis)),
-                            ]),
-                    ),
+                    // มือถือ: ชื่อหน้าอยู่แถบบนแล้ว (หน้าย่อยซ้อน) ไม่ซ้ำในเนื้อหา
+                    // เหลือบรรทัดรอง (เช่น การวินิจฉัย รายการที่ 1) + ปุ่ม AI (ผู้ใช้ 2026-12-15)
+                    if (!_ph)
+                      AnimatedDefaultTextStyle(
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOut,
+                        style:
+                            _t(17.0, color: _inkTitle, weight: FontWeight.w700),
+                        // มีหน้าแม่ = breadcrumb (หน้าแม่ › ชื่อหน้า) ชุดเดียวกับหน้าย่อยอื่นในแผง
+                        child: _w.crumb == null
+                            ? Text(_w.title)
+                            : Row(children: [
+                                _CrumbPrev(_w.crumb!,
+                                    onTap: () => _wfTextClose(null)),
+                                const _CrumbSep(),
+                                Flexible(
+                                    child: Text(_w.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis)),
+                              ]),
+                      ),
                     if (_w.sub != null)
                       AnimatedSize(
                         duration: const Duration(milliseconds: 200),
@@ -28434,8 +29866,11 @@ class _FtPageState extends State<_FtPage> with TickerProviderStateMixin {
                             : Text(_w.sub!,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: _t(12.5,
-                                    color: _ink3, weight: FontWeight.w500)),
+                                style: _ph
+                                    ? _t(15.0,
+                                        color: _ink2, weight: FontWeight.w500)
+                                    : _t(12.5,
+                                        color: _ink3, weight: FontWeight.w500)),
                       ),
                   ]),
             ),
@@ -28458,7 +29893,10 @@ class _FtPageState extends State<_FtPage> with TickerProviderStateMixin {
   Widget _ftCard() => Container(
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          color: _panel,
+          // มือถือ ข้อเสนอ AI เปิด: ไม่มีพื้นการ์ด ให้การ์ด/รายการข้างในเป็น surface ขาวบนพื้นหน้า EFF4F8
+          color: _ph && _aiPanelOn && _w.aiPanel != null
+              ? Colors.transparent
+              : _panel,
           borderRadius: BorderRadius.circular(14.0),
           // ข้อเสนอ AI เปิดอยู่ = ไม่มีเส้นกรอบ (เนื้อหาวางบนแผงตรง ๆ)
           border: Border.all(
@@ -28695,8 +30133,9 @@ class _FtPageState extends State<_FtPage> with TickerProviderStateMixin {
       SizedBox(
         height: 52.0,
         child: Row(children: [
+          // มือถือ: แถบหัวมีปุ่มกลับแล้ว ไม่ซ้ำใน footer (ผู้ใช้ 2026-12-15)
           _footSideMorph(
-              show: true,
+              show: !_ph,
               left: true,
               child: _ftRound(Icons.arrow_back_rounded, 'ยกเลิก',
                   onBack ?? () => _wfTextClose(null))),
@@ -28867,9 +30306,21 @@ Future<String?> _ftOpen(
   bool inWorkflow = false,
   String? crumb,
   IconData? aiIcon,
+  bool sheet = false,
 }) {
   // พยาบาลคัดกรองนอกหน้าคัดกรอง (_ftInPage = หน้าคัดกรองเปิดอยู่) = ดูอย่างเดียว
   if (ErSession.instance.isTriage && !_ftInPage) return Future.value(null);
+  // มือถือ: ช่องข้อความอิสระทุกช่อง = แผ่นพิมพ์ติดคีย์บอร์ดแบบ HPI
+  // (ผู้ใช้ 2026-12-14 "ใช้แผ่นพิมพ์แบบนี้กับช่องพิมพ์อื่นบนมือถือด้วย")
+  // ตัวแก้ที่มีชิ้นเสริม (แผง AI, ส่วนเสริม, ยืนยัน AI) ยังเปิดหน้าเต็มตามเดิม
+  if (context.mounted &&
+      MediaQuery.sizeOf(context).width < 600.0 &&
+      aiPanel == null &&
+      extra == null &&
+      aiConfirm == null) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    return _ptQuickSheet(context, initial ?? '', title, aiRun: aiFill);
+  }
   // ช่องต้นทาง: ที่ส่งมา หรือช่องที่เพิ่งแตะ (ช่อง readOnly รับโฟกัสตอนแตะ)
   final ob = (origin ?? FocusManager.instance.primaryFocus?.context)
       ?.findRenderObject();
@@ -28891,6 +30342,7 @@ Future<String?> _ftOpen(
     FocusManager.instance.primaryFocus?.unfocus();
     _ftCloser?.call(null);
     _wfTextClose(null);
+    final asSheet = sheet && MediaQuery.sizeOf(context).width < 600.0;
     final r = _WfText(
         title: title,
         sub: sub,
@@ -28903,8 +30355,38 @@ Future<String?> _ftOpen(
         aiConfirm: aiConfirm,
         crumb: crumb,
         chips: chips,
-        aiIcon: aiIcon);
+        aiIcon: aiIcon,
+        sheet: asSheet);
     _wfText = r;
+    if (asSheet) {
+      // มือถือ: bottom sheet เต็มสูง มุมบนโค้ง · ✕ = ปิดไม่บันทึก · ✓ = บันทึก · ปัดลง = ปิดไม่บันทึก
+      _wfTextSheet = true;
+      (_wfTextRebuild ?? _ftPageRebuild)?.call();
+      var closed = false;
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: _panel,
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28.0))),
+        clipBehavior: Clip.antiAlias,
+        builder: (ctx) {
+          r.done.future.then((_) {
+            if (closed) return;
+            closed = true;
+            if (ctx.mounted) Navigator.of(ctx).pop();
+          });
+          return _FtPage(req: r);
+        },
+      ).then((_) {
+        closed = true;
+        _wfTextSheet = false;
+        if (!r.done.isCompleted) _wfTextClose(null);
+        (_wfTextRebuild ?? _ftPageRebuild)?.call();
+      });
+      return r.done.future;
+    }
     (_wfTextRebuild ?? _ftPageRebuild)?.call();
     return r.done.future;
   }
@@ -31579,6 +33061,231 @@ class _SoOrderHowToState extends State<_SoOrderHowTo>
                   ),
                 ]);
           },
+        ),
+      ),
+    );
+  }
+}
+
+/// แผ่นล่างมือถือที่ถือตัวคุมความสูงของตัวเอง: สร้าง element ใหม่ = ตัวคุมใหม่
+/// (ไม่มีตัวคุมเดียวผูกกับสองแผ่นตอนต้นไม้เปลี่ยน · "controller is already attached to a sheet")
+class _PtSheetHost extends StatefulWidget {
+  const _PtSheetHost({super.key, required this.builder});
+  final Widget Function(DraggableScrollableController dc) builder;
+
+  @override
+  State<_PtSheetHost> createState() => _PtSheetHostState();
+}
+
+class _PtSheetHostState extends State<_PtSheetHost> {
+  final DraggableScrollableController _dc = DraggableScrollableController();
+
+  @override
+  void dispose() {
+    _dc.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_dc);
+}
+
+/// ปุ่มคำสั่งที่เลือกใน footer (มือถือ) = จุดยึดกล่องคำแนะนำ · แสดงกล่องอยู่ · เช็กแล้วในรอบนี้ · คีย์จำในเครื่อง
+final GlobalKey _soCartBtnKey = GlobalKey();
+final ValueNotifier<bool> _soTipShow = ValueNotifier<bool>(false);
+bool _soTipChecked = false;
+const String _soTipPref = 'er_order_cart_tip_seen';
+
+/// กล่องคำแนะนำครั้งแรก (บนสุดของหน้าผู้ป่วยมือถือ): พื้นหรี่ เว้นวงรอบปุ่มคำสั่งที่เลือก
+/// กล่องกรมท่าหัวข้อ + คำอธิบาย หางชี้ลงที่ปุ่ม · แตะตรงไหนก็ปิด · ปุ่มไม่อยู่บนจอ = ไม่แสดง
+class _SoTipLayer extends StatelessWidget {
+  const _SoTipLayer();
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+        valueListenable: _soTipShow,
+        builder: (context, show, _) {
+          final rb = context.findRenderObject() as RenderBox?;
+          final btn =
+              _soCartBtnKey.currentContext?.findRenderObject() as RenderBox?;
+          Rect? hole;
+          if (show &&
+              rb != null &&
+              rb.attached &&
+              btn != null &&
+              btn.attached &&
+              btn.hasSize) {
+            final o = rb.globalToLocal(btn.localToGlobal(Offset.zero));
+            hole = o & btn.size;
+          }
+          return IgnorePointer(
+            ignoring: !show || hole == null,
+            child: AnimatedOpacity(
+              opacity: show && hole != null ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 220),
+              child: hole == null
+                  ? const SizedBox.expand()
+                  : GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _soTipShow.value = false,
+                      child: LayoutBuilder(builder: (context, box) {
+                        final c = hole!.center;
+                        const bw = 248.0;
+                        final right = box.maxWidth - hole.right;
+                        return Stack(children: [
+                          Positioned.fill(
+                              child: CustomPaint(
+                                  painter: _SoTipDim(c, hole.width / 2 + 8.0))),
+                          Positioned(
+                            right: math.max(12.0, right - 4.0),
+                            bottom: box.maxHeight - hole.top + 14.0,
+                            width: bw,
+                            child: Container(
+                              padding: const EdgeInsets.fromLTRB(
+                                  16.0, 14.0, 16.0, 14.0),
+                              decoration: BoxDecoration(
+                                color: _blue,
+                                borderRadius: BorderRadius.circular(16.0),
+                                boxShadow: const [
+                                  BoxShadow(
+                                      color: Color(0x330B1B3F),
+                                      blurRadius: 18.0,
+                                      offset: Offset(0.0, 6.0)),
+                                ],
+                              ),
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text('รายการที่เลือกอยู่ที่นี่',
+                                        style: TextStyle(
+                                            fontSize: 15.0,
+                                            fontWeight: FontWeight.w500,
+                                            color: Colors.white,
+                                            fontFamily: _fontFam,
+                                            fontFamilyFallback: _fontFb)),
+                                    const SizedBox(height: 4.0),
+                                    Text(
+                                        // ขึ้นบรรทัดตรงช่วงคำ (ตัดเองแล้วแบ่งกลาง "รายละเอียด")
+                                        'แตะเพื่อดูรายการทั้งหมด\nและกรอกรายละเอียดของแต่ละรายการ',
+                                        style: TextStyle(
+                                            fontSize: 13.0,
+                                            height: 1.4,
+                                            fontWeight: FontWeight.w500,
+                                            color: Colors.white
+                                                .withValues(alpha: 0.85),
+                                            fontFamily: _fontFam,
+                                            fontFamilyFallback: _fontFb)),
+                                  ]),
+                            ),
+                          ),
+                          // หางกล่องชี้ลงที่กลางปุ่ม
+                          Positioned(
+                            left: c.dx - 8.0,
+                            bottom: box.maxHeight - hole.top + 6.0,
+                            child: const CustomPaint(
+                                size: Size(16.0, 9.0), painter: _SoTipTail()),
+                          ),
+                        ]);
+                      }),
+                    ),
+            ),
+          );
+        },
+      );
+}
+
+/// พื้นหรี่ทั้งจอ เว้นวงรอบปุ่ม
+class _SoTipDim extends CustomPainter {
+  const _SoTipDim(this.c, this.r);
+  final Offset c;
+  final double r;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Path.combine(
+        PathOperation.difference,
+        Path()..addRect(Offset.zero & size),
+        Path()..addOval(Rect.fromCircle(center: c, radius: r)));
+    canvas.drawPath(p, Paint()..color = const Color(0x520B1B3F));
+  }
+
+  @override
+  bool shouldRepaint(_SoTipDim o) => o.c != c || o.r != r;
+}
+
+/// หางกล่องคำแนะนำ (สามเหลี่ยมชี้ลง)
+class _SoTipTail extends CustomPainter {
+  const _SoTipTail();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Path()
+      ..moveTo(0.0, 0.0)
+      ..lineTo(size.width, 0.0)
+      ..lineTo(size.width / 2, size.height)
+      ..close();
+    canvas.drawPath(p, Paint()..color = _blue);
+  }
+
+  @override
+  bool shouldRepaint(_SoTipTail o) => false;
+}
+
+/// ป้ายตัวเลขบนปุ่มคำสั่งที่เลือก: เปลี่ยนค่า = เลขหมุนแบบนับ เพิ่ม = เลขใหม่เลื่อนขึ้นจากล่าง เลขเก่าออกบน
+/// ลด = กลับทิศ · ตัดในแคปซูล (เลขไม่ล้นออกนอกป้าย) · ระบบลดการเคลื่อนไหว = เปลี่ยนทันที
+class _SoCountBadge extends StatefulWidget {
+  const _SoCountBadge(this.n, {required this.style});
+  final int n;
+  final TextStyle style;
+
+  @override
+  State<_SoCountBadge> createState() => _SoCountBadgeState();
+}
+
+class _SoCountBadgeState extends State<_SoCountBadge> {
+  bool _up = true;
+
+  @override
+  void didUpdateWidget(_SoCountBadge o) {
+    super.didUpdateWidget(o);
+    if (o.n != widget.n) _up = widget.n > o.n;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.of(context).disableAnimations;
+    return Container(
+      constraints: const BoxConstraints(minWidth: 20.0, minHeight: 20.0),
+      padding: const EdgeInsets.symmetric(horizontal: 5.0),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: _blue,
+        borderRadius: BorderRadius.circular(100.0),
+        border: Border.all(color: Colors.white, width: 1.5),
+      ),
+      child: ClipRect(
+        child: AnimatedSwitcher(
+          duration: Duration(milliseconds: still ? 0 : 300),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          layoutBuilder: (cur, prev) =>
+              Stack(alignment: Alignment.center, children: [
+            ...prev,
+            if (cur != null) cur,
+          ]),
+          transitionBuilder: (child, a) {
+            final incoming = child.key == ValueKey(widget.n);
+            final d = _up ? 1.0 : -1.0;
+            return SlideTransition(
+              position:
+                  Tween(begin: Offset(0.0, incoming ? d : -d), end: Offset.zero)
+                      .animate(a),
+              child: FadeTransition(opacity: a, child: child),
+            );
+          },
+          child:
+              Text('${widget.n}', key: ValueKey(widget.n), style: widget.style),
         ),
       ),
     );

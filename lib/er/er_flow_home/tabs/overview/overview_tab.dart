@@ -8787,20 +8787,44 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
           // ข้อความใต้ชื่อ (ถึงเวลาดูแลอย่างเดียวไม่มี: การ์ดงานด้านล่างบอกครบแล้ว)
           if (tiles.isNotEmpty || trows.isEmpty) ...[
             SizedBox(height: _ptPhone ? 6.0 : 2.0),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: _ovHeadW),
-              child: Text(msg,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: _t(13.0,
-                      color: _ink2,
-                      weight: FontWeight.w500,
-                      height: _ptPhone ? 1.45 : 1.5)),
-            ),
+            if (_ptPhone && tiles.isNotEmpty)
+              // มือถือ: ข้อความกินช่องที่เหลือเหนือแถวไทล์ (แทน Spacer) · ช่องไม่พอ 2 บรรทัด = เหลือบรรทัดเดียว
+              // (ผู้ใช้ 2026-12-15 "แก้ overflow": ฟอนต์อื่นบรรทัดสูงกว่า Google Sans หัวล้น 4 px)
+              Expanded(
+                child: LayoutBuilder(builder: (context, box) {
+                  final st = _t(13.0,
+                      color: _ink2, weight: FontWeight.w500, height: 1.45);
+                  final lineH =
+                      MediaQuery.textScalerOf(context).scale(st.fontSize!) *
+                          1.45;
+                  final lines = (box.maxHeight / lineH).floor().clamp(1, 2);
+                  return Align(
+                    alignment: Alignment.topLeft,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: _ovHeadW),
+                      child: Text(msg,
+                          maxLines: lines,
+                          overflow: TextOverflow.ellipsis,
+                          style: st),
+                    ),
+                  );
+                }),
+              )
+            else
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: _ovHeadW),
+                child: Text(msg,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: _t(13.0,
+                        color: _ink2,
+                        weight: FontWeight.w500,
+                        height: _ptPhone ? 1.45 : 1.5)),
+              ),
           ],
           // มือถือ 8 (+ ระยะบน 4 ในแถวไทล์ + ช่องบรรทัด) = ข้อความถึงการ์ด 16 อย่างน้อย
-          if (_ptPhone && (tiles.isNotEmpty || trows.isNotEmpty))
-            const Spacer(),
+          // (มีไทล์ = ช่องว่างอยู่ในข้อความที่ขยายเต็มช่องแล้ว)
+          if (_ptPhone && tiles.isEmpty && trows.isNotEmpty) const Spacer(),
           SizedBox(height: _ptPhone ? 8.0 : 6.0),
           // รายละเอียด: แนวโน้ม = ไทล์ต่อค่า (ค่าล่าสุดใหญ่ · ต่างจากเดิม · กราฟทุกรอบบนแถบช่วงปกติ)
           // ถึงเวลาดูแล = รายการงานที่เลยเวลา

@@ -3339,7 +3339,8 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
             : null);
     _wfConfirmReplaceAi = _wfConfirmReplace;
     // เปลี่ยนขั้น/หน้า ระหว่างพิมพ์ = หน้าย่อยถูกบันทึกผ่าน _ftCommit แล้ว (กันค้างไว้อีกชั้น)
-    var wfText = _wfText;
+    // หน้าพิมพ์เปิดเป็น bottom sheet (มือถือ) = แผงไม่วาดหน้าย่อยซ้ำ
+    var wfText = _wfTextSheet ? null : _wfText;
     if (wfText == null) {
       _wfTextStep = null;
     } else {
@@ -3368,7 +3369,9 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
               ),
             // หน้าคำแนะนำ (หน้าแรก) ยังไม่ต้องมี stepper · เริ่มแสดงเมื่อเข้าหน้ากรอก
             // หน้าย่อย (nested): แทน stepper ด้วย breadcrumb เส้นทาง (แตะส่วนแรก = กลับ)
-            if (total > 1 && page > 0)
+            // มือถือ: หน้าย่อยไม่มี breadcrumb (ชื่อหน้าย่อยอยู่แถบบนแทน hero)
+            // มือถือ: ไม่มี stepper/breadcrumb บนเนื้อหา (ชื่อหน้าอยู่ใน hero · จุดบอกหน้าอยู่เหนือปุ่มล่าง)
+            if (total > 1 && page > 0 && !_ptPhone)
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 220),
                 child: wfText != null ||
@@ -3439,8 +3442,12 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                           // การ์ดเลื่อนได้: ขอบข้างอยู่ในรายการ แถวเลื่อนแนวนอนล้นถึงขอบแผงได้
                           cur?.type == ErUiType.form ? 16.0 : 0.0,
                           // มี stepper = ชิดใต้ stepper (6) · ขั้นหน้าเดียว (ไม่มี stepper) = เท่าขอบข้าง 16
+                          // มือถือไม่มี stepper บนเนื้อหา = ขอบบน 16 เท่ากันทุกหน้า (hero ↔ หัวข้อแรก)
+                          // (ผู้ใช้ 2026-12-14 "gap y อีกแล้ว ไม่จำสักที")
                           cur?.type == ErUiType.form
-                              ? (page > 0 && _wfHasStepper(seq) ? 6.0 : 16.0)
+                              ? (page > 0 && _wfHasStepper(seq) && !_ptPhone
+                                  ? 6.0
+                                  : 16.0)
                               : 0.0,
                           cur?.type == ErUiType.form ? 16.0 : 0.0,
                           // หน้ารายการเลื่อนได้ (วินิจฉัย / ตรวจร่างกาย / หัตถการ): ลอดใต้ปุ่มได้ เว้นท้ายในรายการเอง
@@ -3570,16 +3577,23 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                           child: _wfFootSide(
                               left: true,
                               mainOn: !_wfNextBlocked(_uiSeq),
-                              show: (page > 0 && !subIntro) ||
-                                  _dxNested ||
-                                  apptNested ||
-                                  _hpiNested ||
-                                  _procNested ||
-                                  _peDrawNested ||
-                                  _peNoteNested ||
-                                  _peSysNested ||
-                                  _dispPickNested ||
-                                  _soPickNested,
+                              // มือถือ: ไม่ซ้ำกับปุ่มบนแถบหัว (ผู้ใช้ 2026-12-15 "footer button มันซ้ำซ้อน
+                              // เพราะก็ออกจาก header ได้อยู่ดี") · หน้าย่อยซ้อน = แถบหัวมีปุ่มกลับแล้ว
+                              // หน้ากรอกแรก = ← ใน footer แค่กลับหน้าแนะนำ · หน้าที่ 2 ขึ้นไปยังมี ← ไปหน้าก่อน
+                              show: _ptPhone
+                                  ? page > 1 &&
+                                      !subIntro &&
+                                      _wfNestedNav() == null
+                                  : (page > 0 && !subIntro) ||
+                                      _dxNested ||
+                                      apptNested ||
+                                      _hpiNested ||
+                                      _procNested ||
+                                      _peDrawNested ||
+                                      _peNoteNested ||
+                                      _peSysNested ||
+                                      _dispPickNested ||
+                                      _soPickNested,
                               child: (_dxNested ||
                                       apptNested ||
                                       _hpiNested ||
@@ -3746,9 +3760,10 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                     ),
                     child: wfText == null
                         ? const SizedBox.shrink(key: ValueKey('no-wft'))
+                        // มือถือ: พื้นหน้า EFF4F8 ช่องกรอกขาว (ผู้ใช้ 2026-12-15 "EFF4F8 as bg FFFFFF as surface")
                         : ColoredBox(
                             key: ObjectKey(wfText),
-                            color: _panel,
+                            color: _ptPhone ? _phBg : _panel,
                             child: _FtPage(req: wfText),
                           ),
                   ),
@@ -6208,6 +6223,84 @@ extension _WfTextCrumbPart on _ErFlowHomeWidgetState {
 
   /// breadcrumb หน้าย่อยพิมพ์ (กติกาเดียวกับ _soEditCrumb): ขั้นก่อนหน้า = ปุ่มเส้นขอบเล็ก
   /// (แตะ = ยกเลิกกลับ) · คั่นด้วย / · ชื่อช่องปัจจุบัน
+  /// หน้าย่อยซ้อนในขั้นที่เปิดอยู่: (ชื่อหน้าย่อย, กลับ) · null = ไม่ได้อยู่หน้าย่อย
+  /// มือถือใช้แทน breadcrumb: hero หุบเป็นแถบบน ปุ่มกลับ + ชื่อหน้าย่อย ไม่มีภาพ
+  /// (ผู้ใช้ 2026-12-11 "หน้าย่อย ๆ แบบนี้ไม่ต้องมี hero และให้ใส่ชื่อ menu บนเป็นชื่อรายการ")
+  (String, VoidCallback)? _wfNestedNav() {
+    if (!_wfReady) return null;
+    final seq = _uiSeq;
+    if (seq.isEmpty) return null;
+    final cur = seq[_uiIdx.clamp(0, seq.length - 1)];
+    if (_pageCount(seq) <= 1 || _pageAt(seq) <= 0) return null;
+    if (_wfText case final r? when !_wfTextSheet) {
+      return (r.title, () => _wfTextClose(null));
+    }
+    if (_dispPickNested) return ('เลือกสภาพผู้ป่วย', _dispPickClose);
+    if (_soPickNested) {
+      final it = _soEditItem;
+      return (
+        it == null ? 'เทมเพลต' : (it.cat == 'Lab' ? _soLabFormOf(it) : it.name),
+        _soPickClose
+      );
+    }
+    if (_peDrawNested) {
+      return (
+        _peTplOpen
+            ? 'เลือกภาพ'
+            : _peDraftAt >= 0
+                ? 'แก้ภาพ ${_peDraft?.name ?? ''}'
+                : _peDraft?.name ?? 'วาดภาพ',
+        _peDrawClose
+      );
+    }
+    if (_peSysNested) return ('เลือกผลแต่ละระบบ', _peSysClose);
+    if (_peNoteNested) {
+      return (
+        (_peNoteBackup ?? '').trim().isEmpty
+            ? 'เพิ่มบันทึกการตรวจ'
+            : 'แก้บันทึกการตรวจ',
+        _peNoteCancel
+      );
+    }
+    if (_dxNested) {
+      return (
+        _noteEdit
+            ? 'Doctor Note'
+            : _reDiagOpen
+                ? 'Re-Diag'
+                : (_dxEdit ?? -1) < 0
+                    ? 'เพิ่ม Diagnosis Text'
+                    : 'แก้ Diagnosis Text',
+        () => setState(() {
+              _dxEdit = null;
+              _reDiagOpen = false;
+              _noteEdit = false;
+            })
+      );
+    }
+    if (_hpiNested) {
+      return (
+        (_filled[_speechStep]['HPI'] ?? '').trim().isEmpty
+            ? 'เพิ่ม HPI'
+            : 'แก้ HPI',
+        () => setState(() => _hpiEdit = false)
+      );
+    }
+    if (_procNested) {
+      return (
+        (_procEdit ?? -1) < 0 ? 'เพิ่มหัตถการ' : 'แก้หัตถการ',
+        _procCancelEdit
+      );
+    }
+    if (cur.data['appt'] == true && _apptEditing && !_apptInline) {
+      return (
+        _apptDraft?.editing == null ? 'นัดหมายใหม่' : 'แก้นัดหมาย',
+        () => setState(_apptClose)
+      );
+    }
+    return null;
+  }
+
   Widget _wfTextCrumb(_WfText r) => Padding(
         // ขอบซ้าย 16 ตรงกับหัวข้อและกล่องพิมพ์ของหน้าย่อย
         padding: const EdgeInsets.fromLTRB(16.0, 10.0, 16.0, 6.0),

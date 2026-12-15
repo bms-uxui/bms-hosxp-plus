@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -39,6 +41,47 @@ class ErFeedback {
     } catch (e) {
       debugPrint('ErFeedback เล่นเสียงไม่ได้: $e');
     }
+  }
+
+  // เสียงพูด (TTS) จากไบต์ MP3: เขียนไฟล์ชั่วคราวแล้วเล่น · เล่นใหม่ = ตัดเสียงเดิม
+  // ใช้กับเมนู "ฟังเสียง" ตอนเลือกข้อความ (ผู้ใช้ 2026-12-14)
+  static AudioPlayer? _ttsPlayer;
+  static Future<void> playMp3(Uint8List mp3) async {
+    try {
+      final p = _ttsPlayer ??= AudioPlayer()..setReleaseMode(ReleaseMode.stop);
+      await p.stop();
+      final f = File(
+          '${Directory.systemTemp.path}/er_tts_${DateTime.now().microsecondsSinceEpoch}.mp3');
+      await f.writeAsBytes(mp3);
+      await p.play(DeviceFileSource(f.path), volume: 1.0);
+    } catch (e) {
+      debugPrint('ErFeedback เล่นเสียงพูดไม่ได้: $e');
+    }
+  }
+
+  /// เล่นแล้วรอจนจบ (หรือถูกหยุด) · ใช้กับแถบเสียงที่ต้องรู้ว่าเล่นจบเมื่อไร
+  static Future<void> playMp3Wait(Uint8List mp3) async {
+    try {
+      final p = _ttsPlayer ??= AudioPlayer()..setReleaseMode(ReleaseMode.stop);
+      await p.stop();
+      final f = File(
+          '${Directory.systemTemp.path}/er_tts_${DateTime.now().microsecondsSinceEpoch}.mp3');
+      await f.writeAsBytes(mp3);
+      final done = p.onPlayerStateChanged
+          .firstWhere(
+              (st) => st == PlayerState.completed || st == PlayerState.stopped)
+          .timeout(const Duration(minutes: 3));
+      await p.play(DeviceFileSource(f.path), volume: 1.0);
+      await done;
+    } catch (e) {
+      debugPrint('ErFeedback เล่นเสียงพูดไม่ได้: $e');
+    }
+  }
+
+  static Future<void> stopMp3() async {
+    try {
+      await _ttsPlayer?.stop();
+    } catch (_) {}
   }
 
   static DateTime _last = DateTime(0);

@@ -350,9 +350,193 @@ extension _FeaturesPatientMedCertPart on _ErFlowHomeWidgetState {
     );
   }
 
+  /// มือถือ: การ์ดใบรับรองแบบบัตรนัด (ผู้ใช้ 2026-12-14 ทำ ใบรับรองแพทย์ ต่อ)
+  /// หัว = ชนิดเอกสาร เลขที่ + จำนวนวันพักตัวใหญ่ · แถบช่วงวันพัก (เริ่ม → สิ้นสุด)
+  /// แถวไอคอน การวินิจฉัย แพทย์ผู้ตรวจ วันที่ออก · ปุ่ม ดูเอกสาร เต็มกว้างท้ายการ์ด
+  Widget _mcCardPhone(_MedCert c) {
+    final owner = c.issuedBy.isEmpty ? c.doctor : c.issuedBy;
+    // ช่วงวันพักบรรทัดเดียว: เดือน/ปีเดียวกัน = "2 – 3 พ.ย. 2569"
+    String range() {
+      final a = c.from, b = c.to;
+      if (a.year == b.year && a.month == b.month) {
+        return a.day == b.day ? _apptDate(a) : '${a.day} – ${_apptDate(b)}';
+      }
+      return '${_apptDate(a)} – ${_apptDate(b)}';
+    }
+
+    // แถวข้อมูลแบบหน้าอื่นบนมือถือ: ค่าสั้น = ชื่อซ้าย ค่าขวา · ค่ายาว = ชื่อบน ค่าล่าง · เส้นคั่น
+    Widget row(String k, String v, bool first) {
+      final long = v.length > 22;
+      final label =
+          Text(k, style: _t(13.5, color: _ink2, weight: FontWeight.w500));
+      final value = Text(v,
+          textAlign: long ? TextAlign.start : TextAlign.right,
+          style:
+              _t(15.0, color: _inkTitle, weight: FontWeight.w500, height: 1.4));
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 11.0),
+        decoration: first
+            ? null
+            : const BoxDecoration(
+                border: Border(top: BorderSide(color: _line, width: 0.5))),
+        child: long
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [label, const SizedBox(height: 4.0), value])
+            : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: label),
+                const SizedBox(width: 16.0),
+                value,
+              ]),
+      );
+    }
+
+    final rows = [
+      ('การวินิจฉัย', c.dxShown),
+      ('แพทย์ผู้ตรวจ', c.doctor),
+      if (owner != c.doctor) ('ผู้ออกใบ', owner),
+      ('วันที่ออก', _apptDate(c.issued)),
+    ];
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 16.0),
+      decoration: BoxDecoration(
+        color: _panel,
+        borderRadius: BorderRadius.circular(20.0),
+        border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(c.type,
+            style: _t(17.0, color: _inkTitle, weight: FontWeight.w700)),
+        Text('เลขที่ ${c.no}',
+            style: _num(13.0, color: _ink3, weight: FontWeight.w500)),
+        const SizedBox(height: 12.0),
+        // ข้อมูลที่ถามบ่อยสุด: พักกี่วัน ช่วงไหน (แผ่นเดียว อ่านจบในบรรทัดเดียว)
+        Container(
+          padding: const EdgeInsets.fromLTRB(14.0, 12.0, 14.0, 12.0),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF1F4F9),
+            borderRadius: BorderRadius.circular(14.0),
+          ),
+          child: Row(children: [
+            const Icon(Icons.event_available_rounded, size: 22.0, color: _blue),
+            const SizedBox(width: 10.0),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // ซ้าย = พักรักษา + ช่วงวัน · จำนวนวันตัวใหญ่ขวาสุด
+                    // (ผู้ใช้ 2026-12-14 "x วันเอาไปอยู่ขวาสุด เด่น ๆ")
+                    Text('พักรักษา',
+                        style: _t(14.0,
+                            color: _inkTitle, weight: FontWeight.w500)),
+                    Text(range(),
+                        style:
+                            _num(13.5, color: _ink2, weight: FontWeight.w500)),
+                  ]),
+            ),
+            const SizedBox(width: 8.0),
+            Text.rich(TextSpan(children: [
+              TextSpan(
+                  text: '${c.days}',
+                  style: _num(32.0, color: _blue, weight: FontWeight.w700)),
+              TextSpan(
+                  text: ' วัน',
+                  style: _t(15.0, color: _blue, weight: FontWeight.w500)),
+            ])),
+          ]),
+        ),
+        const SizedBox(height: 4.0),
+        for (final (i, (k, v)) in rows.indexed) row(k, v, i == 0),
+        const SizedBox(height: 8.0),
+        // ตัวอย่างเอกสาร: เห็นแค่หัวกระดาษ ขอบล่างจางหาย · แตะ = เปิดดูเอกสารเต็ม
+        // (ผู้ใช้ 2026-12-14 "แสดง preview เอกสารแบบฟุ้ง ๆ เห็นแค่ส่วนหัวของกระดาษ")
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            _mcView(c);
+          },
+          // ไม่ห่อพื้น surface (ผู้ใช้ 2026-12-14 "ไม่ต้อง wrap surface") กระดาษวางในการ์ดตรง ๆ
+          child: SizedBox(
+            height: 176.0,
+            child: Stack(children: [
+              Positioned(
+                left: 0.0,
+                right: 0.0,
+                top: 4.0,
+                child: IgnorePointer(
+                  child: ShaderMask(
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (r) => const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.white, Colors.white, Color(0x00FFFFFF)],
+                      stops: [0.0, 0.45, 1.0],
+                    ).createShader(r),
+                    child: SizedBox(
+                      height: 172.0,
+                      child: ClipRect(
+                        child: FittedBox(
+                          fit: BoxFit.fitWidth,
+                          alignment: Alignment.topCenter,
+                          child: DecoratedBox(
+                            decoration: const BoxDecoration(boxShadow: [
+                              BoxShadow(
+                                  color: Color(0x1F000A2E),
+                                  blurRadius: 12.0,
+                                  offset: Offset(0.0, 2.0)),
+                            ]),
+                            child: _mcIllusPaper(c, const {},
+                                stamped: true, sample: false),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // ปุ่มดูเอกสาร กว้างเต็ม สูง 48 บนส่วนที่จาง (ผู้ใช้ 2026-12-14 "เอาใหญ่และกว้างเต็ม")
+              Positioned(
+                left: 0.0,
+                right: 0.0,
+                bottom: 0.0,
+                child: Container(
+                  height: 48.0,
+                  decoration: BoxDecoration(
+                    color: _panel,
+                    borderRadius: BorderRadius.circular(100.0),
+                    border:
+                        Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+                    boxShadow: const [
+                      BoxShadow(
+                          color: Color(0x14000A2E),
+                          blurRadius: 8.0,
+                          offset: Offset(0.0, 2.0)),
+                    ],
+                  ),
+                  child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.visibility_outlined,
+                            size: 20.0, color: _blue),
+                        const SizedBox(width: 8.0),
+                        Text('ดูเอกสาร',
+                            style: _t(15.0,
+                                color: _blue, weight: FontWeight.w500)),
+                      ]),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+
   /// การ์ดใบรับรองหนึ่งฉบับ: หัว (ชนิด เลขที่ วันพัก) แถวข้อมูลแบบหน้าอื่น
   /// action เดียว = ดูเอกสาร (ออกซ้ำ/แก้ไขอยู่ในหน้าดูเอกสาร)
   Widget _mcCard(_MedCert c) {
+    if (_ptPhone) return _mcCardPhone(c);
     final owner = c.issuedBy.isEmpty ? c.doctor : c.issuedBy;
     // แผงแคบ = หัวข้ออยู่บนค่า ไม่ตัดค่าหลายบรรทัด
     var narrow = false;
@@ -1044,28 +1228,42 @@ extension _FeaturesPatientMedCertPart on _ErFlowHomeWidgetState {
       if (r != null) save(r);
     }
 
+    // มือถือ (ผู้ใช้ 2026-12-15 "ทำหน้าที่เหลือให้พื้นเทาด้วย"): พื้น EFF4F8 การ์ดขาวไม่มีเส้นขอบ มุม 20
+    // ไม่มีชื่อหน้าซ้ำในเนื้อหา (แถบบนบอกแล้ว)
+    final phone = _ptPhone;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28.0, 24.0, 28.0, 20.0),
+      padding: phone
+          ? const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 8.0)
+          : const EdgeInsets.fromLTRB(28.0, 24.0, 28.0, 20.0),
       child: SizedBox(
-        width: _ptPhone ? double.infinity : 460.0,
+        width: phone ? double.infinity : 460.0,
         child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('ลายเซ็นอิเล็กทรอนิกส์',
-                  style: _t(17.0, color: _inkTitle, weight: FontWeight.w700)),
-              const SizedBox(height: 4.0),
-              Text('ใช้ลงนามในเอกสาร เช่น ใบรับรองแพทย์',
-                  style: _t(12.0, color: _ink3)),
-              const SizedBox(height: 16.0),
+              if (!phone) ...[
+                Text('ลายเซ็นอิเล็กทรอนิกส์',
+                    style: _t(17.0, color: _inkTitle, weight: FontWeight.w700)),
+                const SizedBox(height: 4.0),
+              ],
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: phone ? 4.0 : 0.0),
+                child: Text('ใช้ลงนามในเอกสาร เช่น ใบรับรองแพทย์',
+                    style: _t(phone ? 13.0 : 12.0, color: _ink3)),
+              ),
+              SizedBox(height: phone ? 10.0 : 16.0),
               Container(
-                padding: const EdgeInsets.all(12.0),
-                decoration: BoxDecoration(
-                  color: _panel,
-                  borderRadius: BorderRadius.circular(16.0),
-                  border:
-                      Border.all(color: const Color(0xFFDADCE0), width: 0.5),
-                ),
+                padding: EdgeInsets.all(phone ? 8.0 : 12.0),
+                decoration: phone
+                    ? BoxDecoration(
+                        color: _panel,
+                        borderRadius: BorderRadius.circular(20.0))
+                    : BoxDecoration(
+                        color: _panel,
+                        borderRadius: BorderRadius.circular(16.0),
+                        border: Border.all(
+                            color: const Color(0xFFDADCE0), width: 0.5),
+                      ),
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
