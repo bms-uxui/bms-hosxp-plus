@@ -3052,6 +3052,13 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
   Widget _nextMain(List<ErUiBlock> seq, int page, int total) {
     if (page == 0 && total > 1) {
       return _navBtn('เริ่มกรอก', Icons.chevron_right_rounded, () async {
+        // มือถือ รับคำสั่งแพทย์: ไม่มีหน้าเลือกแฟ้ม = ไปหน้าคำสั่งแพทย์ (รายการ + ปุ่มรับคำสั่งรายการละปุ่ม)
+        // (ผู้ใช้ 2026-12-16 "หน้าพวกนี้ไม่ต้องมีแล้ว" · "แค่ใน mobile")
+        if (_ptPhone && _steps[_speechStep].$2 == 'รับคำสั่งแพทย์') {
+          _closeSpeech();
+          _ptDetGo(3);
+          return;
+        }
         // พยาบาลสั่งการรักษาแทน: ระบุแพทย์ผู้สั่งและเวลาที่สั่งก่อนเริ่ม
         if (_steps[_speechStep].$2 == 'สั่งการรักษา' &&
             ErSession.instance.isNurse &&
@@ -3171,36 +3178,39 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
     }
     return KeyedSubtree(
       key: _wfSaveBtnKey,
-      child: _navBtn('บันทึก', Icons.check_rounded, () {
-        // พยาบาลสั่งการรักษาแทน: ต้องเลือกแพทย์ผู้สั่งก่อน (เหมือนวินิจฉัยที่คีย์แทน)
-        if (_steps[step].$2 == 'สั่งการรักษา' &&
-            ErSession.instance.isNurse &&
-            _soOrderBy[_caseP().hn] == null) {
-          setState(() => _soOrderMiss = true);
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              behavior: SnackBarBehavior.floating,
-              content: Text('เลือกแพทย์ผู้สั่งก่อนบันทึก',
-                  style: _t(13.0, color: Colors.white))));
-          return;
-        }
-        // ขั้นสุดท้ายบันทึกแบบเดียวกับขั้นอื่น (ยังไม่เปิดหน้าสรุปเคส 2026-10-19)
-        _wfSaveBurst(_steps[step].$2,
-            // ลงว่าขั้นนี้เสร็จตอนเขียวเต็มแผง (รางขึ้นเช็กก่อนวงหดเข้าไป)
-            atFull: () => setState(() {
-                  _speechDone.add(step);
-                  // สั่งการรักษา: แบบร่างกลายเป็นคำสั่งครั้งใหม่ (แผงซ้ายเห็นใบคำสั่งทันที)
-                  if (_steps[step].$2 == 'สั่งการรักษา') _soCommit();
-                }),
-            onClose: () {
-              _skipAsked = -1;
-              _uiIdx = 0;
-              _formAt = 0;
-              _closeSpeech();
-              // บันทึก HPI แล้ว: แผงซ้ายเลื่อนไป HPI ในการ์ดอาการสำคัญ + ไฮไลต์
-              if (_isHpiStep(step)) _showHpiHistory();
-            });
-      }),
+      child: _navBtn('บันทึก', Icons.check_rounded, () => _wfSaveStepNow(step)),
     );
+  }
+
+  /// บันทึกขั้นจากหน้าสรุป (ปุ่ม "บันทึก" ของ footer หน้า และปุ่มใน footer แผ่นคำสั่งที่เลือกบนมือถือ)
+  void _wfSaveStepNow(int step) {
+    // พยาบาลสั่งการรักษาแทน: ต้องเลือกแพทย์ผู้สั่งก่อน (เหมือนวินิจฉัยที่คีย์แทน)
+    if (_steps[step].$2 == 'สั่งการรักษา' &&
+        ErSession.instance.isNurse &&
+        _soOrderBy[_caseP().hn] == null) {
+      setState(() => _soOrderMiss = true);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('เลือกแพทย์ผู้สั่งก่อนบันทึก',
+              style: _t(13.0, color: Colors.white))));
+      return;
+    }
+    // ขั้นสุดท้ายบันทึกแบบเดียวกับขั้นอื่น (ยังไม่เปิดหน้าสรุปเคส 2026-10-19)
+    _wfSaveBurst(_steps[step].$2,
+        // ลงว่าขั้นนี้เสร็จตอนเขียวเต็มแผง (รางขึ้นเช็กก่อนวงหดเข้าไป)
+        atFull: () => setState(() {
+              _speechDone.add(step);
+              // สั่งการรักษา: แบบร่างกลายเป็นคำสั่งครั้งใหม่ (แผงซ้ายเห็นใบคำสั่งทันที)
+              if (_steps[step].$2 == 'สั่งการรักษา') _soCommit();
+            }),
+        onClose: () {
+          _skipAsked = -1;
+          _uiIdx = 0;
+          _formAt = 0;
+          _closeSpeech();
+          // บันทึก HPI แล้ว: แผงซ้ายเลื่อนไป HPI ในการ์ดอาการสำคัญ + ไฮไลต์
+          if (_isHpiStep(step)) _showHpiHistory();
+        });
   }
 
   /// แอนิเมชันบันทึกสำเร็จของทุกขั้นใน workflow (ใช้ร่วมกันทุกปุ่มบันทึก)
@@ -3209,7 +3219,8 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
   void _wfSaveBurst(String name,
       {VoidCallback? atFull,
       required VoidCallback onClose,
-      VoidCallback? onView}) {
+      VoidCallback? onView,
+      GlobalKey? from}) {
     if (_wfSaving) return;
     _wfSaving = true;
     HapticFeedback.mediumImpact();
@@ -3225,7 +3236,8 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
     final panel = _ptPhone
         ? Offset.zero & MediaQuery.sizeOf(context)
         : _wfRectOf(_wfPanelKey);
-    final btn = _wfRectOf(_wfSaveBtnKey);
+    // from = ปุ่มที่ถือ key ของตัวเอง (กัน _wfSaveBtnKey ซ้ำเมื่อสองหน้าอยู่พร้อมกัน)
+    final btn = _wfRectOf(from ?? _wfSaveBtnKey);
     if (panel == null || btn == null) {
       _wfSaving = false;
       completeSave();

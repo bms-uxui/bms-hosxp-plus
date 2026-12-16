@@ -1551,18 +1551,9 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
                 child: IgnorePointer(
                   // ภาพหมอเดิมหัวขาดที่ขอบบนภาพ: วาดผมต่อขึ้นไปให้ครบหัว (ผู้ใช้ 2026-12-09 "วาดหัวหมอเพิ่ม")
                   // ช่องเล็ก (peek) ใช้ภาพเดียวกัน = วาดหัวต่อด้วย (ผู้ใช้ 2026-12-11 "หัวหมอล่ะ")
-                  child: hero || (peek && tab == 3)
-                      ? FittedBox(
-                          fit: BoxFit.contain,
-                          child: SizedBox(
-                              width: 96.0,
-                              height: 72.0,
-                              child: Stack(clipBehavior: Clip.none, children: [
-                                Positioned.fill(child: art),
-                                const Positioned.fill(
-                                    child:
-                                        CustomPaint(painter: _PtDocHeadTop())),
-                              ])))
+                  // ทุกขนาดของคำสั่งแพทย์ (ผู้ใช้ 2026-12-16 "เติมผม" ไทล์ที่หัวยังขาด)
+                  child: hero || tab == 3
+                      ? _PtDocArt(art: art)
                       : FittedBox(
                           fit: BoxFit.contain,
                           child:
@@ -2167,6 +2158,44 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
       final err = showErr
           ? _mErr(_MField(k, type: num ? 'num' : 'text', req: req), m[k])
           : null;
+      // มือถือ ช่องข้อความ: แตะ = แผ่นพิมพ์ติดคีย์บอร์ด (_ptQuickInput แบบ HPI) ไม่พิมพ์ในหน้า
+      // (กฎมือถือ quick input · ผู้ใช้ 2026-12-16 "flow รับคำสั่งของพยบยังไม่ mobile")
+      if (_ptPhone && !num) {
+        final v = (m[k] ?? '').trim();
+        return row(
+          req ? '$k *' : k,
+          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _Press(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () async {
+                  final r = await _ptQuickInput(m[k] ?? '', k);
+                  if (r == null || !mounted) return;
+                  set(() => m[k] = r.trim());
+                },
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 48.0),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 14.0, vertical: 12.0),
+                  alignment: Alignment.centerLeft,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF4F5F7),
+                    borderRadius: BorderRadius.circular(12.0),
+                  ),
+                  child: Text(v.isEmpty ? (hint ?? 'ระบุข้อมูล') : v,
+                      style: v.isEmpty
+                          ? _t(14.0, color: _ink3)
+                          : _t(15.0, color: _inkTitle)),
+                ),
+              ),
+            ),
+            if (err != null) ...[
+              const SizedBox(height: 4.0),
+              Text(err, style: _t(12.5, color: _red, weight: FontWeight.w600)),
+            ],
+          ]),
+        );
+      }
       return row(
         req ? '$k *' : k,
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -2798,15 +2827,29 @@ class _SlideConfirmState extends State<_SlideConfirm>
   Widget build(BuildContext context) {
     const h = 56.0;
     // ปุ่มรองพื้นเทา (ไม่แย่งปุ่มหลัก) · กดค้าง = เขียวเติมจากซ้าย · ครบ = เขียวเต็ม ✓
-    const idleBg = Color(0xFFF1F3F4);
-    return GestureDetector(
+    // มือถือ (พื้นหน้า EFF4F8 เทาจางกลืนพื้น) = ปุ่มหลักกรมท่า ตัวขาว · แท็บเล็ต = รองพื้นเทาเหมือนเดิม
+    // (ผู้ใช้ 2026-12-16 "มองแทบไม่เห็นปุ่ม")
+    final phone = MediaQuery.sizeOf(context).width < 600.0;
+    final idleBg = phone ? _blue : const Color(0xFFF1F3F4);
+    // ฟังนิ้วตรง ๆ (Listener) ไม่ใช่ tap ของ GestureDetector: หน้า ER ห่อ SelectionArea ไว้ (กดค้าง = เลือกข้อความ)
+    // กดค้างเกิน ~0.5 วิ ท่าเลือกข้อความชนะ tap ถูกยกเลิก = ปล่อยก่อนครบเสมอ
+    // (ผู้ใช้ 2026-12-16 "กดค้างรับคำสั่งไม่ทำงาน") · ปิดการเลือกข้อความในตัวปุ่ม · ลากนิ้วออกห่าง = ยกเลิก
+    return SelectionContainer.disabled(
+        child: Listener(
       behavior: HitTestBehavior.opaque,
-      onTapDown: (d) {
-        _at = d.localPosition;
+      onPointerDown: (e) {
+        _at = e.localPosition;
         _down();
       },
-      onTapUp: (_) => _up(),
-      onTapCancel: _up,
+      onPointerMove: (e) {
+        if (_held && (e.localPosition - _at).distance > 48.0) _up();
+      },
+      onPointerUp: (_) {
+        if (_held) _up();
+      },
+      onPointerCancel: (_) {
+        if (_held) _up();
+      },
       // กดลง = ยุบนุ่ม · ปล่อย = เด้งกลับ (easeOutBack) · สำเร็จ = พองนิดแล้วคืน
       child: AnimatedScale(
         scale: _fired
@@ -2867,8 +2910,8 @@ class _SlideConfirmState extends State<_SlideConfirm>
                   borderRadius: BorderRadius.circular(100.0),
                 ),
                 child: Stack(children: [
-                  // ข้อความเทาบนพื้นเทา
-                  Center(child: label(_ink2)),
+                  // ข้อความเทาบนพื้นเทา · มือถือ = ขาวบนกรมท่า
+                  Center(child: label(phone ? Colors.white : _ink2)),
                   // ขอบวงนุ่ม: วงเขียวจางนำหน้าวงหลักเล็กน้อย (ไม่เป็นขอบแข็ง)
                   if (_p.value > 0.0 || done)
                     ClipPath(
@@ -2893,7 +2936,7 @@ class _SlideConfirmState extends State<_SlideConfirm>
           },
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -3983,6 +4026,31 @@ class _FtLanePainter extends CustomPainter {
       o.end != end ||
       o.target != target ||
       o.nowLine != nowLine;
+}
+
+/// ภาพหมอถือใบคำสั่ง (er_hero_standing_order) + ผมต่อเหนือขอบบนภาพ ([_PtDocHeadTop])
+/// กล่องจัตุรัสเท่าภาพ (ย่อ/ขยายแบบ contain เท่าภาพเดิม ตัวหมอไม่เล็กลง) · ผมวาดล้นขึ้นเหนือกล่อง
+/// ใช้ทุกที่ที่ภาพนี้หัวขาด (ไทล์เมนู · hero หน้าคำสั่งแพทย์)
+class _PtDocArt extends StatelessWidget {
+  const _PtDocArt({required this.art});
+  final Widget art;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+      fit: BoxFit.contain,
+      child: SizedBox(
+          width: 72.0,
+          height: 72.0,
+          child: Stack(clipBehavior: Clip.none, children: [
+            Positioned.fill(child: art),
+            // พิกัดของ painter = กล่อง 96×72 ที่ภาพอยู่ x 12–84
+            const Positioned(
+                left: -12.0,
+                top: 0.0,
+                width: 96.0,
+                height: 72.0,
+                child: CustomPaint(painter: _PtDocHeadTop())),
+          ])));
 }
 
 /// ต่อหัวหมอ (ภาพ er_hero_standing_order ถูกตัดที่ขอบบน): วาดผมทรงรีสีเดียวกับผมในภาพ

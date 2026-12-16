@@ -548,7 +548,28 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
   /// แล้ว "เอาเป็นปุ่มข้าง ๆ ปุ่มถัดไปสิ") · ติ๊กรายการในใบ = ลงตะกร้า (ตัวเลขเด้ง)
   /// แตะ = แผ่นตะกร้า แล้วแตะรายการเพื่อกรอกรายละเอียด
   Widget _soCartFootBtn() {
-    final n = _soCartItems().length;
+    final items = _soCartItems();
+    final n = items.length;
+    // ระบุรายละเอียดครบทุกรายการ = ป้ายเขียว (ผู้ใช้ 2026-12-16 "พอมันครบแล้วผมต้องการให้มันเขียว")
+    final allDone = n > 0 && items.every((x) => _soDone.contains(x.id));
+    // เขียวชุดเดียวกับเหรียญติ๊กถูกในรายการ (_SoStatusCoin.done)
+    const gTop = Color(0xFF5BE08F), gBot = Color(0xFF22B45E);
+    const gInk = Color(0xFF179A4C);
+    // ครบ = พื้นขาวขอบเขียว ไอคอนเขียว ป้ายเลขเขียวไล่เฉด (ผู้ใช้เลือกแบบที่ 3)
+    final btnDeco = !allDone
+        ? const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFE2EAF8))
+        : BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.white,
+            border: Border.all(color: gBot, width: 1.5));
+    final iconInk = !allDone ? _blue : gInk;
+    final badgeDeco = BoxDecoration(
+        gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [gTop, gBot]),
+        borderRadius: BorderRadius.circular(100.0),
+        border: Border.all(color: Colors.white, width: 1.5));
     // คีย์ = จุดยึดกล่องคำแนะนำครั้งแรก (_SoTipLayer) · ไม่มีเอฟเฟกต์เรืองแสงแล้ว
     // (ผู้ใช้ 2026-12-15 "ไม่เอาละ เอาเป็นครั้งแรกของการ add item ให้ขึ้น overlay tooltip แนะนำ")
     return KeyedSubtree(
@@ -558,8 +579,45 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
         child: Stack(children: [
           // ไอคอนคำสั่งแพทย์ชุดเดียวกับเมนูผู้ป่วย (ผู้ใช้ 2026-12-15 "ไม่เอาไอคอนตะกร้า")
           // คำบนจอไม่ใช้คำว่า "ตะกร้า" (ผู้ใช้ 2026-12-15) = "คำสั่งที่เลือก"
-          _wfIconBtn(
-              Icons.assignment_outlined, 'คำสั่งที่เลือก', _soCartOpenSheet),
+          // ระบุครบทุกรายการ = ทั้งปุ่มเขียว: พื้นเขียวอ่อน ไอคอนคลิปบอร์ดติ๊กถูก ป้ายเลขเขียว
+          // ค่อย ๆ เปลี่ยน (ผู้ใช้ 2026-12-16 "พอมันครบแล้วผมต้องการให้มันเขียว" ไม่เอาเหรียญสถานะ)
+          Tooltip(
+            message: 'คำสั่งที่เลือก',
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeOutCubic,
+              decoration: btnDeco,
+              child: Material(
+                type: MaterialType.transparency,
+                shape: const CircleBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    _soCartOpenSheet();
+                  },
+                  child: SizedBox.square(
+                    dimension: 52.0,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      transitionBuilder: (c, a) => FadeTransition(
+                          opacity: a,
+                          child: ScaleTransition(
+                              scale: Tween(begin: 0.8, end: 1.0).animate(a),
+                              child: c)),
+                      child: Icon(
+                          allDone
+                              ? Icons.assignment_turned_in_outlined
+                              : Icons.assignment_outlined,
+                          key: ValueKey(allDone),
+                          size: 22.0,
+                          color: iconInk),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
           if (n > 0)
             Positioned(
               top: 0.0,
@@ -568,6 +626,8 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
                 // จำนวนรายการ: นับขึ้น/ลงแบบหมุนตัวเลข (ผู้ใช้ 2026-12-15 "transition แบบ count up down")
                 child: _SoCountBadge(
                   n,
+                  done: allDone,
+                  doneDeco: badgeDeco,
                   style: _t(11.0, color: Colors.white, weight: FontWeight.w500)
                       .copyWith(height: 1.0),
                 ),
@@ -638,35 +698,8 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
     if (tab == 1 && oneDay.isEmpty && cont.isNotEmpty) tab = 2;
     if (tab == 2 && cont.isEmpty && oneDay.isNotEmpty) tab = 1;
     final shown = tab == 1 ? oneDay : cont;
-    Widget chip(int id, String label, int n) {
-      final on = tab == id;
-      return _Press(
-        radius: 100.0,
-        child: GestureDetector(
-          onTap: () {
-            if (on) return;
-            HapticFeedback.selectionClick();
-            setState(() => _soCartFolder = id);
-          },
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            height: 36.0,
-            padding: const EdgeInsets.symmetric(horizontal: 14.0),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: on ? const Color(0xFFE2EAF8) : _panel,
-              borderRadius: BorderRadius.circular(100.0),
-              border: on
-                  ? null
-                  : Border.all(color: const Color(0xFFDADCE0), width: 0.5),
-            ),
-            child: Text('$label ($n)',
-                style: _t(14.0,
-                    color: on ? _blue : _ink2, weight: FontWeight.w500)),
-          ),
-        ),
-      );
-    }
+    Widget chip(int id, String label, int n) => _soChoiceChip(
+        '$label ($n)', tab == id, () => setState(() => _soCartFolder = id));
 
     final eid = _soEdit;
     final it = eid == null
@@ -868,57 +901,158 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
                                   _soEditSave),
                             ),
                           ])
-                        : ListView(
-                            controller: sc,
-                            padding: EdgeInsets.fromLTRB(
-                                16.0, 0.0, 16.0, inset + 24.0),
-                            children: [
-                              if (items.isEmpty)
-                                Container(
-                                  decoration: BoxDecoration(
-                                    color: _panel,
-                                    borderRadius: BorderRadius.circular(20.0),
-                                  ),
-                                  child: _soDeckTabEmpty(
-                                      'แตะรายการในใบคำสั่งเพื่อเลือก'),
-                                )
-                              else
-                                // แบ่งตามสิ่งที่ต้องทำ: ยังไม่ระบุขึ้นก่อน แล้วค่อยระบุแล้ว
-                                for (final (title, xs) in [
-                                  (
-                                    'ต้องระบุรายละเอียด',
-                                    [
-                                      for (final x in shown)
-                                        if (!_soDone.contains(x.id)) x
-                                    ]
-                                  ),
-                                  (
-                                    'ระบุแล้ว',
-                                    [
-                                      for (final x in shown)
-                                        if (_soDone.contains(x.id)) x
-                                    ]
-                                  ),
-                                ])
-                                  if (xs.isNotEmpty) ...[
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                          4.0, 4.0, 4.0, 8.0),
-                                      child: Row(children: [
-                                        Expanded(
-                                          child: Text(title,
-                                              style: _t(15.0,
-                                                  color: _inkTitle,
-                                                  weight: FontWeight.w500)),
-                                        ),
-                                        Text('${xs.length} รายการ',
-                                            style: _t(14.0, color: _ink2)),
-                                      ]),
+                        // ขยายเต็มจอ = ปุ่ม footer ค่อย ๆ ขึ้นตามความสูงแผ่น (ผู้ใช้ 2026-12-16 "พอมัน expand
+                        // เอาให้มีปุ่ม action footer ด้วย") · ครึ่งจอไม่มี · ปุ่มเดียว: ยังขาด = ไประบุรายการที่ขาด
+                        // ครบ = ปุ่มหลักเดียวกับหน้า (ถัดไป/ตรวจทาน) · เนื้อหาใต้ปุ่มจาง 50% → 20% แบบหน้ารายละเอียด
+                        : ListenableBuilder(
+                            listenable: dc,
+                            builder: (context, _) {
+                              final ex = dc.isAttached
+                                  ? ((dc.size - 0.75) / 0.2).clamp(0.0, 1.0)
+                                  : 0.0;
+                              final miss = [
+                                for (final x in shown)
+                                  if (!_soDone.contains(x.id)) x,
+                                for (final x in items)
+                                  if (!_soDone.contains(x.id) &&
+                                      !shown.contains(x))
+                                    x,
+                              ];
+                              final seq = _uiSeq;
+                              // ปุ่มของแผ่นเองทั้งหมด ไม่ยืมปุ่มหลักของหน้า (_nextMain มีปุ่มที่ถือ GlobalKey
+                              // _wfSaveBtnKey · ใช้ซ้ำ = ปุ่มบนหน้าหาย / จอแดง Duplicate GlobalKey)
+                              // สร้างเฉพาะตอนแผ่นเปิด (แผ่นสร้างค้างไว้ทุกขั้นแม้ปิดอยู่)
+                              final page = _pageAt(seq),
+                                  total = _pageCount(seq);
+                              final Widget? foot = items.isEmpty || !_soCartOpen
+                                  ? null
+                                  : miss.isNotEmpty
+                                      ? _navBtn(
+                                          'ระบุรายการที่ขาด (${miss.length})',
+                                          Icons.chevron_right_rounded,
+                                          () => _soEditOpen(miss.first.id),
+                                          trailing: true)
+                                      // หน้าสรุป = บันทึก (ปิดแผ่นก่อน) · หน้าอื่น = ไปหน้าถัดไป (ก่อนหน้าสรุป = ตรวจทาน)
+                                      : page >= total - 1
+                                          ? _navBtn(
+                                              'บันทึก', Icons.check_rounded,
+                                              () {
+                                              _soCartClose();
+                                              _wfSaveStepNow(_speechStep);
+                                            })
+                                          : _navBtn(
+                                              page == total - 2
+                                                  ? 'ตรวจทาน'
+                                                  : 'ถัดไป',
+                                              Icons.chevron_right_rounded,
+                                              () => _pageGo(seq, page + 1),
+                                              trailing: true);
+                              final fade = foot == null ? 0.0 : ex;
+                              return Stack(children: [
+                                Positioned.fill(
+                                  child: ShaderMask(
+                                    blendMode: BlendMode.dstIn,
+                                    shaderCallback: (r) {
+                                      final rh = r.height;
+                                      double at(double px) =>
+                                          (1.0 - px / rh).clamp(0.0, 1.0);
+                                      return LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          Colors.white,
+                                          Colors.white,
+                                          Color.lerp(Colors.white,
+                                              const Color(0x80FFFFFF), fade)!,
+                                          Color.lerp(Colors.white,
+                                              const Color(0x33FFFFFF), fade)!,
+                                        ],
+                                        stops: [
+                                          0.0,
+                                          at(footH + inset + 16.0),
+                                          at(22.0 + inset + 12.0),
+                                          1.0,
+                                        ],
+                                      ).createShader(r);
+                                    },
+                                    child: ListView(
+                                      controller: sc,
+                                      padding: EdgeInsets.fromLTRB(
+                                          16.0, 0.0, 16.0, inset + footH + 8.0),
+                                      children: [
+                                        if (items.isEmpty)
+                                          Container(
+                                            decoration: BoxDecoration(
+                                              color: _panel,
+                                              borderRadius:
+                                                  BorderRadius.circular(20.0),
+                                            ),
+                                            child: _soDeckTabEmpty(
+                                                'แตะรายการในใบคำสั่งเพื่อเลือก'),
+                                          )
+                                        else
+                                          // แบ่งตามสิ่งที่ต้องทำ: ยังไม่ระบุขึ้นก่อน แล้วค่อยระบุแล้ว
+                                          for (final (title, xs) in [
+                                            (
+                                              'ต้องระบุรายละเอียด',
+                                              [
+                                                for (final x in shown)
+                                                  if (!_soDone.contains(x.id)) x
+                                              ]
+                                            ),
+                                            (
+                                              'ระบุแล้ว',
+                                              [
+                                                for (final x in shown)
+                                                  if (_soDone.contains(x.id)) x
+                                              ]
+                                            ),
+                                          ])
+                                            if (xs.isNotEmpty) ...[
+                                              Padding(
+                                                padding:
+                                                    const EdgeInsets.fromLTRB(
+                                                        4.0, 4.0, 4.0, 8.0),
+                                                child: Row(children: [
+                                                  Expanded(
+                                                    child: Text(title,
+                                                        style: _t(15.0,
+                                                            color: _inkTitle,
+                                                            weight: FontWeight
+                                                                .w500)),
+                                                  ),
+                                                  Text('${xs.length} รายการ',
+                                                      style: _t(14.0,
+                                                          color: _ink2)),
+                                                ]),
+                                              ),
+                                              _phGroup(
+                                                  [for (final x in xs) row(x)]),
+                                              const SizedBox(height: 20.0),
+                                            ],
+                                      ],
                                     ),
-                                    _phGroup([for (final x in xs) row(x)]),
-                                    const SizedBox(height: 20.0),
-                                  ],
-                            ],
+                                  ),
+                                ),
+                                if (foot != null)
+                                  Positioned(
+                                    left: 20.0,
+                                    right: 20.0,
+                                    bottom: 12.0 + inset,
+                                    child: IgnorePointer(
+                                      ignoring: ex < 0.5,
+                                      child: Opacity(
+                                        opacity: ex,
+                                        child: Transform.translate(
+                                          offset:
+                                              Offset(0.0, (1.0 - ex) * 24.0),
+                                          child: foot,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ]);
+                            },
                           ),
                   );
 
@@ -960,11 +1094,12 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
                     // (ผู้ใช้ 2026-12-15 "หันอีกด้าน ใหญ่ ๆ และ bottom opacity จาง" · "กระดาษไปขวาเยอะ ๆ"
                     // · "องศานอนเยอะกว่านี้" แล้ว "ลดองศานอน" = 0.88) · ยังไม่มีรายการ = ภาพเดียวกันอยู่ในการ์ดว่างแล้ว
                     if (!detail && items.isNotEmpty)
-                      // เยื้องจากขวา (ผู้ใช้ 2026-12-15 "กระดาษไปขวาเยอะ ๆ" แล้ว "ซ้ายอีก" · "ใหญ่อีก" 320 แล้ว "ใหญ่ไป" สองรอบ = 236)
+                      // เยื้องจากขวา (ผู้ใช้ 2026-12-15 "กระดาษไปขวาเยอะ ๆ" แล้ว "ซ้ายอีก" · "ใหญ่อีก" 320 แล้ว "ใหญ่ไป" สองรอบ = 236
+                      // · 2026-12-16 เข้มขึ้นแล้ว "too big" = 196 · "ขยับไปซ้าย" right -10 · "ใหญ่ไป" = 166 · ขาวแล้ว "รูปใหญ่ไป" = 140 · "ลง และขวา" แล้ว "ขวาเยอะไป")
                       Positioned(
-                        right: -46.0,
-                        // ต่ำลง (ผู้ใช้ 2026-12-15 "ลงอีก")
-                        top: -16.0,
+                        right: -8.0,
+                        // ต่ำลง (ผู้ใช้ 2026-12-15 "ลงอีก" · 2026-12-16 "ลง" แล้ว "ขึ้นหน่อย")
+                        top: 6.0,
                         child: IgnorePointer(
                           child: ShaderMask(
                             blendMode: BlendMode.dstIn,
@@ -976,16 +1111,27 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
                                 Colors.white,
                                 Color(0x00FFFFFF)
                               ],
-                              stops: [0.0, 0.45, 1.0],
+                              stops: [0.0, 0.72, 1.0],
                             ).createShader(r),
-                            child: Transform.flip(
-                              flipX: true,
-                              child: const SizedBox(
-                                width: 236.0,
-                                height: 146.0,
-                                child: FittedBox(
-                                    child:
-                                        _SoEmptyPaperArt(focus: 2, lie: 0.88)),
+                            // เข้มขึ้นเฉพาะภาพนี้ (ผู้ใช้ 2026-12-16 "กระดาษมันมองแทบไม่เห็น"): ทุกสีห่างจากขาว 2.2 เท่า
+                            // โดยเนื้อกระดาษ (F7F8FB) ดันเป็นขาวล้วน (ผู้ใช้ "ทำให้กระดาษมันสีขาว") · ขอบ/เส้นบรรทัดเข้มขึ้น
+                            // ไม่กลืนพื้นแผ่น (ภาพเดียวกันที่อื่นไม่เปลี่ยน)
+                            child: ColorFiltered(
+                              colorFilter: const ColorFilter.matrix([
+                                2.2, 0, 0, 0, -288, //
+                                0, 2.2, 0, 0, -288, //
+                                0, 0, 2.2, 0, -288, //
+                                0, 0, 0, 1, 0,
+                              ]),
+                              child: Transform.flip(
+                                flipX: true,
+                                child: const SizedBox(
+                                  width: 140.0,
+                                  height: 87.0,
+                                  child: FittedBox(
+                                      child: _SoEmptyPaperArt(
+                                          focus: 2, lie: 0.88)),
+                                ),
                               ),
                             ),
                           ),
@@ -2167,10 +2313,12 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
     }
     if (f.type == 'vs') {
       _qCardNarrow = true;
-      final flat = _qFlat;
+      final flat = _qFlat, noKeys = _qNoKeys;
       _qFlat = true;
+      _qNoKeys = true;
       final card = _triAssessCards().first;
       _qFlat = flat;
+      _qNoKeys = noKeys;
       _qCardNarrow = false;
       return IgnorePointer(ignoring: preview, child: card);
     }
@@ -6381,7 +6529,7 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
       _soDeckTabTick.value++;
       // รอแฟ้มสลับ/หน้าสร้างเสร็จก่อนเลื่อน
       Future<void>.delayed(const Duration(milliseconds: 420), () {
-        final c = _soFocusKeys[name]?.currentContext;
+        final c = _soFocusCtx[name];
         if (c == null || !c.mounted) return;
         // เลื่อนการ์ดขึ้นชิดบนแบบเดียวกับแตะการ์ดในแบบร่าง
         _soScrollCardTop(c);
@@ -7616,7 +7764,15 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
   /// icons = ไอคอนบนเหรียญของแต่ละขั้น (ไม่ส่ง = นาฬิกา · นาฬิกาทราย · ใบผล ตามบทบาทขั้น)
   Widget _soLabTrack(List<String> steps, int reached, List<String?> times,
       {List<String>? icons}) {
-    const trackH = 40.0, big = 40.0, lift = 14.0;
+    // มือถือ: เหรียญ/ร่องเล็กลง (ผู้ใช้ 2026-12-16 "coin progress ใหญ่ไป")
+    final ph = _ptPhone;
+    final trackH = ph ? 32.0 : 40.0,
+        big = ph ? 30.0 : 40.0,
+        lift = ph ? 9.0 : 14.0;
+    final small = ph ? 20.0 : 26.0, tiny = ph ? 19.0 : 24.0;
+    // ติ๊ก/นาฬิกามุมเหรียญ (ผู้ใช้ 2026-12-16 "checked icon toobig")
+    final badge = ph ? 13.0 : 18.0, badgeIc = ph ? 9.0 : 12.0;
+    final bx = ph ? -4.0 : -5.0, by = ph ? -3.0 : -4.0, ring = ph ? 1.5 : 2.0;
     Widget coin(int step, double size) => SizedBox.square(
           dimension: size,
           child: FittedBox(
@@ -7689,18 +7845,18 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
             child: Transform.scale(
               scale: 0.7 + 0.3 * c,
               child: Container(
-                width: 18.0,
-                height: 18.0,
+                width: badge,
+                height: badge,
                 // กำลังรอ: พื้นขาว นาฬิกากรมท่า เส้นเทา (กรมท่าบนเหรียญฟ้า = กลืนกัน contrast ไม่ผ่าน)
                 decoration: BoxDecoration(
                   color: wait ? Colors.white : _green,
                   shape: BoxShape.circle,
                   border: wait
                       ? Border.all(color: const Color(0xFFDADCE0), width: 1.0)
-                      : Border.all(color: Colors.white, width: 2.0),
+                      : Border.all(color: Colors.white, width: ring),
                 ),
                 child: Icon(wait ? Icons.schedule_rounded : Icons.check_rounded,
-                    size: 12.0, color: wait ? _blue : Colors.white),
+                    size: badgeIc, color: wait ? _blue : Colors.white),
               ),
             ),
           );
@@ -7714,12 +7870,10 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
                   popCoin(k, coin(k, big)),
                   // ผ่านแล้ว (รวมรายงานผลแล้ว) = ติ๊กเขียว · ขั้นที่กำลังรอ = นาฬิกากรมท่า
                   if (k < reached || (k == reached && reached == n - 1))
-                    Positioned(right: -5.0, top: -4.0, child: checkBadge(k))
+                    Positioned(right: bx, top: by, child: checkBadge(k))
                   else if (k == reached)
                     Positioned(
-                        right: -5.0,
-                        top: -4.0,
-                        child: checkBadge(k, wait: true)),
+                        right: bx, top: by, child: checkBadge(k, wait: true)),
                 ]);
 
         return Padding(
@@ -7798,7 +7952,7 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
                             : k < reached
                                 // ผ่านไปแล้ว: เหรียญเล็กกลางร่อง + เช็กเขียวมุมขวาบน (เด้งขึ้นตอนสีเติมถึง)
                                 ? Padding(
-                                    padding: const EdgeInsets.only(top: lift),
+                                    padding: EdgeInsets.only(top: lift),
                                     child: Center(
                                       child: Opacity(
                                         opacity: 1.0,
@@ -7808,11 +7962,11 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
                                               clipBehavior: Clip.none,
                                               alignment: Alignment.center,
                                               children: [
-                                                waves(k, 26.0),
-                                                popCoin(k, coin(k, 26.0)),
+                                                waves(k, small),
+                                                popCoin(k, coin(k, small)),
                                                 Positioned(
-                                                    right: -5.0,
-                                                    top: -4.0,
+                                                    right: bx,
+                                                    top: by,
                                                     child: checkBadge(k)),
                                               ]),
                                         ),
@@ -7821,12 +7975,12 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
                                   )
                                 // ยังไม่ถึง: เหรียญเล็กจางกลางร่อง
                                 : Padding(
-                                    padding: const EdgeInsets.only(top: lift),
+                                    padding: EdgeInsets.only(top: lift),
                                     child: Center(
                                       child: Opacity(
                                           opacity: 0.45 *
                                               Curves.easeOut.transform(v),
-                                          child: coin(k, 24.0)),
+                                          child: coin(k, tiny)),
                                     ),
                                   ),
                       ),
@@ -7865,6 +8019,157 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
 
   /// แผงซ้ายแท็บคำสั่งแพทย์ (มีจุดอ้างอิงของ walkthrough)
   Widget _orderRecord() => _orderRecord0();
+
+  /// มือถือ: แถวเต็มจอทะลุขอบเนื้อหา [left] (หลัก overflow ใน design-rules: แถวที่ปัดได้กว้างเต็มจอ
+  /// เลื่อนพ้นขอบจอทั้งสองข้าง) · SizedBox กว้างเต็มจอในช่องเนื้อหาถูกบีบ = ใช้ OverflowBox
+  /// (ผู้ใช้ 2026-12-16 "side scroll principal")
+  Widget _phBleed(double height, Widget child, {double left = 16.0}) {
+    final w = MediaQuery.sizeOf(context).width;
+    return SizedBox(
+      height: height,
+      child: OverflowBox(
+        alignment: Alignment.centerLeft,
+        minWidth: w,
+        maxWidth: w,
+        child: Transform.translate(
+            offset: Offset(-left, 0.0),
+            child: SizedBox(width: w, height: height, child: child)),
+      ),
+    );
+  }
+
+  /// ชิปเลือกหนึ่งอัน (มือถือ): เลือก = พื้นฟ้าอ่อน ตัวกรมท่า · ไม่เลือก = ขาวขอบบาง ตัวเทาเข้ม
+  /// ใช้ที่ชิปแฟ้มในแผ่นคำสั่งที่เลือก และชิปประเภทหน้าคำสั่งแพทย์
+  Widget _soChoiceChip(String label, bool on, VoidCallback onPick) => _Press(
+        radius: 100.0,
+        child: GestureDetector(
+          onTap: () {
+            if (on) return;
+            HapticFeedback.selectionClick();
+            onPick();
+          },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            height: 36.0,
+            padding: const EdgeInsets.symmetric(horizontal: 14.0),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? const Color(0xFFE2EAF8) : _panel,
+              borderRadius: BorderRadius.circular(100.0),
+              border: on
+                  ? null
+                  : Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+            ),
+            child: Text(label,
+                style: _t(14.0,
+                    color: on ? _blue : _ink2, weight: FontWeight.w500)),
+          ),
+        ),
+      );
+
+  /// มือถือ: ตัวกรองคำสั่งในแถบหัวหน้าคำสั่งแพทย์ (ขวาบน แบบปุ่มกรองหน้ากิจกรรมพยาบาล _actKindPick)
+  /// ทั้งหมด / สำหรับพยาบาล (ซ่อน Lab และ X-ray) · แตะ = แผ่นล่าง เลือกแล้วปิดทันที
+  /// (ผู้ใช้ 2026-12-16 "mobile": ปุ่มของแท็บอยู่แถบบน ไม่อยู่ในแถวแท็บ)
+  Widget? _soNurseHeaderPick() {
+    if (!_ptPhone || _soDeckOn) return null;
+    if (_soRoundsOf(_caseP().hn).isEmpty) return null;
+    final nurseOnly = _soNurseOnly ?? ErSession.instance.isNurse;
+    Future<void> pick() async {
+      HapticFeedback.selectionClick();
+      final r = await _soSheetPick(
+          'แสดงคำสั่ง',
+          [
+            ('all', 'ทั้งหมด', null),
+            ('nurse', 'สำหรับพยาบาล', 'ไม่แสดง Lab และ X-ray'),
+          ],
+          nurseOnly ? 'nurse' : 'all');
+      if (r != null && mounted) setState(() => _soNurseOnly = r == 'nurse');
+    }
+
+    return _Press(
+      radius: 100.0,
+      child: GestureDetector(
+        onTap: pick,
+        child: Container(
+          height: 44.0,
+          padding: const EdgeInsets.fromLTRB(14.0, 0.0, 10.0, 0.0),
+          decoration: BoxDecoration(
+            color: _panel,
+            borderRadius: BorderRadius.circular(100.0),
+            border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.filter_list_rounded, size: 18.0, color: _blue),
+            const SizedBox(width: 8.0),
+            Text(nurseOnly ? 'สำหรับพยาบาล' : 'ทั้งหมด',
+                style: _t(14.0, color: _inkTitle, weight: FontWeight.w500)),
+            const SizedBox(width: 2.0),
+            const Icon(Icons.expand_more_rounded, size: 20.0, color: _ink2),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// แผ่นล่างเลือกหนึ่งตัวเลือก (หน้าตาเดียวกับแผ่นกรองหน้ากิจกรรมพยาบาล): (ค่า, ชื่อ, บรรทัดรอง)
+  Future<String?> _soSheetPick(
+          String title, List<(String, String, String?)> opts, String cur) =>
+      showModalBottomSheet<String>(
+        context: context,
+        useRootNavigator: true,
+        backgroundColor: _panel,
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20.0))),
+        builder: (ctx) => SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0.0, 8.0, 0.0, 12.0),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: 36.0,
+                height: 4.0,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDADCE0),
+                  borderRadius: BorderRadius.circular(100.0),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20.0, 16.0, 20.0, 8.0),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(title,
+                      style:
+                          _t(17.0, color: _inkTitle, weight: FontWeight.w700)),
+                ),
+              ),
+              for (final (k, label, sub) in opts)
+                InkWell(
+                  onTap: () => Navigator.of(ctx).pop(k),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20.0, 14.0, 20.0, 14.0),
+                    child: Row(children: [
+                      Expanded(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(label,
+                                  style: _t(15.0,
+                                      color: _inkTitle,
+                                      weight: FontWeight.w500)),
+                              if (sub != null)
+                                Text(sub, style: _t(13.0, color: _ink3)),
+                            ]),
+                      ),
+                      if (cur == k)
+                        const Icon(Icons.check_rounded,
+                            size: 22.0, color: _blue),
+                    ]),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      );
 
   Widget _orderRecord0() {
     // กำลังสั่งการรักษาใน workflow: แผงซ้ายเป็นสำรับการ์ดระบุรายละเอียดคำสั่ง (Figma 331-350)
@@ -8116,6 +8421,14 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
     Widget leaf((String, String, String) x, [int idx = 0]) {
       final (name, detail, st) = x;
       final done = doneOf(name, st);
+      // มือถือ (ผู้ใช้ 2026-12-16 "ยังไม่เหมาะกับ mobile"): แถวในการ์ดกลุ่ม (_phGroup) ไม่มีกรอบเอง
+      // หุบ = เหรียญสถานะ ชื่อ รายละเอียดสั้น + แถบสถานะ (รอบ/Lab/X-ray) · แตะแถว = กาง/หุบรายละเอียดที่สั่ง
+      final ph = _ptPhone;
+      final openKey = '$hn|${r.no}|${r.time}|$name';
+      // มาจาก "ดูข้อมูลที่บันทึก" (หน้าบันทึกรับคำสั่ง) = กางรายการนี้ เลื่อนมาให้เห็น ไฮไลต์สั้น ๆ
+      final jump = ph && _soRecJump == name;
+      if (jump) _soRecOpen.add(openKey);
+      final open = !ph || _soRecOpen.contains(openKey);
       final coin = done ||
           _soRoundTotal(name) == null ||
           (_taskRounds['$hn|$name']?.isEmpty ?? true);
@@ -8290,314 +8603,559 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
         _recvGo(name);
       }
 
+      // Lab: #เลขที่สั่ง (สีตามสถานะผล รอผล ฟ้า · ผลออกแล้ว เขียว) + ฟอร์มใบสั่ง ใบละบรรทัด
+      List<Widget> labNoLines() => [
+            for (final sh in _soLabSheetsOfName(name))
+              Text.rich(TextSpan(children: [
+                TextSpan(
+                    text: '#${_soLabNo(r.time, '$name|$sh')} ',
+                    style: _t(12.0,
+                        color: labResult(detail) ? _green : _blue,
+                        weight: FontWeight.w700)),
+                TextSpan(
+                    text: sh.replaceFirst('ใบสั่ง LAB ', ''),
+                    style: _t(12.5, color: _ink3, weight: FontWeight.w500)),
+              ])),
+          ];
       // สถานะ: เหรียญเอียงแบบ 3D หน้าสุดของการ์ด (_SoStatusCoin)
       // รายการที่แผงขวา (รับคำสั่งแพทย์) เปิดอยู่ = ชื่อกรมท่า + badge ดินสอ + key ให้เลื่อนมาเห็น
       final focus = _soFocusName == name;
-      return _SoDimFade(
-        dim: soDim(name),
-        child: Padding(
-          key: focus ? _soFocusKeys.putIfAbsent(name, GlobalKey.new) : null,
-          padding: const EdgeInsets.symmetric(vertical: 4.0),
-          child: Stack(clipBehavior: Clip.none, children: [
-            Material(
-              color: _panel,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12.0),
-                side: const BorderSide(color: Color(0xFFDADCE0), width: 0.5),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                  // แตะการ์ด = แผ่นตัวเลือก รับคำสั่ง / แก้ไขคำสั่ง (ทำแล้ว/รับแล้ว = แตะไม่ได้)
-                  onTap: done || got != null ? null : act,
-                  child: Stack(children: [
-                    Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(),
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                  12.0, 10.0, 12.0, 10.0),
-                              child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    Row(
-                                        crossAxisAlignment: CrossAxisAlignment
-                                            .start, // เหรียญสถานะชิดบน (การ์ดสูงเมื่อกางรายละเอียด)
-                                        children: [
-                                          // เหรียญสถานะหน้าสุด: ทำแล้ว = เขียว ✓ · รอรับ = เทา นาฬิกา
-                                          if (coin) ...[
-                                            // appear: เหรียญหมุนรอบแกน Y โผล่ขึ้นมาจากใต้ขอบล่างการ์ด
-                                            // (การ์ดตัดขอบ = เห็นโผล่จากล่าง) หมุนช้าลงจนหยุดที่มุมเดิม ไล่ทีละแถว
-                                            TweenAnimationBuilder<double>(
-                                              key: ValueKey(
-                                                  'coin-$name-$done-${got != null}'),
-                                              tween:
-                                                  Tween(begin: 0.0, end: 1.0),
-                                              duration: Duration(
-                                                  milliseconds: 900 + 90 * idx),
-                                              curve: Interval(
-                                                  (90 * idx) / (900 + 90 * idx),
-                                                  1.0,
-                                                  curve: Curves.easeOutCubic),
-                                              builder: (context, v, child) =>
-                                                  Transform.translate(
-                                                offset: Offset(
-                                                    0.0, (1.0 - v) * 56.0),
-                                                child: Transform(
-                                                  alignment: Alignment.center,
-                                                  transform: Matrix4.identity()
-                                                    ..setEntry(3, 2, 0.003)
-                                                    ..rotateY((1.0 - v) *
-                                                        math.pi *
-                                                        3.0),
-                                                  child: child,
+      return Builder(builder: (fctx) {
+        if (focus || jump) _soFocusCtx[name] = fctx;
+        return _SoDimFade(
+          dim: soDim(name),
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: ph ? 0.0 : 4.0),
+            child: Stack(clipBehavior: Clip.none, children: [
+              Material(
+                // ไฮไลต์รายการที่เพิ่งบันทึก (ฟ้าอ่อน) ระหว่างเลื่อนมาถึง
+                color: jump ? const Color(0xFFE8EEF9) : _panel,
+                shape: ph
+                    ? const RoundedRectangleBorder()
+                    : RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12.0),
+                        side: const BorderSide(
+                            color: Color(0xFFDADCE0), width: 0.5),
+                      ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                    // แตะการ์ด = แผ่นตัวเลือก รับคำสั่ง / แก้ไขคำสั่ง (ทำแล้ว/รับแล้ว = แตะไม่ได้)
+                    onTap: ph
+                        ? () {
+                            HapticFeedback.selectionClick();
+                            setState(() => open
+                                ? _soRecOpen.remove(openKey)
+                                : _soRecOpen.add(openKey));
+                          }
+                        : done || got != null
+                            ? null
+                            : act,
+                    child: Stack(children: [
+                      Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            AnimatedSize(
+                              duration: const Duration(milliseconds: 220),
+                              curve: Curves.easeOutCubic,
+                              alignment: Alignment.topCenter,
+                              child: Padding(
+                                padding: ph
+                                    ? const EdgeInsets.fromLTRB(
+                                        16.0, 14.0, 8.0, 14.0)
+                                    : const EdgeInsets.fromLTRB(
+                                        12.0, 10.0, 12.0, 10.0),
+                                child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Row(
+                                          crossAxisAlignment: CrossAxisAlignment
+                                              .start, // เหรียญสถานะชิดบน (การ์ดสูงเมื่อกางรายละเอียด)
+                                          children: [
+                                            // เหรียญสถานะหน้าสุด: ทำแล้ว = เขียว ✓ · รอรับ = เทา นาฬิกา
+                                            if (coin) ...[
+                                              // appear: เหรียญหมุนรอบแกน Y โผล่ขึ้นมาจากใต้ขอบล่างการ์ด
+                                              // (การ์ดตัดขอบ = เห็นโผล่จากล่าง) หมุนช้าลงจนหยุดที่มุมเดิม ไล่ทีละแถว
+                                              TweenAnimationBuilder<double>(
+                                                key: ValueKey(
+                                                    'coin-$name-$done-${got != null}'),
+                                                tween:
+                                                    Tween(begin: 0.0, end: 1.0),
+                                                duration: Duration(
+                                                    milliseconds:
+                                                        900 + 90 * idx),
+                                                curve: Interval(
+                                                    (90 * idx) /
+                                                        (900 + 90 * idx),
+                                                    1.0,
+                                                    curve: Curves.easeOutCubic),
+                                                builder: (context, v, child) =>
+                                                    Transform.translate(
+                                                  offset: Offset(
+                                                      0.0, (1.0 - v) * 56.0),
+                                                  child: Transform(
+                                                    alignment: Alignment.center,
+                                                    transform:
+                                                        Matrix4.identity()
+                                                          ..setEntry(
+                                                              3, 2, 0.003)
+                                                          ..rotateY((1.0 - v) *
+                                                              math.pi *
+                                                              3.0),
+                                                    child: child,
+                                                  ),
                                                 ),
+                                                // รอรับ = เทา นาฬิกา · รับแล้ว = เขียว ✓ (เหมือนทำแล้ว)
+                                                child: !done
+                                                    // เริ่มแล้วแต่ยังไม่ครบ (รับแล้ว/ทำบางรอบ) = ฟ้า นาฬิกา
+                                                    // ✓ เขียวเฉพาะเมื่อทำครบแล้วเท่านั้น
+                                                    ? (got != null ||
+                                                            st == 'ทำแล้ว' ||
+                                                            _isDone(name, hn) ||
+                                                            (_soRoundsMock[
+                                                                        '${r.time}|$name']
+                                                                    ?.isNotEmpty ??
+                                                                false))
+                                                        ? catOf(name) == 'Lab'
+                                                            // Lab รับแล้ว รอผล = ฟ้า นาฬิกาทราย
+                                                            ? const _SoStatusCoin
+                                                                .lab()
+                                                            : const _SoStatusCoin
+                                                                .next()
+                                                        : const _SoStatusCoin
+                                                            .wait()
+                                                    : catOf(name) == 'X-ray'
+                                                        ? xrayStage(name, st,
+                                                                    detail) >=
+                                                                4
+                                                            ? const _SoStatusCoin
+                                                                .result()
+                                                            : const _SoStatusCoin
+                                                                .lab()
+                                                        : catOf(name) != 'Lab'
+                                                            ? const _SoStatusCoin
+                                                                .done()
+                                                            : labResult(detail)
+                                                                ? const _SoStatusCoin
+                                                                    .result()
+                                                                : const _SoStatusCoin
+                                                                    .lab(),
                                               ),
-                                              // รอรับ = เทา นาฬิกา · รับแล้ว = เขียว ✓ (เหมือนทำแล้ว)
-                                              child: !done
-                                                  // เริ่มแล้วแต่ยังไม่ครบ (รับแล้ว/ทำบางรอบ) = ฟ้า นาฬิกา
-                                                  // ✓ เขียวเฉพาะเมื่อทำครบแล้วเท่านั้น
-                                                  ? (got != null ||
-                                                          st == 'ทำแล้ว' ||
-                                                          _isDone(name, hn) ||
-                                                          (_soRoundsMock[
-                                                                      '${r.time}|$name']
-                                                                  ?.isNotEmpty ??
-                                                              false))
-                                                      ? catOf(name) == 'Lab'
-                                                          // Lab รับแล้ว รอผล = ฟ้า นาฬิกาทราย
-                                                          ? const _SoStatusCoin
-                                                              .lab()
-                                                          : const _SoStatusCoin
-                                                              .next()
-                                                      : const _SoStatusCoin
-                                                          .wait()
-                                                  : catOf(name) == 'X-ray'
-                                                      ? xrayStage(name, st,
-                                                                  detail) >=
-                                                              4
-                                                          ? const _SoStatusCoin
-                                                              .result()
-                                                          : const _SoStatusCoin
-                                                              .lab()
-                                                      : catOf(name) != 'Lab'
-                                                          ? const _SoStatusCoin
-                                                              .done()
-                                                          : labResult(detail)
-                                                              ? const _SoStatusCoin
-                                                                  .result()
-                                                              : const _SoStatusCoin
-                                                                  .lab(),
-                                            ),
-                                            const SizedBox(width: 12.0),
-                                          ],
-                                          Expanded(
-                                              child: Column(
+                                              const SizedBox(width: 12.0),
+                                            ],
+                                            Expanded(
+                                                child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                  // โฟกัสจากแผงขวา = ชื่อสีกรมท่า (แบบการ์ดที่กำลังกรอกในแบบร่าง)
+                                                  AnimatedDefaultTextStyle(
+                                                    duration: const Duration(
+                                                        milliseconds: 240),
+                                                    style: _t(14.0,
+                                                        color: focus
+                                                            ? _blue
+                                                            : _inkTitle,
+                                                        weight:
+                                                            FontWeight.w500),
+                                                    child: focus
+                                                        ? _SoFocusShimmer(
+                                                            key: ValueKey(
+                                                                'fs-$name'),
+                                                            child: Text(name))
+                                                        : Text(name),
+                                                  ),
+                                                  if (detail.isNotEmpty)
+                                                    Text(detail,
+                                                        // มือถือหุบ = บรรทัดเดียว
+                                                        maxLines: ph && !open
+                                                            ? 1
+                                                            : null,
+                                                        overflow: ph && !open
+                                                            ? TextOverflow
+                                                                .ellipsis
+                                                            : null,
+                                                        style: _t(12.5,
+                                                            color: _ink3,
+                                                            weight: FontWeight
+                                                                .w500)),
+                                                ])),
+                                            const SizedBox(width: 8.0),
+                                            // โฟกัสจากแผงขวา: badge ดินสอเขียน (ตัวเดียวกับแบบร่าง) · สร้างใหม่ = เล่น morph
+                                            if (focus)
+                                              const _SoEditBadge(editing: true),
+                                            // ขวาบน: Lab = เลขที่สั่ง · อื่น ๆ = ไม่มี (ผู้ทำ/ผู้รับ + เวลา อยู่แถวแยกใต้หัว)
+                                            // มือถือ: เลขที่สั่งอยู่ในส่วนที่กาง (แถวหุบเหลือแค่ชื่อ · ผู้ใช้ 2026-12-16 "isnt it too much")
+                                            if (!ph &&
+                                                catOf(name) == 'Lab' &&
+                                                doneBy(st, name) != null)
+                                              Column(
                                                   crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
+                                                      CrossAxisAlignment.end,
                                                   children: [
-                                                // โฟกัสจากแผงขวา = ชื่อสีกรมท่า (แบบการ์ดที่กำลังกรอกในแบบร่าง)
-                                                AnimatedDefaultTextStyle(
+                                                    // Lab: บน = #เลขที่สั่ง (สีตามสถานะผล รอผล ฟ้า · ผลออกแล้ว เขียว)
+                                                    // ล่าง = ฟอร์มใบสั่ง (คอลัมน์ ฟอร์ม ของ HOSxP) แทนเวลา/ผู้ทำ
+                                                    // บันทึกแล้วแยกเป็นใบสั่งตามใบ: ใบละเลข (เช่น Biochemistry + Hematology)
+                                                    ...labNoLines(),
+                                                  ]),
+                                            // ⋮ มุมขวาบน = แผ่นตัวเลือกเดียวกับแตะการ์ด · รับแล้ว/ทำแล้ว = ไม่มี
+                                            if (!ph && !done && got == null)
+                                              SizedBox(
+                                                width: 32.0,
+                                                height: 32.0,
+                                                child: IconButton(
+                                                  onPressed: act,
+                                                  padding: EdgeInsets.zero,
+                                                  tooltip: 'ตัวเลือก',
+                                                  icon: const Icon(
+                                                      Icons.more_vert_rounded,
+                                                      size: 20.0,
+                                                      color: _ink2),
+                                                ),
+                                              ),
+                                            // มือถือ: ลูกศรบอกกาง/หุบรายละเอียด
+                                            if (ph)
+                                              SizedBox(
+                                                width: 32.0,
+                                                height: 32.0,
+                                                child: AnimatedRotation(
+                                                  turns: open ? 0.5 : 0.0,
                                                   duration: const Duration(
-                                                      milliseconds: 240),
-                                                  style: _t(14.0,
-                                                      color: focus
-                                                          ? _blue
-                                                          : _inkTitle,
-                                                      weight: FontWeight.w500),
-                                                  child: focus
-                                                      ? _SoFocusShimmer(
-                                                          key: ValueKey(
-                                                              'fs-$name'),
-                                                          child: Text(name))
-                                                      : Text(name),
+                                                      milliseconds: 200),
+                                                  child: const Icon(
+                                                      Icons.expand_more_rounded,
+                                                      size: 22.0,
+                                                      color: _ink2),
                                                 ),
-                                                if (detail.isNotEmpty)
-                                                  Text(detail,
-                                                      style: _t(12.5,
-                                                          color: _ink3,
-                                                          weight:
-                                                              FontWeight.w500)),
-                                              ])),
-                                          const SizedBox(width: 8.0),
-                                          // โฟกัสจากแผงขวา: badge ดินสอเขียน (ตัวเดียวกับแบบร่าง) · สร้างใหม่ = เล่น morph
-                                          if (focus)
-                                            const _SoEditBadge(editing: true),
-                                          // ขวาบน: Lab = เลขที่สั่ง · อื่น ๆ = ไม่มี (ผู้ทำ/ผู้รับ + เวลา อยู่แถวแยกใต้หัว)
-                                          if (catOf(name) == 'Lab' &&
-                                              doneBy(st, name) != null)
-                                            Column(
+                                              ),
+                                          ]),
+                                      // ทำเป็นรอบ: แถบรอบเต็มความกว้างการ์ด (แบบแถบ Lab) ไม่เยื้องตามเหรียญ (ทำแล้ว · ถัดไป · ต่อไป)
+                                      // รับแล้วแต่ยังทำไม่ครบรอบ = ยังเห็นแถบรอบ
+                                      // มือถือ: แถบสถานะ (รอบ / Lab / X-ray) อยู่ในส่วนที่กาง
+                                      if (open &&
+                                          !done &&
+                                          _soRoundSpec('$name $detail') != null)
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 10.0),
+                                          child: _soRoundTrackOf(hn, name,
+                                              detail: detail,
+                                              round: r,
+                                              doneOnce: doneBy(st, name)),
+                                        ),
+                                      if (open && catOf(name) == 'X-ray')
+                                        xrayTrack(xrayStage(name, st, detail)),
+                                      // Lab: timeline สถานะใบสั่ง บนสุดก่อนรายละเอียด ภาษาเดียวกับแถบรอบให้ยา (แถบแบ่งช่วง + หมุด + เวลาใต้แถบ)
+                                      if (open && catOf(name) == 'Lab')
+                                        labTrack(
+                                            // รายงานผลแล้ว = 2 · รับคำสั่ง/เก็บสิ่งส่งตรวจแล้ว = 1 · ยัง = 0
+                                            done
+                                                ? 2
+                                                : (st == 'ทำแล้ว' ||
+                                                        _isDone(name, hn) ||
+                                                        got != null)
+                                                    ? 1
+                                                    : 0,
+                                            doneBy(st, name)?.$2 ?? got?.$2),
+                                      // รายละเอียดที่กรอกตอนสั่ง: เต็มความกว้างการ์ด ชิดซ้าย (ไม่เยื้องตามเหรียญ)
+                                      // มุมผู้อ่านคำสั่งที่บันทึกแล้ว = กางเต็มเสมอ ไม่มีปุ่มซ่อน
+                                      // รายละเอียดที่สั่งแสดงเสมอ (ค่าที่กรอก หรือค่าตั้งต้นจากใบ เช่น ความถี่ วิธีให้)
+                                      // แถวที่ไม่มีค่า = ไม่แสดงในประวัติ (ไม่มีป้าย "ยังไม่ระบุ" รก)
+                                      if (open)
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 10.0),
+                                          child: _soHistDetail(
+                                              histId, name, catOf(name),
+                                              track: !(!done &&
+                                                  _soRoundSpec(
+                                                          '$name $detail') !=
+                                                      null),
+                                              oneDay: r.items
+                                                      .where(
+                                                          (o) => o.$1 == name)
+                                                      .firstOrNull
+                                                      ?.$4 ??
+                                                  true,
+                                              at: orderedAt,
+                                              done: switch (doneBy(st, name)) {
+                                                final d? => (
+                                                    d.$1,
+                                                    DateTime(
+                                                        now0.year,
+                                                        now0.month,
+                                                        now0.day,
+                                                        int.parse(
+                                                            d.$2.split(':')[0]),
+                                                        int.parse(
+                                                            d.$2.split(':')[1]))
+                                                  ),
+                                                _ => null,
+                                              }),
+                                        ),
+                                      // ผลที่บันทึกตอนรับคำสั่ง (รอบล่าสุดที่มีผล): ค่าที่วัด / ยาที่ให้ / ผลหัตถการ
+                                      if (open)
+                                        if (_soLastRec(hn, name)
+                                            case (final k, final m))
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                                top: 12.0),
+                                            child: Column(
                                                 crossAxisAlignment:
-                                                    CrossAxisAlignment.end,
+                                                    CrossAxisAlignment.stretch,
                                                 children: [
-                                                  // Lab: บน = #เลขที่สั่ง (สีตามสถานะผล รอผล ฟ้า · ผลออกแล้ว เขียว)
-                                                  // ล่าง = ฟอร์มใบสั่ง (คอลัมน์ ฟอร์ม ของ HOSxP) แทนเวลา/ผู้ทำ
-                                                  // บันทึกแล้วแยกเป็นใบสั่งตามใบ: ใบละเลข (เช่น Biochemistry + Hematology)
-                                                  if (catOf(name) == 'Lab')
-                                                    for (final sh
-                                                        in _soLabSheetsOfName(
-                                                            name))
-                                                      Text.rich(
-                                                          TextSpan(children: [
-                                                        TextSpan(
-                                                            text:
-                                                                '#${_soLabNo(r.time, '$name|$sh')} ',
-                                                            style: _t(12.0,
-                                                                color: labResult(
-                                                                        detail)
-                                                                    ? _green
-                                                                    : _blue,
-                                                                weight:
-                                                                    FontWeight
-                                                                        .w700)),
-                                                        TextSpan(
-                                                            text: sh.replaceFirst(
-                                                                'ใบสั่ง LAB ',
-                                                                ''),
-                                                            style: _t(12.5,
-                                                                color: _ink3,
-                                                                weight:
-                                                                    FontWeight
-                                                                        .w500)),
-                                                      ])),
+                                                  const Padding(
+                                                    padding: EdgeInsets.only(
+                                                        bottom: 12.0),
+                                                    child: Divider(
+                                                        height: 1.0,
+                                                        color: _line),
+                                                  ),
+                                                  Text(
+                                                      k > 0
+                                                          ? 'ผลที่บันทึก รอบที่ ${k + 1}'
+                                                          : 'ผลที่บันทึก',
+                                                      style: _t(13.5,
+                                                          color: _inkTitle,
+                                                          weight:
+                                                              FontWeight.w600)),
+                                                  const SizedBox(height: 8.0),
+                                                  _soKvGrid([
+                                                    for (final e in m.entries)
+                                                      _soKv(e.key, e.value),
+                                                  ]),
                                                 ]),
-                                          // ⋮ มุมขวาบน = แผ่นตัวเลือกเดียวกับแตะการ์ด · รับแล้ว/ทำแล้ว = ไม่มี
-                                          if (!done && got == null)
-                                            SizedBox(
-                                              width: 32.0,
-                                              height: 32.0,
-                                              child: IconButton(
-                                                onPressed: act,
-                                                padding: EdgeInsets.zero,
-                                                tooltip: 'ตัวเลือก',
-                                                icon: const Icon(
-                                                    Icons.more_vert_rounded,
-                                                    size: 20.0,
-                                                    color: _ink2),
-                                              ),
-                                            ),
-                                        ]),
-                                    // ทำเป็นรอบ: แถบรอบเต็มความกว้างการ์ด (แบบแถบ Lab) ไม่เยื้องตามเหรียญ (ทำแล้ว · ถัดไป · ต่อไป)
-                                    // รับแล้วแต่ยังทำไม่ครบรอบ = ยังเห็นแถบรอบ
-                                    if (!done &&
-                                        _soRoundSpec('$name $detail') != null)
-                                      Padding(
-                                        padding:
-                                            const EdgeInsets.only(top: 10.0),
-                                        child: _soRoundTrackOf(hn, name,
-                                            detail: detail,
-                                            round: r,
-                                            doneOnce: doneBy(st, name)),
-                                      ),
-                                    if (catOf(name) == 'X-ray')
-                                      xrayTrack(xrayStage(name, st, detail)),
-                                    // Lab: timeline สถานะใบสั่ง บนสุดก่อนรายละเอียด ภาษาเดียวกับแถบรอบให้ยา (แถบแบ่งช่วง + หมุด + เวลาใต้แถบ)
-                                    if (catOf(name) == 'Lab')
-                                      labTrack(
-                                          // รายงานผลแล้ว = 2 · รับคำสั่ง/เก็บสิ่งส่งตรวจแล้ว = 1 · ยัง = 0
-                                          done
-                                              ? 2
-                                              : (st == 'ทำแล้ว' ||
-                                                      _isDone(name, hn) ||
-                                                      got != null)
-                                                  ? 1
-                                                  : 0,
-                                          doneBy(st, name)?.$2 ?? got?.$2),
-                                    // รายละเอียดที่กรอกตอนสั่ง: เต็มความกว้างการ์ด ชิดซ้าย (ไม่เยื้องตามเหรียญ)
-                                    // มุมผู้อ่านคำสั่งที่บันทึกแล้ว = กางเต็มเสมอ ไม่มีปุ่มซ่อน
-                                    // รายละเอียดที่สั่งแสดงเสมอ (ค่าที่กรอก หรือค่าตั้งต้นจากใบ เช่น ความถี่ วิธีให้)
-                                    // แถวที่ไม่มีค่า = ไม่แสดงในประวัติ (ไม่มีป้าย "ยังไม่ระบุ" รก)
-                                    if (true)
-                                      Padding(
-                                        padding:
-                                            const EdgeInsets.only(top: 10.0),
-                                        child: _soHistDetail(
-                                            histId, name, catOf(name),
-                                            track: !(!done &&
-                                                _soRoundSpec('$name $detail') !=
-                                                    null),
-                                            oneDay: r.items
-                                                    .where((o) => o.$1 == name)
-                                                    .firstOrNull
-                                                    ?.$4 ??
-                                                true,
-                                            at: orderedAt,
-                                            done: switch (doneBy(st, name)) {
-                                              final d? => (
-                                                  d.$1,
-                                                  DateTime(
-                                                      now0.year,
-                                                      now0.month,
-                                                      now0.day,
-                                                      int.parse(
-                                                          d.$2.split(':')[0]),
-                                                      int.parse(
-                                                          d.$2.split(':')[1]))
-                                                ),
-                                              _ => null,
-                                            }),
-                                      ),
-                                    // ผลที่บันทึกตอนรับคำสั่ง (รอบล่าสุดที่มีผล): ค่าที่วัด / ยาที่ให้ / ผลหัตถการ
-                                    if (_soLastRec(hn, name)
-                                        case (final k, final m))
-                                      Padding(
-                                        padding:
-                                            const EdgeInsets.only(top: 12.0),
-                                        child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.stretch,
-                                            children: [
-                                              const Padding(
-                                                padding: EdgeInsets.only(
-                                                    bottom: 12.0),
-                                                child: Divider(
-                                                    height: 1.0, color: _line),
-                                              ),
-                                              Text(
-                                                  k > 0
-                                                      ? 'ผลที่บันทึก รอบที่ ${k + 1}'
-                                                      : 'ผลที่บันทึก',
-                                                  style: _t(13.5,
-                                                      color: _inkTitle,
-                                                      weight: FontWeight.w600)),
-                                              const SizedBox(height: 8.0),
-                                              _soKvGrid([
-                                                for (final e in m.entries)
-                                                  _soKv(e.key, e.value),
-                                              ]),
-                                            ]),
-                                      ),
-                                    // แถวผู้ทำ/ผู้รับ ท้ายการ์ด (หลังแถบรอบ/รายละเอียด) แบบแถวหัวข้อ-ค่า
-                                    // เส้นคั่นด้านบนเฉพาะเมื่อมีรายละเอียดอยู่ก่อน · Lab ใช้ timeline แทน
-                                    if (catOf(name) != 'Lab')
-                                      if ((doneBy(st, name), got)
-                                          case (final b, final g)
-                                          when b != null || g != null) ...[
+                                          ),
+                                      // แถวผู้ทำ/ผู้รับ ท้ายการ์ด (หลังแถบรอบ/รายละเอียด) แบบแถวหัวข้อ-ค่า
+                                      // เส้นคั่นด้านบนเฉพาะเมื่อมีรายละเอียดอยู่ก่อน · Lab ใช้ timeline แทน
+                                      if (open && catOf(name) != 'Lab')
+                                        if ((doneBy(st, name), got)
+                                            case (final b, final g)
+                                            when b != null || g != null) ...[
+                                          const Padding(
+                                            padding: EdgeInsets.symmetric(
+                                                vertical: 12.0),
+                                            child: Divider(
+                                                height: 1.0, color: _line),
+                                          ),
+                                          _soKv(
+                                              b != null
+                                                  ? (done
+                                                      ? 'ทำโดย'
+                                                      : 'ทำล่าสุดโดย')
+                                                  : 'รับคำสั่งโดย',
+                                              '${(b ?? g)!.$1}  ${_clock((b ?? g)!.$2)}'),
+                                        ],
+                                      // มือถือ: เลขที่ใบสั่ง Lab ท้ายรายละเอียด แถวป้าย-ค่าแบบแถวอื่น (ผู้ใช้ 2026-12-16 "เอาไปอยู่ล่างเลย")
+                                      if (ph &&
+                                          open &&
+                                          catOf(name) == 'Lab' &&
+                                          doneBy(st, name) != null) ...[
                                         const Padding(
                                           padding: EdgeInsets.symmetric(
                                               vertical: 12.0),
                                           child: Divider(
                                               height: 1.0, color: _line),
                                         ),
-                                        _soKv(
-                                            b != null
-                                                ? (done
-                                                    ? 'ทำโดย'
-                                                    : 'ทำล่าสุดโดย')
-                                                : 'รับคำสั่งโดย',
-                                            '${(b ?? g)!.$1}  ${_clock((b ?? g)!.$2)}'),
+                                        Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text('เลขที่ใบสั่ง',
+                                                  style: _t(13.0,
+                                                      color: _ink2,
+                                                      weight: FontWeight.w500)),
+                                              const SizedBox(width: 16.0),
+                                              Expanded(
+                                                child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment.end,
+                                                    children: labNoLines()),
+                                              ),
+                                            ]),
                                       ],
-                                  ]),
+                                      // มือถือ: ปุ่มรับคำสั่งเป็นรายการล่างสุดของการ์ด แสดงเมื่อกางเท่านั้น แทน ⋮
+                                      // (ผู้ใช้ 2026-12-16 "ต้องอยู่รายการล่างสุดของการ์ดนั้น ๆ และแสดงเมื่อ expand")
+                                      // แตะ = หน้ากรอกรายการนี้ในขั้นรับคำสั่งแพทย์ · รับแล้ว/ทำแล้ว = ไม่มีปุ่ม
+                                      // เฉพาะบทบาทที่มีขั้นรับคำสั่งแพทย์ (พยาบาล) · แพทย์ไม่มีขั้นนี้ กดแล้วไม่มีอะไรเกิดขึ้น
+                                      // (ผู้ใช้ 2026-12-16 "กดแล้วไม่เห็นมีไรเลย" ตอนล็อกอินเป็นแพทย์)
+                                      // รับแล้วแต่ยังทำไม่ครบ (เช่นทำเป็นรอบ) = ยังมีปุ่ม บันทึกรอบถัดไป/บันทึกผล
+                                      // (ผู้ใช้ 2026-12-16 "ทำไมไม่มีปุ่มรับคำสั่ง" ที่ Record V/S รับแล้ว รอรอบถัดไป)
+                                      if (ph &&
+                                          open &&
+                                          !done &&
+                                          _steps.any(
+                                              (x) => x.$2 == 'รับคำสั่งแพทย์'))
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 14.0),
+                                          child: _Press(
+                                            radius: 100.0,
+                                            child: GestureDetector(
+                                              behavior: HitTestBehavior.opaque,
+                                              // ยังไม่ถึงรอบถัดไป (คำสั่งทำเป็นรอบ) = ถามยืนยันก่อน
+                                              // (ผู้ใช้ 2026-12-16 "ถ้ากดรับคำสั่งของรายการที่ยังไม่ถึงรอบ ให้ขึ้น confirmation มาแจ้งก่อน")
+                                              onTap: () async {
+                                                HapticFeedback.selectionClick();
+                                                // ทุกประเภทคำสั่ง (ผู้ใช้ 2026-12-16 "ของทุก order type นะ"):
+                                                // รอบจากใบ (×N / ทุก N) ก่อน · ไม่มี = ครั้งถัดไปตามความถี่ในใบ
+                                                // (ชุดเดียวกับแถบรอบของยา _soDoseTimes) · prn/STAT/ไม่มีเวลา = ไม่ถาม
+                                                var due = _soRoundNextDue(
+                                                    hn, name,
+                                                    detail: detail,
+                                                    round: r,
+                                                    doneOnce: doneBy(st, name));
+                                                if (due == null) {
+                                                  final d0 = doneBy(st, name);
+                                                  final it = _SoDeckItem(
+                                                      histId,
+                                                      name,
+                                                      (r.items
+                                                                  .where((o) =>
+                                                                      o.$1 ==
+                                                                      name)
+                                                                  .firstOrNull
+                                                                  ?.$4 ??
+                                                              true)
+                                                          ? 'One Day'
+                                                          : 'Continuation',
+                                                      catOf(name),
+                                                      _soTones[1],
+                                                      '',
+                                                      orderedAt,
+                                                      d0 == null
+                                                          ? null
+                                                          : (
+                                                              d0.$1,
+                                                              DateTime(
+                                                                  now0.year,
+                                                                  now0.month,
+                                                                  now0.day,
+                                                                  int.parse(d0
+                                                                          .$2
+                                                                          .split(
+                                                                              ':')[
+                                                                      0]),
+                                                                  int.parse(d0
+                                                                      .$2
+                                                                      .split(
+                                                                          ':')[1]))
+                                                            ));
+                                                  _soHistMode = true;
+                                                  try {
+                                                    if (_soFreqOf(it) != null) {
+                                                      final (times, prn) =
+                                                          _soDoseTimes(it);
+                                                      // ตารางเริ่มที่รอบแรกของวัน (รวมรอบที่ทำไปแล้ว)
+                                                      // = รอบถัดไปคือเวลาแรกหลังรอบที่ทำล่าสุด · ยังไม่เคยทำ = เวลาแรก
+                                                      if (!prn &&
+                                                          times.isNotEmpty) {
+                                                        final last =
+                                                            it.done?.$2;
+                                                        due = last == null
+                                                            ? times.first
+                                                            : times
+                                                                .where((x) => x.isAfter(last.add(
+                                                                    const Duration(
+                                                                        minutes:
+                                                                            30))))
+                                                                .firstOrNull;
+                                                      }
+                                                    }
+                                                  } finally {
+                                                    _soHistMode = false;
+                                                  }
+                                                }
+                                                final now = DateTime.now();
+                                                if (due != null &&
+                                                    now.isBefore(due)) {
+                                                  // ข้อความสั้น (ผู้ใช้ 2026-12-16 "ux writing ไม่เลิศ"): ชื่อรายการ
+                                                  // แล้วบรรทัดเวลา ถึงรอบ [พรุ่งนี้] HH:MM น. (อีก N ชม./นาที)
+                                                  final m = due
+                                                          .difference(now)
+                                                          .inMinutes +
+                                                      1;
+                                                  final left = m >= 60
+                                                      ? 'อีก ${m ~/ 60} ชม.'
+                                                      : 'อีก $m นาที';
+                                                  final day = DateUtils
+                                                          .isSameDay(due, now)
+                                                      ? ''
+                                                      : DateUtils.isSameDay(
+                                                              due,
+                                                              now.add(
+                                                                  const Duration(
+                                                                      days: 1)))
+                                                          ? 'พรุ่งนี้ '
+                                                          : '${due.day}/${due.month} ';
+                                                  final ok = await _paperDialog<
+                                                          bool>(context,
+                                                      // หัวข้อ (ผู้ใช้ 2026-12-16 เลือกเอง)
+                                                      heading:
+                                                          'ยังไม่ถึงเวลาทำคำสั่งนี้',
+                                                      sub:
+                                                          '$name\nถึงรอบ$day${_taskClock(due).replaceAll(' ', '\u00A0')} ($left)',
+                                                      icon: Icons
+                                                          .schedule_rounded,
+                                                      tone: _blue,
+                                                      actions: [
+                                                        (
+                                                          'ยกเลิก',
+                                                          false,
+                                                          false
+                                                        ),
+                                                        (
+                                                          'บันทึกเลย',
+                                                          true,
+                                                          true
+                                                        ),
+                                                      ]);
+                                                  if (ok != true || !mounted) {
+                                                    return;
+                                                  }
+                                                }
+                                                _recvGo(name);
+                                              },
+                                              child: Container(
+                                                height: 44.0,
+                                                alignment: Alignment.center,
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      const Color(0xFFE2EAF8),
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          100.0),
+                                                ),
+                                                // มีคนทำไปแล้ว (ทำล่าสุดโดย) = รับแล้วโดยปริยาย ไม่ใช่ "รับคำสั่ง"
+                                                child: Text(
+                                                    got == null &&
+                                                            doneBy(st, name) ==
+                                                                null
+                                                        ? 'รับคำสั่ง'
+                                                        : _soRoundSpec(
+                                                                    '$name $detail') !=
+                                                                null
+                                                            ? 'บันทึกรอบถัดไป'
+                                                            : 'บันทึกผล',
+                                                    style: _t(15.0,
+                                                        color: _blue,
+                                                        weight:
+                                                            FontWeight.w500)),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ]),
+                              ),
                             ),
-                          ),
-                        ]),
-                  ])),
-            ),
-          ]),
-        ),
-      );
+                          ]),
+                    ])),
+              ),
+            ]),
+          ),
+        );
+      });
     }
 
     Widget groups(List<(String, String, String)> xs) {
@@ -8612,6 +9170,36 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
         for (final g in _soCatGroups)
           if (g.$1 != 'Other' && xs.any((x) => grp(x.$1) == g.$1)) g
       ];
+      // มือถือ: หัวกลุ่ม (ชื่อ + ทำแล้ว x/y) นอกการ์ด · รายการในการ์ดขาวเดียวคั่นเส้น (_phGroup)
+      // ไม่มีเส้นต้นไม้/ภาพประเภท (กินความกว้าง) · ผู้ใช้ 2026-12-16 "ยังไม่เหมาะกับ mobile"
+      if (_ptPhone) {
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (k, (cat, label, _)) in present.indexed)
+                if ([
+                  for (final x in xs)
+                    if (grp(x.$1) == cat) x
+                ]
+                    case final g) ...[
+                  Padding(
+                    padding:
+                        EdgeInsets.fromLTRB(4.0, k == 0 ? 0.0 : 20.0, 4.0, 8.0),
+                    child: Row(children: [
+                      Expanded(
+                        child: Text(label,
+                            style: _t(15.0,
+                                color: _inkTitle, weight: FontWeight.w500)),
+                      ),
+                      Text(
+                          'ทำแล้ว ${g.where((x) => doneOf(x.$1, x.$3)).length}/${g.length}',
+                          style: _t(14.0, color: _ink2)),
+                    ]),
+                  ),
+                  _phGroup([for (final (i, x) in g.indexed) leaf(x, i)]),
+                ],
+            ]);
+      }
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         for (final (k, (cat, label, icon)) in present.indexed)
           if ([
@@ -8753,6 +9341,294 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
         if (!o.$4) (o.$1, o.$2, o.$3)
     ];
     final done = full.where((o) => _soOk(r, o.$1, o.$3)).length;
+    // มือถือ: ชิปเลือกประเภท (ทั้งหมด · การให้ยา · Lab · X-ray · หัตถการ) เหนือรายการของแฟ้ม
+    // (ผู้ใช้ 2026-12-16 "เพิ่ม chip choice ตาม type") · เฉพาะประเภทที่มีในแฟ้ม · มีประเภทเดียว = ไม่มีชิป
+    // กลุ่มเดียวกับ groups(): "อื่น ๆ" รวมในหัตถการ
+    Widget folderBody(String fname, List<(String, String, String)> xs) {
+      if (!_ptPhone) return groups(xs);
+      String grp(String name) {
+        final c = catOf(name);
+        return c == 'Other' ? 'Procedure' : c;
+      }
+
+      final present = [
+        for (final g in _soCatGroups)
+          if (g.$1 != 'Other' && xs.any((x) => grp(x.$1) == g.$1)) g
+      ];
+      if (present.length < 2) return groups(xs);
+      final key = '$hn|$fname';
+      final sel = present.any((g) => g.$1 == _soRecCatSel[key])
+          ? _soRecCatSel[key]
+          : null;
+      final shown = sel == null
+          ? xs
+          : [
+              for (final x in xs)
+                if (grp(x.$1) == sel) x
+            ];
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // ชิดขอบจอได้ตอนเลื่อน (ไม่ถูกตัดที่ขอบเนื้อหา 16)
+        _phBleed(
+            36.0,
+            ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16.0),
+              children: [
+                for (final (i, (cat, label)) in [
+                  (null, 'ทั้งหมด'),
+                  for (final g in present) (g.$1, g.$2),
+                ].indexed) ...[
+                  if (i > 0) const SizedBox(width: 8.0),
+                  _soChoiceChip(
+                      cat == null
+                          ? label
+                          : '$label ${xs.where((x) => grp(x.$1) == cat).length}',
+                      sel == cat,
+                      () => setState(() => cat == null
+                          ? _soRecCatSel.remove(key)
+                          : _soRecCatSel[key] = cat)),
+                ],
+              ],
+            )),
+        const SizedBox(height: 16.0),
+        // สลับชิป = รายการชุดใหม่จางเข้า
+        TweenAnimationBuilder<double>(
+          key: ValueKey('so-rec-cat-$key-$sel'),
+          tween: Tween(begin: 0.0, end: 1.0),
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          builder: (context, t, child) => Opacity(
+              opacity: t,
+              child: Transform.translate(
+                  offset: Offset(0.0, (1.0 - t) * 8.0), child: child)),
+          child: groups(shown),
+        ),
+      ]);
+    }
+
+    // แฟ้มเดียวมีแท็บ Progress Note | One Day | Continuation แบบเดียวกับตอนสั่ง
+    final folders = <(String, int?, Widget Function())>[
+      // มือถือไม่มีแท็บ Progress Note (ผู้ใช้ 2026-12-16 "เอา progress note ออก") · แท็บเล็ตคงเดิม
+      if (!_ptPhone)
+        if (_soProgress[_soSetKey(r.set)] case final pn? when pn.isNotEmpty)
+          (
+            'Progress Note',
+            null,
+            () => part('Progress Note', 'ประเมินตามเกณฑ์ของชุด',
+                [for (final t in pn) (t, '', '')],
+                bare: true)
+          ),
+      (
+        'One Day',
+        oneDay.length,
+        () => oneDay.isEmpty
+            ? _soDeckTabEmpty('รอบนี้ไม่มีคำสั่ง One Day', focus: 1)
+            : folderBody('One Day', oneDay)
+      ),
+      (
+        'Continuation',
+        cont.length,
+        () => cont.isEmpty
+            ? _soDeckTabEmpty('รอบนี้ไม่มีคำสั่งต่อเนื่อง', focus: 2)
+            : folderBody('Continuation', cont)
+      ),
+    ];
+    // มือถือ: แท็บแฟ้มแบบแถบแท็บ CC/HPI ใต้ hero (ผู้ใช้ 2026-12-16 "mobile" · แบบหน้า Observe)
+    // ช่องเท่ากันเต็มกว้าง · ชื่อ + จำนวนรายการ · เริ่มที่ One Day
+    final phoneSel = folders.firstWhere(
+        (x) => x.$1 == (_soRecTabSel[hn] ?? 'One Day'),
+        orElse: () => folders.firstWhere((x) => x.$1 == 'One Day'));
+    Widget phoneTabs() => _phBleed(
+        48.0,
+        Row(children: [
+          for (final (name, n, _) in folders)
+            Expanded(
+              key: ValueKey('so-rec-tab-$name'),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  if (phoneSel.$1 == name) return;
+                  HapticFeedback.selectionClick();
+                  setState(() => _soRecTabSel[hn] = name);
+                },
+                child: SizedBox(
+                  height: 48.0,
+                  child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(n != null && n > 0 ? '$name $n' : name,
+                              maxLines: 1,
+                              style: _t(15.0,
+                                  color:
+                                      phoneSel.$1 == name ? _inkTitle : _ink3,
+                                  weight: phoneSel.$1 == name
+                                      ? FontWeight.w700
+                                      : FontWeight.w500)),
+                        ),
+                        const SizedBox(height: 12.0),
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          height: 2.5,
+                          color:
+                              phoneSel.$1 == name ? _blue : Colors.transparent,
+                        ),
+                      ]),
+                ),
+              ),
+            ),
+        ]));
+    // มือถือ หลายชุดคำสั่ง = carousel ใบละชุด (ผู้ใช้ 2026-12-16 "ทำให้มันเด่นชัดกว่านี้ว่ามี 2 orderset"
+    // → กองซ้อน → "เอาเป็น carousel") · แบบแบนเนอร์สรุปผู้ป่วย (_PtSumBanner): ตัวเลื่อนกว้างเต็มจอ
+    // หน้า = กว้างเนื้อหา + ช่อง 4 สองข้าง (การ์ดตรงแนวขอบเนื้อหา ใบข้าง ๆ โผล่ที่ขอบจอ) · จุดบอกหน้าใต้การ์ด
+    // ใบละชุด: วงแหวนความคืบหน้า (ทำแล้ว/ทั้งหมด) · ชุดคำสั่ง i จาก n · ชื่อชุด · ปัด = ดูชุดนั้น
+    Widget phoneSetCards() {
+      final n = sets.length;
+      final sel = math.max(0, sets.indexOf(r.set));
+      final scr = MediaQuery.sizeOf(context).width;
+      // การ์ดสั้นกว่าเนื้อหา 64 = เห็นใบถัดไปราว 68 ที่ขอบขวา (ผู้ใช้ 2026-12-16 "ยาวไป ให้เห็นการ์ดถัดไปเยอะกว่านี้")
+      // ใบที่ดูอยู่ชิดขอบเนื้อหาซ้าย 16 เสมอ · ปัด = หยุดทีละใบ (_SoSnapPhysics)
+      final cardW = scr - 32.0 - 64.0;
+      const gap = 12.0;
+      final step = cardW + gap;
+      final sc =
+          _soSetSc[hn] ??= ScrollController(initialScrollOffset: sel * step);
+      // หลังสร้างใหม่/เปลี่ยนชุด: ใบที่ชิดซ้ายต้องเป็นชุดที่ดูอยู่ (ไม่แทรกระหว่างผู้ใช้ปัด)
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!sc.hasClients || sc.positions.length != 1) return;
+        final pos = sc.position;
+        if (pos.isScrollingNotifier.value) return;
+        final want =
+            (sel * step).clamp(pos.minScrollExtent, pos.maxScrollExtent);
+        if ((pos.pixels - want).abs() > 1.0) {
+          sc.animateTo(want,
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeOutCubic);
+        }
+      });
+      Widget card(int i) {
+        final set = sets[i];
+        final r2 = rounds.firstWhere((x) => x.set == set);
+        final xs = _soSetItems(hn, r2, rounds);
+        final d = xs.where((o) => _soOk(r2, o.$1, o.$3)).length;
+        final t = xs.length;
+        return Padding(
+          padding: EdgeInsets.only(right: i < n - 1 ? gap : 0.0),
+          child: Container(
+            width: cardW,
+            decoration: BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.circular(20.0),
+              border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16.0, 0.0, 16.0, 0.0),
+              child: Row(children: [
+                // วงแหวนความคืบหน้า: เขียวตามสัดส่วนที่ทำแล้ว · กลาง = ทำแล้ว/ทั้งหมด
+                SizedBox.square(
+                  dimension: 56.0,
+                  child: Stack(alignment: Alignment.center, children: [
+                    Positioned.fill(
+                      child: TweenAnimationBuilder<double>(
+                        key: ValueKey('so-set-ring-$set'),
+                        tween: Tween(begin: 0.0, end: t == 0 ? 0.0 : d / t),
+                        duration: const Duration(milliseconds: 700),
+                        curve: Curves.easeOutCubic,
+                        builder: (_, x, __) => CircularProgressIndicator(
+                          value: x,
+                          strokeWidth: 6.0,
+                          strokeCap: StrokeCap.round,
+                          backgroundColor: const Color(0xFFE8EAED),
+                          color: _green,
+                        ),
+                      ),
+                    ),
+                    Text('$d/$t',
+                        style: _num(14.0,
+                            color: d == t ? _green : _inkTitle,
+                            weight: FontWeight.w700)),
+                  ]),
+                ),
+                const SizedBox(width: 14.0),
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text('ชุดคำสั่ง ${i + 1} จาก $n',
+                            style: _t(13.0, color: _ink2)),
+                        const SizedBox(height: 2.0),
+                        Text(_setName(set),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _t(18.0,
+                                color: _inkTitle, weight: FontWeight.w500)),
+                      ]),
+                ),
+              ]),
+            ),
+          ),
+        );
+      }
+
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 14.0),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SizedBox(
+            height: 92.0,
+            child: OverflowBox(
+              minWidth: scr,
+              maxWidth: scr,
+              // หยุดแล้ว = ใบที่ชิดซ้ายเป็นชุดที่ดู
+              child: NotificationListener<ScrollEndNotification>(
+                onNotification: (e) {
+                  final i = (e.metrics.pixels / step).round().clamp(0, n - 1);
+                  if (i != sel) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _soSel[hn] =
+                        rounds.indexWhere((x) => x.set == sets[i]));
+                  }
+                  return false;
+                },
+                child: ListView(
+                  controller: sc,
+                  scrollDirection: Axis.horizontal,
+                  physics: _SoSnapPhysics(step: step),
+                  // ขวาเว้นให้ใบสุดท้ายเลื่อนมาชิดซ้ายได้
+                  padding:
+                      EdgeInsets.fromLTRB(16.0, 0.0, scr - 16.0 - cardW, 0.0),
+                  children: [for (var i = 0; i < n; i++) card(i)],
+                ),
+              ),
+            ),
+          ),
+          // จุดบอกหน้าใต้การ์ด กึ่งกลาง (ชุดเดียวกับแบนเนอร์สรุปผู้ป่วย)
+          const SizedBox(height: 8.0),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            for (var k = 0; k < n; k++)
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                margin: const EdgeInsets.symmetric(horizontal: 3.0),
+                width: k == sel ? 18.0 : 6.0,
+                height: 6.0,
+                decoration: BoxDecoration(
+                  color: k == sel ? _blue : const Color(0xFFC9CED8),
+                  borderRadius: BorderRadius.circular(3.0),
+                ),
+              ),
+          ]),
+        ]),
+      );
+    }
+
+    // มือถือ ชุดเดียว: หัวการ์ดความคืบหน้า = ชื่อชุดคำสั่ง (หลายชุด = การ์ดชุดแนวนอน phoneSetCards)
+    Widget phoneSetHead() => Text(_setName(r.set),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: _t(15.0, color: _inkTitle, weight: FontWeight.w500));
+
     return _clyInfoPage(
       'คำสั่งแพทย์',
       'ชุดคำสั่ง ${_setName(r.set)}${nSet > 1 ? ' (สั่ง $nSet ครั้ง)' : ''}',
@@ -8772,99 +9648,94 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
       ),
       // ตัวกรองงานพยาบาล: ปุ่มชิดขวาในแถวแท็บชุดคำสั่ง (แถวแท็บแฟ้มที่มี Progress Note ไม่พอวาง)
       // ปุ่มเว้นจากเส้นใต้แท็บ 8 (แท็บชิดเส้นตามปกติ ปุ่มไม่ชิด)
-      below: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        Expanded(child: tabs),
-        Padding(padding: const EdgeInsets.only(bottom: 8.0), child: nurseBtn()),
-      ]),
+      // มือถือ: แถบแท็บแฟ้มแทน · ตัวกรองพยาบาลอยู่แถบหัว (_soNurseHeaderPick)
+      below: _ptPhone
+          ? phoneTabs()
+          : Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Expanded(child: tabs),
+              Padding(
+                  padding: const EdgeInsets.only(bottom: 8.0),
+                  child: nurseBtn()),
+            ]),
       // ความคืบหน้าของครั้งนี้: แถบเขียวตามสัดส่วนที่ทำแล้ว
       // มือถือ: การ์ดขาวบนพื้นหน้า EFF4F8 (ผู้ใช้ 2026-12-15 "FFFFFF as surface")
       lead: [
-        Container(
-          margin:
-              _ptPhone ? const EdgeInsets.only(bottom: 14.0) : EdgeInsets.zero,
-          padding: _ptPhone
-              ? const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 16.0)
-              : const EdgeInsets.fromLTRB(4.0, 0.0, 4.0, 14.0),
-          decoration: _ptPhone
-              ? BoxDecoration(
-                  color: _panel, borderRadius: BorderRadius.circular(16.0))
-              : null,
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              Expanded(
-                child: Text('ความคืบหน้า',
-                    style: _t(13.0, color: _ink2, weight: FontWeight.w600)),
-              ),
-              Text('ทำแล้ว $done/${full.length}',
-                  style: _num(13.0,
-                      color: done == full.length ? _green : _inkTitle,
-                      weight: FontWeight.w700)),
-            ]),
-            const SizedBox(height: 6.0),
-            TweenAnimationBuilder<double>(
-              key: ValueKey('so-prog-$sel'),
-              tween: Tween(
-                  begin: 0.0, end: full.isEmpty ? 0.0 : done / full.length),
-              duration: const Duration(milliseconds: 600),
-              curve: Curves.easeOutCubic,
-              builder: (_, v, __) => ClipRRect(
-                borderRadius: BorderRadius.circular(100.0),
-                child: LinearProgressIndicator(
-                  value: v,
-                  minHeight: 8.0,
-                  backgroundColor: const Color(0xFFE8EAED),
-                  color: _green,
-                ),
-              ),
-            ),
-          ]),
-        ),
+        if (_ptPhone && sets.length > 1)
+          phoneSetCards()
+        else
+          Container(
+            margin: _ptPhone
+                ? const EdgeInsets.only(bottom: 14.0)
+                : EdgeInsets.zero,
+            padding: _ptPhone
+                ? const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 16.0)
+                : const EdgeInsets.fromLTRB(4.0, 0.0, 4.0, 14.0),
+            decoration: _ptPhone
+                ? BoxDecoration(
+                    color: _panel, borderRadius: BorderRadius.circular(16.0))
+                : null,
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    Expanded(
+                      child: _ptPhone
+                          ? phoneSetHead()
+                          : Text('ความคืบหน้า',
+                              style: _t(13.0,
+                                  color: _ink2, weight: FontWeight.w600)),
+                    ),
+                    Text('ทำแล้ว $done/${full.length}',
+                        style: _num(13.0,
+                            color: done == full.length ? _green : _inkTitle,
+                            weight: FontWeight.w700)),
+                  ]),
+                  const SizedBox(height: 6.0),
+                  TweenAnimationBuilder<double>(
+                    key: ValueKey('so-prog-$sel'),
+                    tween: Tween(
+                        begin: 0.0,
+                        end: full.isEmpty ? 0.0 : done / full.length),
+                    duration: const Duration(milliseconds: 600),
+                    curve: Curves.easeOutCubic,
+                    builder: (_, v, __) => ClipRRect(
+                      borderRadius: BorderRadius.circular(100.0),
+                      child: LinearProgressIndicator(
+                        value: v,
+                        minHeight: 8.0,
+                        backgroundColor: const Color(0xFFE8EAED),
+                        color: _green,
+                      ),
+                    ),
+                  ),
+                ]),
+          ),
       ],
       // แฟ้มเดียวมีแท็บ Progress Note | One Day | Continuation แบบเดียวกับตอนสั่ง
       // วงบนแท็บ = ทำแล้ว / ทั้งหมดของแฟ้ม
+      // มือถือ: เนื้อหาแท็บที่เลือกอย่างเดียว (แถบแท็บอยู่ใต้ hero แล้ว แบบหน้า Observe)
       extra: [
-        _soDeckFolder([
-          if (_soProgress[_soSetKey(r.set)] case final pn? when pn.isNotEmpty)
-            (
-              'Progress Note',
-              null,
-              () => part('Progress Note', 'ประเมินตามเกณฑ์ของชุด',
-                  [for (final t in pn) (t, '', '')],
-                  bare: true)
-            ),
-          (
-            'One Day',
-            oneDay.length,
-            () => oneDay.isEmpty
-                ? _soDeckTabEmpty('รอบนี้ไม่มีคำสั่ง One Day', focus: 1)
-                : groups(oneDay)
-          ),
-          (
-            'Continuation',
-            cont.length,
-            () => cont.isEmpty
-                ? _soDeckTabEmpty('รอบนี้ไม่มีคำสั่งต่อเนื่อง', focus: 2)
-                : groups(cont)
-          ),
-        ],
-            // วงบนแท็บ = ความคืบหน้าของคำสั่งทั้งหมดในแฟ้ม (ไม่ขึ้นกับตัวกรอง)
-            prog: {
-              for (final (sec, one) in const [
-                ('One Day', true),
-                ('Continuation', false)
-              ])
-                sec: () {
-                  final xs = [
-                    for (final o in full)
-                      if (o.$4 == one) o
-                  ];
-                  return xs.isEmpty
-                      ? 0.0
-                      : xs.where((o) => _soOk(r, o.$1, o.$3)).length /
-                          xs.length;
-                }(),
-            }),
+        if (_ptPhone)
+          phoneSel.$3()
+        else
+          _soDeckFolder(folders,
+              // วงบนแท็บ = ความคืบหน้าของคำสั่งทั้งหมดในแฟ้ม (ไม่ขึ้นกับตัวกรอง)
+              prog: {
+                for (final (sec, one) in const [
+                  ('One Day', true),
+                  ('Continuation', false)
+                ])
+                  sec: () {
+                    final xs = [
+                      for (final o in full)
+                        if (o.$4 == one) o
+                    ];
+                    return xs.isEmpty
+                        ? 0.0
+                        : xs.where((o) => _soOk(r, o.$1, o.$3)).length /
+                            xs.length;
+                  }(),
+              }),
       ],
     );
   }
@@ -8896,7 +9767,14 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
     return (int.tryParse(x?.group(1) ?? '') ?? 4, gap);
   }
 
-  Widget _soRoundTrackOf(String hn, String name,
+  /// รอบของคำสั่งที่ทำเป็นรอบ: รอบที่ทำแล้ว · จำนวนรอบ · ระยะห่าง · เวลาสั่ง · งาน (แถบรอบ + เช็กว่าถึงรอบหรือยัง)
+  ({
+    List<(String, DateTime)> rec,
+    int n,
+    Duration gap,
+    DateTime ordered,
+    _Task? task
+  }) _soRoundBase(String hn, String name,
       {String detail = '', _SoRound? round, (String, String)? doneOnce}) {
     final spec = _soRoundSpec('$name $detail');
     final n = spec?.$1 ?? _soRoundTotal(name) ?? 1;
@@ -8924,6 +9802,24 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
         ? DateTime(
             now.year, now.month, now.day, int.parse(hm[0]), int.parse(hm[1]))
         : now;
+    return (rec: rec, n: n, gap: gap, ordered: ordered, task: task);
+  }
+
+  /// เวลารอบถัดไปของคำสั่งที่ทำเป็นรอบ (ทำแล้วอย่างน้อยหนึ่งรอบ และยังไม่ครบ) · อื่น ๆ = null
+  DateTime? _soRoundNextDue(String hn, String name,
+      {String detail = '', _SoRound? round, (String, String)? doneOnce}) {
+    if (_soRoundSpec('$name $detail') == null) return null;
+    final b = _soRoundBase(hn, name,
+        detail: detail, round: round, doneOnce: doneOnce);
+    if (b.rec.isEmpty || b.rec.length >= b.n) return null;
+    return b.rec.last.$2.add(b.gap);
+  }
+
+  Widget _soRoundTrackOf(String hn, String name,
+      {String detail = '', _SoRound? round, (String, String)? doneOnce}) {
+    final b = _soRoundBase(hn, name,
+        detail: detail, round: round, doneOnce: doneOnce);
+    final rec = b.rec, n = b.n, gap = b.gap, ordered = b.ordered, task = b.task;
     final done = rec.length > 2 ? rec.sublist(rec.length - 2) : rec;
     final from = rec.isNotEmpty ? rec.last.$2 : ordered;
     final up = [
@@ -9744,6 +10640,54 @@ const List<(String, String, String, bool)> _sepsisOrders = [
 /// items = (ชื่อคำสั่ง, รายละเอียด, สถานะ, One Day?)
 /// แท็บคำสั่งแพทย์: ครั้งที่บันทึกที่เลือกดู (ต่อ HN · 0 = ล่าสุด)
 final Map<String, int> _soSel = {};
+
+/// มือถือ: แท็บประเภทที่เลือกของหน้าแฟ้ม One Day / Continuation ('<hn>|<แฟ้ม>' → Medication/Lab/...)
+final Map<String, String> _soCatTabSel = {};
+
+/// มือถือ หน้าคำสั่งแพทย์ (แผงซ้าย): แท็บแฟ้มที่เลือก ('<hn>' → ชื่อแฟ้ม Progress Note/One Day/Continuation)
+final Map<String, String> _soRecTabSel = {};
+
+/// มือถือ หน้าคำสั่งแพทย์: ชิปประเภทที่เลือกต่อแฟ้ม ('<hn>|<แฟ้ม>' → Medication/Lab/X-ray/Procedure · ไม่มี = ทั้งหมด)
+final Map<String, String> _soRecCatSel = {};
+
+/// มือถือ หน้าคำสั่งแพทย์: รายการที่กางรายละเอียดอยู่ ('<hn>|<ครั้งที่สั่ง>|<ชื่อ>')
+final Set<String> _soRecOpen = {};
+
+/// มือถือ หน้าคำสั่งแพทย์: ตัวเลื่อน carousel ชุดคำสั่งต่อผู้ป่วย ('<hn>')
+final Map<String, ScrollController> _soSetSc = {};
+
+/// เลื่อนแนวนอนแล้วหยุดทีละใบ (ระยะ [step] = การ์ด + ช่อง) แบบ PageScrollPhysics
+/// แต่ใบชิดซ้าย ไม่บังคับกว้างเต็มช่อง (PageView ชิดซ้ายพร้อมเห็นใบถัดไปเยอะไม่ได้)
+class _SoSnapPhysics extends ScrollPhysics {
+  const _SoSnapPhysics({required this.step, super.parent});
+  final double step;
+
+  @override
+  _SoSnapPhysics applyTo(ScrollPhysics? ancestor) =>
+      _SoSnapPhysics(step: step, parent: buildParent(ancestor));
+
+  @override
+  Simulation? createBallisticSimulation(ScrollMetrics p, double v) {
+    if ((v <= 0.0 && p.pixels <= p.minScrollExtent) ||
+        (v >= 0.0 && p.pixels >= p.maxScrollExtent)) {
+      return super.createBallisticSimulation(p, v);
+    }
+    final tol = toleranceFor(p);
+    var page = p.pixels / step;
+    if (v < -tol.velocity) {
+      page -= 0.5;
+    } else if (v > tol.velocity) {
+      page += 0.5;
+    }
+    final target = (page.roundToDouble() * step)
+        .clamp(p.minScrollExtent, p.maxScrollExtent);
+    if ((target - p.pixels).abs() < tol.distance) return null;
+    return ScrollSpringSimulation(spring, p.pixels, target, v, tolerance: tol);
+  }
+
+  @override
+  bool get allowImplicitScrolling => false;
+}
 
 class _SoRound {
   const _SoRound(this.no, this.time, this.by, this.set, this.items);
@@ -11612,7 +12556,13 @@ var _soBlockSeq = 0;
 
 /// รายการที่ขั้นรับคำสั่งแพทย์ (แผงขวา) เปิดอยู่: ซ้ายไปที่รายการนี้ (ชุด + แฟ้ม) ชื่อกรมท่า + ดินสอ · null = ไม่มี
 String? _soFocusName;
-final Map<String, GlobalKey> _soFocusKeys = {};
+
+/// context ของการ์ดคำสั่งที่โฟกัส/ต้องเลื่อนไปหา (แทน GlobalKey: หน้าคำสั่งแพทย์จางสลับ = การ์ดมีสองชุด
+/// key ซ้ำ จอแดง · ผู้ใช้ 2026-12-16 · กฎ feedback-no-shared-globalkey) · ชุดที่สร้างล่าสุดชนะ
+final Map<String, BuildContext> _soFocusCtx = {};
+
+/// มือถือ: รายการที่ต้องเลื่อนไปหาในหน้าคำสั่งแพทย์หลังกด "ดูข้อมูลที่บันทึก" (ชื่อคำสั่ง · null = ไม่มี)
+String? _soRecJump;
 
 final Set<String> _soDraftHn = {};
 
@@ -12152,6 +13102,71 @@ extension _SoDocPagePart on _ErFlowHomeWidgetState {
     ];
   }
 
+  /// มือถือ หน้าแฟ้ม One Day / Continuation ที่มีรายการ: มีแถบแท็บ 5 ประเภทใต้ hero
+  /// (ผู้ใช้ 2026-12-16 "แบ่งเป็น 5 tab bar") · คืนเลขแฟ้ม · ไม่ใช่หน้าแฟ้ม/แฟ้มว่าง = null
+  int? get _soCatTabsFolder {
+    if (!_ptPhone || !_wfReady) return null;
+    final seq = _uiSeq;
+    if (_uiIdx < 0 || _uiIdx >= seq.length) return null;
+    final d = seq[_uiIdx].data;
+    if (d['so_doc'] != true) return null;
+    final f = d['folder'];
+    if (f is! int || f == 0) return null;
+    final raw = _soFolders().where((x) => x.$1 == f).firstOrNull?.$3;
+    return raw == null || raw.isEmpty ? null : f;
+  }
+
+  /// แท็บประเภทที่เปิดอยู่ของแฟ้ม: ที่ผู้ใช้เลือกไว้ · ยังไม่เลือก = ประเภทแรกที่มีรายการ
+  String _soCatTabOn(int id) {
+    if (_soCatTabSel['${_caseP().hn}|$id'] case final c?) return c;
+    final raw = _soFolders().where((x) => x.$1 == id).firstOrNull?.$3 ?? [];
+    for (final (cat, _, _) in _soCatGroups) {
+      if (raw.any((x) => _soCatOfName(x.$1) == cat)) return cat;
+    }
+    return _soCatGroups.first.$1;
+  }
+
+  /// แถบแท็บ 5 ประเภท (การให้ยา / Lab / X-ray / หัตถการ / อื่น ๆ) แบบแถบแท็บ CC/HPI:
+  /// ช่องเท่ากัน · ชื่อ 15 · เลือก = เข้ม + เส้นใต้กรมท่า 2.5 เต็มช่อง
+  Widget _soCatTabBar(int id) {
+    final on = _soCatTabOn(id);
+    return Row(children: [
+      for (final (cat, label, _) in _soCatGroups)
+        Expanded(
+          key: ValueKey('so-cat-tab-$cat'),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: cat == on
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _soCatTabSel['${_caseP().hn}|$id'] = cat);
+                  },
+            child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2.0),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(label,
+                      maxLines: 1,
+                      style: _t(15.0,
+                          color: cat == on ? _inkTitle : _ink3,
+                          weight:
+                              cat == on ? FontWeight.w700 : FontWeight.w500)),
+                ),
+              ),
+              const SizedBox(height: 12.0),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                height: 2.5,
+                color: cat == on ? _blue : Colors.transparent,
+              ),
+            ]),
+          ),
+        ),
+    ]);
+  }
+
   /// หน้าแฟ้มเดียวใน stepper (แยกขั้นต่อแฟ้ม): การ์ดแบบ _dxCard + รายการเต็ม
   Widget _soFolderPage(int id) {
     // Progress Note = ประเมินผู้ป่วยแบบ SOAP (แทนรายการเกณฑ์ของชุด)
@@ -12171,6 +13186,9 @@ extension _SoDocPagePart on _ErFlowHomeWidgetState {
       for (final x in raw)
         if (!_soStat('$key${x.$1}')) x,
     ];
+    // มือถือ: แถบแท็บใต้ hero เลือกประเภท = แสดงการ์ดประเภทนั้นใบเดียว (ว่าง = การ์ดพร้อมปุ่มเพิ่ม)
+    final tabs = _ptPhone && id != 0 && items.isNotEmpty;
+    final onCat = tabs ? _soCatTabOn(id) : null;
     final sub = switch (id) {
       0 => 'ประเมินตามเกณฑ์ของชุด',
       1 => 'ทำครั้งเดียวภายในวันนี้ เช่น เจาะเลือด ถ่ายภาพ ให้ยาครั้งเดียว',
@@ -12180,8 +13198,9 @@ extension _SoDocPagePart on _ErFlowHomeWidgetState {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        // หัวแฟ้ม: ชื่อ + คำอธิบาย (ไม่มีการ์ด/แผ่นปุ่ม)
-        if (id != 0)
+        // หัวแฟ้ม: ชื่อ + คำอธิบาย (ไม่มีการ์ด/แผ่นปุ่ม) · มือถือไม่มี: hero บอกชื่อแฟ้ม + คำอธิบายแล้ว
+        // (ผู้ใช้ 2026-12-16 "title มันซ้ำซ้อน" · _ptWfHeroText)
+        if (id != 0 && !_ptPhone)
           Padding(
             padding: const EdgeInsets.fromLTRB(4.0, 4.0, 4.0, 12.0),
             child:
@@ -12343,307 +13362,371 @@ extension _SoDocPagePart on _ErFlowHomeWidgetState {
               for (final x in items)
                 if (_soCatOfName(x.$1) == cat) x
             ]
-                case final xs when xs.isNotEmpty)
-              // แต่ละประเภท = การ์ดแยก (ไม่มีหัว "รายการ")
-              Container(
-                margin: const EdgeInsets.only(bottom: 12.0),
-                // การ์ดซ้อน: การ์ดในห่างขอบ 8 (แถวมี padding 8 เอง) น้อยกว่าหัวข้อ 16
-                // ล่าง 4 + แถว 4 = 8 เท่าขอบข้าง
-                padding: const EdgeInsets.fromLTRB(0.0, 2.0, 0.0, 4.0),
-                decoration: BoxDecoration(
-                  color: _panel,
-                  borderRadius: BorderRadius.circular(16.0),
-                  border:
-                      Border.all(color: const Color(0xFFDADCE0), width: 0.5),
-                ),
-                child: // หัวกลุ่ม: ชื่อประเภท + เลือกอยู่ x/x · ไอคอน 3D ใหญ่มุมขวาบน
-                    // ส่วนล่างของรูปมุดหลังการ์ดใบแรก (โผล่จากมุมบนของลิสต์)
-                    Stack(clipBehavior: Clip.none, children: [
-                  Positioned(
-                    right: 20.0,
-                    top: 8.0,
-                    // ปลายล่างของรูปจางฟุ้ง ก่อนมุดหลังการ์ด
-                    child: IgnorePointer(
-                      child: ShaderMask(
-                        blendMode: BlendMode.dstIn,
-                        shaderCallback: (r) => const LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.white,
-                            Colors.white,
-                            Colors.transparent
-                          ],
-                          stops: [0.0, 0.45, 0.85],
-                        ).createShader(r),
-                        child: Image.asset(icon, width: 52.0, height: 52.0),
+                case final xs when xs.isNotEmpty && (!tabs || cat == onCat))
+              // แต่ละประเภท = การ์ดแยก (ไม่มีหัว "รายการ") · สลับแท็บ = การ์ดใหม่จางเข้า
+              TweenAnimationBuilder<double>(
+                key: ValueKey('so-cat-card-$id-$cat'),
+                tween: Tween(begin: tabs ? 0.0 : 1.0, end: 1.0),
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                builder: (context, t, child) => Opacity(
+                    opacity: t,
+                    child: Transform.translate(
+                        offset: Offset(0.0, (1.0 - t) * 8.0), child: child)),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 12.0),
+                  // การ์ดซ้อน: การ์ดในห่างขอบ 8 (แถวมี padding 8 เอง) น้อยกว่าหัวข้อ 16
+                  // ล่าง 4 + แถว 4 = 8 เท่าขอบข้าง
+                  padding: const EdgeInsets.fromLTRB(0.0, 2.0, 0.0, 4.0),
+                  decoration: BoxDecoration(
+                    color: _panel,
+                    borderRadius: BorderRadius.circular(16.0),
+                    border:
+                        Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+                  ),
+                  child: // หัวกลุ่ม: ชื่อประเภท + เลือกอยู่ x/x · ไอคอน 3D ใหญ่มุมขวาบน
+                      // ส่วนล่างของรูปมุดหลังการ์ดใบแรก (โผล่จากมุมบนของลิสต์)
+                      Stack(clipBehavior: Clip.none, children: [
+                    Positioned(
+                      right: 20.0,
+                      top: 8.0,
+                      // ปลายล่างของรูปจางฟุ้ง ก่อนมุดหลังการ์ด
+                      child: IgnorePointer(
+                        child: ShaderMask(
+                          blendMode: BlendMode.dstIn,
+                          shaderCallback: (r) => const LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.white,
+                              Colors.white,
+                              Colors.transparent
+                            ],
+                            stops: [0.0, 0.45, 0.85],
+                          ).createShader(r),
+                          child: Image.asset(icon, width: 52.0, height: 52.0),
+                        ),
                       ),
                     ),
-                  ),
-                  Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding:
-                              const EdgeInsets.fromLTRB(16.0, 14.0, 90.0, 6.0),
-                          child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(label,
-                                            style: _t(14.0,
-                                                color: _inkTitle,
-                                                weight: FontWeight.w700)),
-                                        Text('พบ ${xs.length} รายการ',
-                                            style: _t(12.0,
-                                                color: _ink3,
-                                                weight: FontWeight.w500)),
-                                      ]),
-                                ),
-                              ]),
-                        ),
-                        // เกิน 5 รายการ: แสดง 5 แรก (แถวสุดท้ายจางลง) + ปุ่ม "ดูรายการทั้งหมด"
-                        // แบบการ์ดชุดคำสั่ง
-                        ...() {
-                          final ek = 'cat|$key|$cat';
-                          final open = _soPickExpand[ek] ?? false;
-                          final many = xs.length > 5;
-                          final shown =
-                              many && !open ? xs.take(5).toList() : xs;
-                          return [
-                            for (var k = 0; k < shown.length; k++)
-                              many && !open && k == shown.length - 1
-                                  ? ShaderMask(
-                                      blendMode: BlendMode.dstIn,
-                                      shaderCallback: (r) =>
-                                          const LinearGradient(
-                                        begin: Alignment.topCenter,
-                                        end: Alignment.bottomCenter,
-                                        colors: [
-                                          Color(0x66FFFFFF),
-                                          Color(0x00FFFFFF)
-                                        ],
-                                      ).createShader(r),
-                                      child: IgnorePointer(
-                                          child:
-                                              _soDocRow(shown[k], picks, key)),
-                                    )
-                                  : _soDocRow(shown[k], picks, key),
-                            // เปิดแล้วเปิดเลย (ไม่มีปุ่มซ่อน)
-                            if (many && !open)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                    8.0, 2.0, 8.0, 6.0),
-                                child: _Press(
-                                  child: GestureDetector(
-                                    onTap: () {
-                                      HapticFeedback.selectionClick();
-                                      setState(() => _soPickExpand[ek] = !open);
-                                    },
-                                    child: Container(
-                                      height: 36.0,
-                                      alignment: Alignment.center,
-                                      decoration: BoxDecoration(
-                                        color: _panel,
-                                        borderRadius:
-                                            BorderRadius.circular(100.0),
-                                        border: Border.all(
-                                            color: const Color(0xFFC4C7CC)),
-                                      ),
-                                      child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Text(
-                                                open
-                                                    ? 'ซ่อนรายการ'
-                                                    : 'ดูรายการทั้งหมด',
-                                                style: _t(13.0,
+                    Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                                16.0, 14.0, 90.0, 6.0),
+                            child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          // มือถือมีแถบแท็บ: ชื่อประเภทอยู่บนแท็บแล้ว หัวการ์ด = จำนวนอย่างเดียว
+                                          // (ผู้ใช้ 2026-12-16 "title มันซ้ำซ้อน")
+                                          if (!tabs)
+                                            Text(label,
+                                                style: _t(14.0,
                                                     color: _inkTitle,
-                                                    weight: FontWeight.w600)),
-                                            const SizedBox(width: 6.0),
-                                            Icon(
-                                                open
-                                                    ? Icons
-                                                        .keyboard_arrow_up_rounded
-                                                    : Icons
-                                                        .keyboard_arrow_down_rounded,
-                                                size: 18.0,
-                                                color: _inkTitle),
-                                          ]),
-                                    ),
+                                                    weight: FontWeight.w700)),
+                                          Text(
+                                              xs.isEmpty
+                                                  ? 'ยังไม่มีรายการ'
+                                                  : 'พบ ${xs.length} รายการ',
+                                              style: tabs
+                                                  ? _t(14.0,
+                                                      color: _inkTitle,
+                                                      weight: FontWeight.w700)
+                                                  : _t(12.0,
+                                                      color: _ink3,
+                                                      weight: FontWeight.w500)),
+                                        ]),
                                   ),
-                                ),
-                              ),
-                            // เพิ่มเอง: ปุ่มรองในรอยเว้ามุมขวาล่างของการ์ด (ref ปุ่ม Search ในรอยบาก)
-                            Container(
-                              margin: const EdgeInsets.only(top: 6.0),
-                              child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    // มุมซ้ายล่าง: ภาพประเภทเดียวกับมุมขวาบน ใหญ่ เทาจาง ล้นขอบล่างการ์ด (offset)
-                                    // + วงบวกเทาหลังภาพ (สื่อ "เพิ่ม")
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                          10.0, 0.0, 0.0, 2.0),
-                                      child: SizedBox(
-                                        width: 76.0,
-                                        height: 44.0,
-                                        child: Stack(
-                                            clipBehavior: Clip.none,
+                                ]),
+                          ),
+                          // เกิน 5 รายการ: แสดง 5 แรก (แถวสุดท้ายจางลง) + ปุ่ม "ดูรายการทั้งหมด"
+                          // แบบการ์ดชุดคำสั่ง
+                          ...() {
+                            final ek = 'cat|$key|$cat';
+                            final open = _soPickExpand[ek] ?? false;
+                            final many = xs.length > 5;
+                            final shown =
+                                many && !open ? xs.take(5).toList() : xs;
+                            return [
+                              for (var k = 0; k < shown.length; k++)
+                                many && !open && k == shown.length - 1
+                                    ? ShaderMask(
+                                        blendMode: BlendMode.dstIn,
+                                        shaderCallback: (r) =>
+                                            const LinearGradient(
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                          colors: [
+                                            Color(0x66FFFFFF),
+                                            Color(0x00FFFFFF)
+                                          ],
+                                        ).createShader(r),
+                                        child: IgnorePointer(
+                                            child: _soDocRow(
+                                                shown[k], picks, key)),
+                                      )
+                                    : _soDocRow(shown[k], picks, key),
+                              // เปิดแล้วเปิดเลย (ไม่มีปุ่มซ่อน)
+                              if (many && !open)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                      8.0, 2.0, 8.0, 6.0),
+                                  child: _Press(
+                                    child: GestureDetector(
+                                      onTap: () {
+                                        HapticFeedback.selectionClick();
+                                        setState(
+                                            () => _soPickExpand[ek] = !open);
+                                      },
+                                      child: Container(
+                                        height: 36.0,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          color: _panel,
+                                          borderRadius:
+                                              BorderRadius.circular(100.0),
+                                          border: Border.all(
+                                              color: const Color(0xFFC4C7CC)),
+                                        ),
+                                        child: Row(
+                                            mainAxisSize: MainAxisSize.min,
                                             children: [
-                                              // จมขอบล่างการ์ด: ส่วนที่เลยขอบถูกซ่อน (overflow hidden) · ขอบการ์ดอยู่ใต้กล่องนี้ 6
-                                              Positioned.fill(
-                                                child: // เฉพาะภาพขวด: ขอบล่างจางหายกลืนขอบการ์ด (วงบวกไม่จาง)
-                                                    ShaderMask(
-                                                  blendMode: BlendMode.dstIn,
-                                                  shaderCallback: (r) =>
-                                                      const LinearGradient(
-                                                    begin: Alignment.topCenter,
-                                                    end: Alignment.bottomCenter,
-                                                    colors: [
-                                                      Colors.white,
-                                                      Colors.white,
-                                                      Color(0x00FFFFFF)
-                                                    ],
-                                                    stops: [0.0, 0.3, 1.0],
-                                                  ).createShader(r),
-                                                  // ตัดที่ขอบกล่อง: ShaderMask ไม่จางส่วนที่ล้นกรอบ
-                                                  child: ClipRect(
-                                                    clipper:
-                                                        const _SoClipBelow(0.0),
-                                                    child: Stack(
-                                                        clipBehavior: Clip.none,
-                                                        children: [
-                                                          Positioned(
-                                                            left: 0.0,
-                                                            bottom: -18.0,
-                                                            child: SizedBox(
-                                                              child: Opacity(
-                                                                opacity: 1.0,
-                                                                child:
-                                                                    ColorFiltered(
-                                                                  colorFilter:
-                                                                      const ColorFilter
-                                                                          .matrix([
-                                                                    // เทาอ่อนทึบ (ไม่โปร่ง: วงบวกด้านหลังไม่ทะลุ)
-                                                                    0.13, 0.43,
-                                                                    0.04, 0,
-                                                                    102,
-                                                                    0.13, 0.43,
-                                                                    0.04, 0,
-                                                                    102,
-                                                                    0.13, 0.43,
-                                                                    0.04, 0,
-                                                                    106,
-                                                                    0, 0, 0, 1,
-                                                                    0,
-                                                                  ]),
-                                                                  child: Image.asset(
-                                                                      icon,
-                                                                      width:
-                                                                          60.0,
-                                                                      height:
-                                                                          60.0),
-                                                                ),
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        ]),
-                                                  ),
-                                                ),
-                                              ),
-// วงบวกอยู่หน้าภาพขวด: ขอบขาวตัดแยกจากขวด · วงทึบ + บวก
-                                              Positioned(
-                                                left: 34.0,
-                                                top: 10.0,
-                                                child: Container(
-                                                  width: 36.0,
-                                                  height: 36.0,
-                                                  alignment: Alignment.center,
-                                                  decoration: BoxDecoration(
-                                                    // Google illustration: สีแบนโทนเดียว ไม่ไล่สี ไม่มีเงา + ขอบขาวตัดจากขวด
-                                                    color:
-                                                        const Color(0xFFD6DDE7),
-                                                    border: Border.all(
-                                                        color: Colors.white,
-                                                        width: 3.0),
-                                                    shape: BoxShape.circle,
-                                                  ),
-                                                  // บวก Phosphor Bold
-                                                  child: const _SolarIcon(
-                                                      'ph-plus',
-                                                      size: 20.0,
-                                                      grow: 0.7,
-                                                      color: Color(0xFF5E6B7E)),
-                                                ),
-                                              ),
+                                              Text(
+                                                  open
+                                                      ? 'ซ่อนรายการ'
+                                                      : 'ดูรายการทั้งหมด',
+                                                  style: _t(13.0,
+                                                      color: _inkTitle,
+                                                      weight: FontWeight.w600)),
+                                              const SizedBox(width: 6.0),
+                                              Icon(
+                                                  open
+                                                      ? Icons
+                                                          .keyboard_arrow_up_rounded
+                                                      : Icons
+                                                          .keyboard_arrow_down_rounded,
+                                                  size: 18.0,
+                                                  color: _inkTitle),
                                             ]),
                                       ),
                                     ),
-                                    const Spacer(),
-                                    CustomPaint(
-                                      painter: _SoNotch(
-                                          extra: const Offset(0.5, 4.5),
-                                          line: const Color(0xFFDADCE0),
-                                          page:
-                                              _ptPhone ? _phBg : Colors.white),
-                                      child: Padding(
+                                  ),
+                                ),
+                              // เพิ่มเอง: ปุ่มรองในรอยเว้ามุมขวาล่างของการ์ด (ref ปุ่ม Search ในรอยบาก)
+                              Container(
+                                margin: const EdgeInsets.only(top: 6.0),
+                                child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      // มุมซ้ายล่าง: ภาพประเภทเดียวกับมุมขวาบน ใหญ่ เทาจาง ล้นขอบล่างการ์ด (offset)
+                                      // + วงบวกเทาหลังภาพ (สื่อ "เพิ่ม")
+                                      Padding(
                                         padding: const EdgeInsets.fromLTRB(
-                                            8.0, 8.0, 7.5, 3.5),
-                                        child: _Press(
-                                          // ปุ่มรอง (ไม่ใช้สีหลัก): พื้นเทาฟ้าอ่อน ตัวกรมท่า
-                                          child: Material(
-                                            color: const Color(0xFFE2EAF8),
-                                            shape: const StadiumBorder(),
-                                            clipBehavior: Clip.antiAlias,
-                                            child: InkWell(
-                                              onTap: () => _soAddOrder(id,
-                                                  code0: switch (cat) {
-                                                    'Medication' => 'M',
-                                                    'Lab' => 'L',
-                                                    'X-ray' => 'X',
-                                                    'Procedure' => 'ห',
-                                                    _ => 'oth',
-                                                  }),
-                                              child: Padding(
-                                                padding:
-                                                    const EdgeInsets.fromLTRB(
-                                                        14.0, 9.0, 18.0, 9.0),
-                                                child: Row(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      const Icon(
-                                                          Icons.add_rounded,
-                                                          size: 18.0,
-                                                          color: _blue),
-                                                      const SizedBox(
-                                                          width: 4.0),
-                                                      Text('เพิ่มรายการ$label',
-                                                          style: _t(13.5,
-                                                              color: _blue,
-                                                              weight: FontWeight
-                                                                  .w600)),
-                                                    ]),
+                                            10.0, 0.0, 0.0, 2.0),
+                                        child: SizedBox(
+                                          width: 76.0,
+                                          height: 44.0,
+                                          child: Stack(
+                                              clipBehavior: Clip.none,
+                                              children: [
+                                                // จมขอบล่างการ์ด: ส่วนที่เลยขอบถูกซ่อน (overflow hidden) · ขอบการ์ดอยู่ใต้กล่องนี้ 6
+                                                Positioned.fill(
+                                                  child: // เฉพาะภาพขวด: ขอบล่างจางหายกลืนขอบการ์ด (วงบวกไม่จาง)
+                                                      ShaderMask(
+                                                    blendMode: BlendMode.dstIn,
+                                                    shaderCallback: (r) =>
+                                                        const LinearGradient(
+                                                      begin:
+                                                          Alignment.topCenter,
+                                                      end: Alignment
+                                                          .bottomCenter,
+                                                      colors: [
+                                                        Colors.white,
+                                                        Colors.white,
+                                                        Color(0x00FFFFFF)
+                                                      ],
+                                                      stops: [0.0, 0.3, 1.0],
+                                                    ).createShader(r),
+                                                    // ตัดที่ขอบกล่อง: ShaderMask ไม่จางส่วนที่ล้นกรอบ
+                                                    child: ClipRect(
+                                                      clipper:
+                                                          const _SoClipBelow(
+                                                              0.0),
+                                                      child: Stack(
+                                                          clipBehavior:
+                                                              Clip.none,
+                                                          children: [
+                                                            Positioned(
+                                                              left: 0.0,
+                                                              bottom: -18.0,
+                                                              child: SizedBox(
+                                                                child: Opacity(
+                                                                  opacity: 1.0,
+                                                                  child:
+                                                                      ColorFiltered(
+                                                                    colorFilter:
+                                                                        const ColorFilter
+                                                                            .matrix([
+                                                                      // เทาอ่อนทึบ (ไม่โปร่ง: วงบวกด้านหลังไม่ทะลุ)
+                                                                      0.13,
+                                                                      0.43,
+                                                                      0.04, 0,
+                                                                      102,
+                                                                      0.13,
+                                                                      0.43,
+                                                                      0.04, 0,
+                                                                      102,
+                                                                      0.13,
+                                                                      0.43,
+                                                                      0.04, 0,
+                                                                      106,
+                                                                      0, 0, 0,
+                                                                      1,
+                                                                      0,
+                                                                    ]),
+                                                                    child: Image.asset(
+                                                                        icon,
+                                                                        width:
+                                                                            60.0,
+                                                                        height:
+                                                                            60.0),
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ]),
+                                                    ),
+                                                  ),
+                                                ),
+// วงบวกอยู่หน้าภาพขวด: ขอบขาวตัดแยกจากขวด · วงทึบ + บวก
+                                                Positioned(
+                                                  left: 34.0,
+                                                  top: 10.0,
+                                                  child: Container(
+                                                    width: 36.0,
+                                                    height: 36.0,
+                                                    alignment: Alignment.center,
+                                                    decoration: BoxDecoration(
+                                                      // Google illustration: สีแบนโทนเดียว ไม่ไล่สี ไม่มีเงา + ขอบขาวตัดจากขวด
+                                                      color: const Color(
+                                                          0xFFD6DDE7),
+                                                      border: Border.all(
+                                                          color: Colors.white,
+                                                          width: 3.0),
+                                                      shape: BoxShape.circle,
+                                                    ),
+                                                    // บวก Phosphor Bold
+                                                    child: const _SolarIcon(
+                                                        'ph-plus',
+                                                        size: 20.0,
+                                                        grow: 0.7,
+                                                        color:
+                                                            Color(0xFF5E6B7E)),
+                                                  ),
+                                                ),
+                                              ]),
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      CustomPaint(
+                                        painter: _SoNotch(
+                                            extra: const Offset(0.5, 4.5),
+                                            line: const Color(0xFFDADCE0),
+                                            page: _ptPhone
+                                                ? _phBg
+                                                : Colors.white),
+                                        child: Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                              8.0, 8.0, 7.5, 3.5),
+                                          child: _Press(
+                                            // ปุ่มรอง (ไม่ใช้สีหลัก): พื้นเทาฟ้าอ่อน ตัวกรมท่า
+                                            child: Material(
+                                              color: const Color(0xFFE2EAF8),
+                                              shape: const StadiumBorder(),
+                                              clipBehavior: Clip.antiAlias,
+                                              child: InkWell(
+                                                onTap: () => _soAddOrder(id,
+                                                    code0: switch (cat) {
+                                                      'Medication' => 'M',
+                                                      'Lab' => 'L',
+                                                      'X-ray' => 'X',
+                                                      'Procedure' => 'ห',
+                                                      _ => 'oth',
+                                                    }),
+                                                child: Padding(
+                                                  padding:
+                                                      const EdgeInsets.fromLTRB(
+                                                          14.0, 9.0, 18.0, 9.0),
+                                                  child: Row(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        const Icon(
+                                                            Icons.add_rounded,
+                                                            size: 18.0,
+                                                            color: _blue),
+                                                        const SizedBox(
+                                                            width: 4.0),
+                                                        Text(
+                                                            'เพิ่มรายการ$label',
+                                                            style: _t(13.5,
+                                                                color: _blue,
+                                                                weight:
+                                                                    FontWeight
+                                                                        .w600)),
+                                                      ]),
+                                                ),
                                               ),
                                             ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  ]),
-                            ),
-                          ];
-                        }(),
-                      ]),
-                ]),
+                                    ]),
+                              ),
+                            ];
+                          }(),
+                        ]),
+                  ]),
+                ),
               ),
-        // ท้ายแฟ้ม: สั่งประเภทที่ยังไม่มีในแฟ้มนี้เพิ่มได้ (เช่น X-ray ที่เทมเพลตไม่มี)
-        if (id != 0 && items.isNotEmpty)
+        // มือถือ แท็บที่ยังไม่มีรายการ = หน้าว่างกลางแบบหน้าแรกของขั้น (_ptEmptyStep) ปุ่มหลักเพิ่มรายการประเภทนั้น
+        // (ผู้ใช้ 2026-12-16 "empty state ใช่อันนี้หรอ" แทนการ์ดหัว "ยังไม่มีรายการ")
+        if (tabs && !items.any((x) => _soCatOfName(x.$1) == onCat))
+          if (_soCatGroups.firstWhere((g) => g.$1 == onCat)
+              case (final cat, final label, _))
+            Padding(
+              key: ValueKey('so-cat-empty-$id-$cat'),
+              padding: const EdgeInsets.only(top: 12.0),
+              child: () {
+                // ชื่ออังกฤษ (Lab / X-ray) เว้นวรรคจากคำไทย
+                final sp = RegExp(r'^[A-Za-z]').hasMatch(label) ? ' ' : '';
+                return _ptEmptyStep(
+                  title: 'ยังไม่มีรายการ$sp$label',
+                  sub: id == 1
+                      ? 'ชุดนี้ไม่มี$sp$label${sp}ที่ทำครั้งเดียววันนี้'
+                      : 'ชุดนี้ไม่มี$sp$label${sp}ที่ทำซ้ำตามรอบ',
+                  primary: (
+                    Icons.add_rounded,
+                    'เพิ่มรายการ$sp$label',
+                    () => _soAddOrder(id,
+                        code0: switch (cat) {
+                          'Medication' => 'M',
+                          'Lab' => 'L',
+                          'X-ray' => 'X',
+                          'Procedure' => 'ห',
+                          _ => 'oth',
+                        }),
+                  ),
+                );
+              }(),
+            ),
+        // ท้ายแฟ้ม: สั่งประเภทที่ยังไม่มีในแฟ้มนี้เพิ่มได้ (มือถือมีแถบแท็บ = เพิ่มในแท็บของประเภทนั้นแทน) (เช่น X-ray ที่เทมเพลตไม่มี)
+        if (id != 0 && items.isNotEmpty && !tabs)
           if ([
             for (final g in _soCatGroups)
               if (!items.any((x) => _soCatOfName(x.$1) == g.$1)) g
@@ -19223,7 +20306,7 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
     // รายละเอียดเป็นหัวข้อ + ช่องพิมพ์ไม่มีการ์ดครอบ) ไม่ใช้การ์ดรวมที่มีภาพประกอบ
     // ทุกประเภท (ยกเว้น Progress Note): หัวรายการ + hero นอกการ์ด · ส่วนต่าง ๆ เป็นการ์ดขาวแยก
     if (!pn) {
-      Widget card(String title, Widget child) => Container(
+      Widget card0(String title, Widget child) => Container(
             margin: const EdgeInsets.only(bottom: 12.0),
             padding: const EdgeInsets.fromLTRB(8.0, 14.0, 8.0, 6.0),
             decoration: BoxDecoration(
@@ -19243,6 +20326,10 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
                   child,
                 ]),
           );
+      // การ์ดที่มีรอยเว้าปุ่ม "+ เพิ่มหมายเหตุ" (วิธีใช้) = ชั้นเจาะรู พื้นแผ่นไล่สีเห็นต่อเนื่อง
+      Widget card(String title, Widget child) => title == 'วิธีใช้'
+          ? _soCutLayer(card0(title, child))
+          : card0(title, child);
       // ช่องในการ์ด: หัวช่อง + ตัวเลือก/ช่องพิมพ์ (ห่างขอบการ์ด 16 เท่าหัวการ์ด)
       Widget field(String label, Widget child) => Padding(
             padding: const EdgeInsets.fromLTRB(8.0, 4.0, 8.0, 12.0),
@@ -19954,7 +21041,12 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
     // แบบเดียวกับแถบสถานะ Lab: ร่องเทามน · สีเติมอ่อนจากซ้ายถึงเวลาปัจจุบัน
     // รอบที่ถึงแล้ว (ทำแล้ว + ถัดไป) = เหรียญใหญ่ลอยเหนือร่อง + ป้ายมุมขวาบน (✓ เขียว / นาฬิกา)
     // รอบต่อ ๆ ไป = เหรียญเล็กจางในร่อง
-    const trackH = 40.0, big = 40.0, lift = 14.0;
+    // มือถือ: เหรียญ/ร่องเล็กลง (ผู้ใช้ 2026-12-16 "coin progress ใหญ่ไป")
+    final ph = _ptPhone;
+    final trackH = ph ? 32.0 : 40.0,
+        big = ph ? 30.0 : 40.0,
+        lift = ph ? 9.0 : 14.0;
+    final small = ph ? 20.0 : 26.0, tiny = ph ? 19.0 : 24.0;
     final allDone = up.isEmpty;
     // สีเติมชุดเดียวกับแถบ Lab (ฟ้าอ่อน · ครบ = เขียวอ่อน) · ด่วน/เลยเวลาบอกด้วยตัวอักษรแดงใต้แถบแล้ว
     final fillCol = allDone ? const Color(0xFFCDEBD9) : const Color(0xFFD6E2F7);
@@ -20057,11 +21149,11 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
                     child: k == 2
                         // รอบต่อ ๆ ไป: เหรียญเล็กจางกลางร่อง
                         ? Padding(
-                            padding: const EdgeInsets.only(top: lift),
+                            padding: EdgeInsets.only(top: lift),
                             child: Center(
                               child: Opacity(
                                   opacity: 0.8 * sg(0.2, 0.6),
-                                  child: coin(2, 24.0)),
+                                  child: coin(2, tiny)),
                             ),
                           )
                         : Align(
@@ -22645,78 +23737,100 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
                                   ),
                                 ),
                                 const Spacer(),
-                                CustomPaint(
-                                  painter: _SoNotch(
-                                      extra: const Offset(8.5, 6.5),
-                                      line: const Color(0xFFDADCE0),
-                                      page: _ptPhone ? _phBg : Colors.white),
-                                  child: Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        8.0, 8.0, 0.0, 0.0),
-                                    child: _Press(
-                                      child: Material(
-                                        color: const Color(0xFFE2EAF8),
-                                        shape: const StadiumBorder(),
-                                        clipBehavior: Clip.antiAlias,
-                                        child: Builder(
-                                            builder: (bc) => InkWell(
-                                                  onTap: () async {
-                                                    HapticFeedback
-                                                        .selectionClick();
-                                                    final v = await _ftSheet(
-                                                        // แผ่นงอกออกจากปุ่มนี้ (สีฟ้า surface มุมแคปซูล)
-                                                        origin: bc,
-                                                        originColor:
-                                                            const Color(
-                                                                0xFFE2EAF8),
-                                                        originRadius: 100.0,
-                                                        title: _soFtTitle(
-                                                            'usageNote'),
-                                                        sub: it.name,
-                                                        hint:
-                                                            'เช่น ผสมใน NSS 100 ml',
-                                                        chips: _soFtChips(
-                                                            it,
-                                                            'usageNote',
-                                                            false));
-                                                    if (v == null ||
-                                                        v.isEmpty ||
-                                                        !mounted) return;
-                                                    setState(() {
-                                                      _soVal['$id|usageNote'] =
-                                                          v;
-                                                      _soVal['$id|usageNoteOpen'] =
-                                                          '1';
-                                                      _soNoteRev++;
-                                                    });
-                                                  },
-                                                  child: Padding(
-                                                    padding: const EdgeInsets
-                                                        .fromLTRB(
-                                                        14.0, 9.0, 18.0, 9.0),
-                                                    child: Row(
-                                                        mainAxisSize:
-                                                            MainAxisSize.min,
-                                                        children: [
-                                                          const Icon(
-                                                              Icons.add_rounded,
-                                                              size: 18.0,
-                                                              color: _blue),
-                                                          const SizedBox(
-                                                              width: 4.0),
-                                                          Text('เพิ่มหมายเหตุ',
-                                                              style: _t(13.5,
-                                                                  color: _blue,
-                                                                  weight:
-                                                                      FontWeight
-                                                                          .w600)),
-                                                        ]),
-                                                  ),
-                                                )),
-                                      ),
-                                    ),
-                                  ),
-                                ),
+                                // ในการ์ดที่เจาะรูได้ (แผ่นคำสั่งที่เลือก พื้นไล่สี) = เจาะรอยเว้าโปร่งจริง
+                                // ไม่ทาสีพื้นทับ (ผู้ใช้ 2026-12-16 "มุมเว้าล่างของวิธีใช้ สีไม่เนียน")
+                                Builder(
+                                    builder: (nc) => CustomPaint(
+                                          painter: _SoNotch(
+                                              extra: const Offset(8.5, 6.5),
+                                              line: const Color(0xFFDADCE0),
+                                              page: _SoCutScope.on(nc)
+                                                  ? const Color(0x00000000)
+                                                  : _ptPhone
+                                                      ? _phBg
+                                                      : Colors.white),
+                                          child: Padding(
+                                            padding: const EdgeInsets.fromLTRB(
+                                                8.0, 8.0, 0.0, 0.0),
+                                            child: _Press(
+                                              child: Material(
+                                                color: const Color(0xFFE2EAF8),
+                                                shape: const StadiumBorder(),
+                                                clipBehavior: Clip.antiAlias,
+                                                child: Builder(
+                                                    builder: (bc) => InkWell(
+                                                          onTap: () async {
+                                                            HapticFeedback
+                                                                .selectionClick();
+                                                            final v =
+                                                                await _ftSheet(
+                                                                    // แผ่นงอกออกจากปุ่มนี้ (สีฟ้า surface มุมแคปซูล)
+                                                                    origin: bc,
+                                                                    originColor:
+                                                                        const Color(
+                                                                            0xFFE2EAF8),
+                                                                    originRadius:
+                                                                        100.0,
+                                                                    title: _soFtTitle(
+                                                                        'usageNote'),
+                                                                    sub:
+                                                                        it.name,
+                                                                    hint:
+                                                                        'เช่น ผสมใน NSS 100 ml',
+                                                                    chips: _soFtChips(
+                                                                        it,
+                                                                        'usageNote',
+                                                                        false));
+                                                            if (v == null ||
+                                                                v.isEmpty ||
+                                                                !mounted)
+                                                              return;
+                                                            setState(() {
+                                                              _soVal['$id|usageNote'] =
+                                                                  v;
+                                                              _soVal['$id|usageNoteOpen'] =
+                                                                  '1';
+                                                              _soNoteRev++;
+                                                            });
+                                                          },
+                                                          child: Padding(
+                                                            padding:
+                                                                const EdgeInsets
+                                                                    .fromLTRB(
+                                                                    14.0,
+                                                                    9.0,
+                                                                    18.0,
+                                                                    9.0),
+                                                            child: Row(
+                                                                mainAxisSize:
+                                                                    MainAxisSize
+                                                                        .min,
+                                                                children: [
+                                                                  const Icon(
+                                                                      Icons
+                                                                          .add_rounded,
+                                                                      size:
+                                                                          18.0,
+                                                                      color:
+                                                                          _blue),
+                                                                  const SizedBox(
+                                                                      width:
+                                                                          4.0),
+                                                                  Text(
+                                                                      'เพิ่มหมายเหตุ',
+                                                                      style: _t(
+                                                                          13.5,
+                                                                          color:
+                                                                              _blue,
+                                                                          weight:
+                                                                              FontWeight.w600)),
+                                                                ]),
+                                                          ),
+                                                        )),
+                                              ),
+                                            ),
+                                          ),
+                                        )),
                               ]),
                         )),
               ),
@@ -23797,81 +24911,91 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
           borderRadius: BorderRadius.all(Radius.circular(20.0)),
         ),
         // ไม่ตัดขอบการ์ด: หัวคนในภาพล้นขึ้นเหนือขอบบน
+        // มือถือ (< 600) แผ่นเว้นแถบโฮมให้แล้ว (_placedSheet) = ไม่เว้นซ้ำ (เคยล้นล่าง 4 px)
         child: SafeArea(
           top: false,
+          bottom: MediaQuery.sizeOf(ctx).width >= 600.0,
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             // ภาพประกอบ: แพทย์สั่งพยาบาลที่หน้าห้อง · หัวล้นเหนือการ์ด · มือแพทย์ขยับตอนเปิด
             const _VerbalOrderArt(height: 120.0, people: false),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24.0, 16.0, 24.0, 4.0),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text('รับคำสั่งจากแพทย์',
-                        style: _t(18.0,
-                            color: _inkTitle, weight: FontWeight.w700)),
-                    const SizedBox(height: 4.0),
-                    Text('คุณกำลังกรอกคำสั่งการรักษาแทนแพทย์ กรอกตามลำดับนี้',
-                        style: _t(14.0, color: _ink2, weight: FontWeight.w500)),
-                    const SizedBox(height: 10.0),
-                    for (final (i, (title, desc)) in items.indexed)
-                      IntrinsicHeight(
-                        child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              SizedBox(
-                                width: 32.0,
-                                child: Column(children: [
-                                  Container(
+            // ลำดับขั้น: ฟอนต์ใหญ่/จอแคบแล้วยาวเกิน = เลื่อนในแผ่น ปุ่มล่างอยู่ที่เดิม
+            Expanded(
+              child: SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24.0, 16.0, 24.0, 4.0),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text('รับคำสั่งจากแพทย์',
+                            style: _t(18.0,
+                                color: _inkTitle, weight: FontWeight.w700)),
+                        const SizedBox(height: 4.0),
+                        Text(
+                            'คุณกำลังกรอกคำสั่งการรักษาแทนแพทย์ กรอกตามลำดับนี้',
+                            style: _t(14.0,
+                                color: _ink2, weight: FontWeight.w500)),
+                        const SizedBox(height: 10.0),
+                        for (final (i, (title, desc)) in items.indexed)
+                          IntrinsicHeight(
+                            child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  SizedBox(
                                     width: 32.0,
-                                    height: 32.0,
-                                    alignment: Alignment.center,
-                                    decoration: const BoxDecoration(
-                                      color: Color(0xFFE2EAF8),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Text('${i + 1}',
-                                        style: _num(14.0, color: _blue)),
+                                    child: Column(children: [
+                                      Container(
+                                        width: 32.0,
+                                        height: 32.0,
+                                        alignment: Alignment.center,
+                                        decoration: const BoxDecoration(
+                                          color: Color(0xFFE2EAF8),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: Text('${i + 1}',
+                                            style: _num(14.0, color: _blue)),
+                                      ),
+                                      if (i < items.length - 1)
+                                        Expanded(
+                                          child: Container(
+                                              width: 2.0,
+                                              margin:
+                                                  const EdgeInsets.symmetric(
+                                                      vertical: 4.0),
+                                              color: const Color(0xFFE8EAED)),
+                                        ),
+                                    ]),
                                   ),
-                                  if (i < items.length - 1)
-                                    Expanded(
-                                      child: Container(
-                                          width: 2.0,
-                                          margin: const EdgeInsets.symmetric(
-                                              vertical: 4.0),
-                                          color: const Color(0xFFE8EAED)),
+                                  const SizedBox(width: 14.0),
+                                  Expanded(
+                                    child: Padding(
+                                      padding: EdgeInsets.only(
+                                          top: 5.0,
+                                          bottom:
+                                              i < items.length - 1 ? 6.0 : 0.0),
+                                      child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(title,
+                                                style: _t(15.0,
+                                                    color: _inkTitle,
+                                                    weight: FontWeight.w600)),
+                                            const SizedBox(height: 3.0),
+                                            Text(desc,
+                                                style: _t(12.5,
+                                                    color: _ink3,
+                                                    weight: FontWeight.w500,
+                                                    height: 1.35)),
+                                          ]),
                                     ),
+                                  ),
                                 ]),
-                              ),
-                              const SizedBox(width: 14.0),
-                              Expanded(
-                                child: Padding(
-                                  padding: EdgeInsets.only(
-                                      top: 5.0,
-                                      bottom: i < items.length - 1 ? 6.0 : 0.0),
-                                  child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(title,
-                                            style: _t(15.0,
-                                                color: _inkTitle,
-                                                weight: FontWeight.w600)),
-                                        const SizedBox(height: 3.0),
-                                        Text(desc,
-                                            style: _t(12.5,
-                                                color: _ink3,
-                                                weight: FontWeight.w500,
-                                                height: 1.35)),
-                                      ]),
-                                ),
-                              ),
-                            ]),
-                      ),
-                  ]),
+                          ),
+                      ]),
+                ),
+              ),
             ),
-            const Spacer(),
             Padding(
               padding: const EdgeInsets.fromLTRB(24.0, 14.0, 24.0, 16.0),
               child: Row(children: [
@@ -24019,6 +25143,21 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
   /// หน้าสรุปก่อนบันทึกของขั้นสั่งการรักษา: จากแบบร่างจริง
   /// การ์ดละแฟ้ม (One Day / Continuation / Progress Note) · ในการ์ดแบ่งประเภท
   /// แต่ละรายการ: ชื่อ + รายละเอียดที่กรอก + สถานะ (ยืนยันแล้ว / ต้องระบุ) · แตะ = เปิดหน้ากรอก
+  /// คำบรรยายหน้าสรุปคำสั่ง (หัวหน้าสรุปบน tablet · คำรอง hero บนมือถือ = [short] บรรทัดเดียว)
+  String _soReviewSub({bool short = false}) {
+    final items = _soDeckItems();
+    final missing = _soReviewMissing();
+    if (items.isEmpty) return 'ยังไม่มีรายการคำสั่ง';
+    if (short) {
+      return missing.isEmpty
+          ? 'ระบุครบแล้ว ตรวจทานแล้วกดบันทึก'
+          : 'ยังต้องระบุอีก ${missing.length} รายการ';
+    }
+    return missing.isEmpty
+        ? 'ทุกรายการระบุครบแล้ว ตรวจทานแล้วกดบันทึก'
+        : 'ยังต้องระบุอีก ${missing.length} รายการ แตะรายการเพื่อระบุ';
+  }
+
   Widget _soReview() {
     final items = _soDeckItems();
     final missing = _soReviewMissing();
@@ -24111,18 +25250,16 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('สรุปก่อนบันทึก',
-            style: _t(20.0, color: _inkTitle, weight: FontWeight.w700)),
-        const SizedBox(height: 2.0),
-        Text(
-            items.isEmpty
-                ? 'ยังไม่มีรายการคำสั่ง'
-                : done
-                    ? 'ทุกรายการระบุครบแล้ว ตรวจทานแล้วกดบันทึก'
-                    : 'ยังต้องระบุอีก ${missing.length} รายการ แตะรายการเพื่อระบุ',
-            style:
-                _t(12.5, color: done ? _ink3 : _blue, weight: FontWeight.w500)),
-        const SizedBox(height: 16.0),
+        // มือถือ: hero บอกชื่อหน้า + คำบรรยายแล้ว ไม่มีหัวซ้ำ (ผู้ใช้ 2026-12-16 "title มันซ้ำซ้อน")
+        if (!_ptPhone) ...[
+          Text('สรุปก่อนบันทึก',
+              style: _t(20.0, color: _inkTitle, weight: FontWeight.w700)),
+          const SizedBox(height: 2.0),
+          Text(_soReviewSub(),
+              style: _t(12.5,
+                  color: done ? _ink3 : _blue, weight: FontWeight.w500)),
+          const SizedBox(height: 16.0),
+        ],
         Flexible(
           child: SingleChildScrollView(
             padding: const EdgeInsets.only(bottom: 88.0),
@@ -26825,7 +27962,10 @@ class _SoNotch extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width + extra.dx, h = size.height + extra.dy;
     const f = 14.0, r = 20.0;
+    // สีพื้นโปร่ง (alpha 0) = เจาะรูจริง: ลบพิกเซลการ์ดในรอยเว้า ให้เห็นพื้นข้างหลังจริง (พื้นไล่สีก็เนียน)
+    // ใช้ได้เฉพาะใต้ _soCutLayer (มีชั้นของตัวเอง ไม่งั้นลบทะลุถึงพื้นจอ)
     final bg = Paint()..color = page;
+    if (page.a == 0.0) bg.blendMode = BlendMode.clear;
     // ทาสีพื้นตามรูปทรงรอยเว้าจริง (โค้งเดียวกับเส้นขอบ) ไม่ทาเป็นสี่เหลี่ยม
     // (สีพื้นต่างจากการ์ดบนมือถือ = มุมที่ทาเป็นเหลี่ยมเห็นชัด ผู้ใช้ 2026-12-15 "มุมเว้ามันเหลี่ยม")
     final fill = Path()
@@ -26875,6 +28015,26 @@ class _SoNotch extends CustomPainter {
   bool shouldRepaint(_SoNotch o) =>
       o.extra != extra || o.line != line || o.page != page;
 }
+
+/// ชั้นเจาะรอยเว้า: การ์ดข้างในวาดลงชั้นของตัวเอง (ShaderMask ทึบเต็ม = ไม่เปลี่ยนภาพ)
+/// รอยเว้าข้างใน (_SoNotch สีพื้นโปร่ง) จึงลบพิกเซลการ์ดได้โดยไม่ทะลุพื้นข้างหลัง
+class _SoCutScope extends InheritedWidget {
+  const _SoCutScope({required super.child});
+  static bool on(BuildContext c) =>
+      c.dependOnInheritedWidgetOfExactType<_SoCutScope>() != null;
+  @override
+  bool updateShouldNotify(_SoCutScope old) => false;
+}
+
+Widget _soCutLayer(Widget child) => _SoCutScope(
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (r) =>
+            const LinearGradient(colors: [Colors.white, Colors.white])
+                .createShader(r),
+        child: child,
+      ),
+    );
 
 /// วงเลือกในแถวรายการ: ไม่เลือก = วงขอบสี surface · เลือก = วงทึบ surface + ✓ วาดเส้นเข้า
 /// จำสถานะล่าสุดต่อ id (แถวอาจถูกสร้างใหม่ทุกครั้งที่ติ๊ก) · เปลี่ยนจริง = เล่น ไม่เปลี่ยน = นิ่ง
@@ -33235,9 +34395,14 @@ class _SoTipTail extends CustomPainter {
 /// ป้ายตัวเลขบนปุ่มคำสั่งที่เลือก: เปลี่ยนค่า = เลขหมุนแบบนับ เพิ่ม = เลขใหม่เลื่อนขึ้นจากล่าง เลขเก่าออกบน
 /// ลด = กลับทิศ · ตัดในแคปซูล (เลขไม่ล้นออกนอกป้าย) · ระบบลดการเคลื่อนไหว = เปลี่ยนทันที
 class _SoCountBadge extends StatefulWidget {
-  const _SoCountBadge(this.n, {required this.style});
+  const _SoCountBadge(this.n,
+      {required this.style, this.done = false, this.doneDeco});
+  final BoxDecoration? doneDeco;
   final int n;
   final TextStyle style;
+
+  /// ระบุครบทุกรายการ = พื้นเขียว (ค่อย ๆ เปลี่ยนสี)
+  final bool done;
 
   @override
   State<_SoCountBadge> createState() => _SoCountBadgeState();
@@ -33255,15 +34420,19 @@ class _SoCountBadgeState extends State<_SoCountBadge> {
   @override
   Widget build(BuildContext context) {
     final still = MediaQuery.of(context).disableAnimations;
-    return Container(
+    return AnimatedContainer(
+      duration: Duration(milliseconds: still ? 0 : 250),
+      curve: Curves.easeOutCubic,
       constraints: const BoxConstraints(minWidth: 20.0, minHeight: 20.0),
       padding: const EdgeInsets.symmetric(horizontal: 5.0),
       alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: _blue,
-        borderRadius: BorderRadius.circular(100.0),
-        border: Border.all(color: Colors.white, width: 1.5),
-      ),
+      decoration: widget.done && widget.doneDeco != null
+          ? widget.doneDeco!
+          : BoxDecoration(
+              color: widget.done ? _green : _blue,
+              borderRadius: BorderRadius.circular(100.0),
+              border: Border.all(color: Colors.white, width: 1.5),
+            ),
       child: ClipRect(
         child: AnimatedSwitcher(
           duration: Duration(milliseconds: still ? 0 : 300),

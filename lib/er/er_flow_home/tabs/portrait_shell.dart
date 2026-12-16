@@ -13,8 +13,6 @@ final ValueNotifier<bool> _ptFabOpen = ValueNotifier(false);
 
 /// แถบเมนูลอยซ่อนอยู่ (เลื่อนเนื้อหาลง)
 final ValueNotifier<bool> _ptNavHide = ValueNotifier(false);
-// ปุ่มค้นหาลอยในแถบเมนู: ตำแหน่งต้นทางของท่าเปิดหน้าค้นหา
-final GlobalKey _ptNavSearchKey = GlobalKey();
 int _ptNavSeq = 0;
 
 /// ระยะเลื่อนแผ่นหน้าช่วงงานแนวตั้ง (หัวเลื่อน/จาง + ฉากมืดลงตาม)
@@ -257,9 +255,6 @@ final _ptAddOpen = ValueNotifier<bool>(false);
 
 /// การ์ดที่กำลังขยายเป็นแผ่นกรอก (ตำแหน่งเริ่ม, ขั้น)
 final _ptMorph = ValueNotifier<(Rect, int)?>(null);
-
-final List<GlobalKey> _ptIntroKeys = List.generate(16, (_) => GlobalKey());
-final GlobalKey _ptFabHostKey = GlobalKey();
 
 /// ตำแหน่งการ์ดเมนูตรวจรักษา (สร้างใหม่ทุกครั้งที่กาง = เริ่มที่ขั้นแรกที่ยังไม่ครบ)
 PageController _ptIntroPc = PageController(viewportFraction: 0.8);
@@ -2434,6 +2429,13 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
       HapticFeedback.selectionClick();
       final i = steps[k];
       _ptAddOpen.value = false;
+      // รับคำสั่งแพทย์ (พยาบาล): มือถือไม่มีหน้าเลือกแฟ้ม = ไปหน้าคำสั่งแพทย์ (รายการ + ปุ่มรับคำสั่ง)
+      // (ผู้ใช้ 2026-12-16 "ตอนกดปุ่มรับคำสั่งจาก FAB ไม่ต้องมีหน้านี้แล้ว")
+      if (_steps[i].$2 == 'รับคำสั่งแพทย์') {
+        if (_speechOpen) _closeSpeech();
+        _ptDetGo(3);
+        return;
+      }
       if (i != _speechStep) _tplOpen = null;
       _accPaneDrop();
       _openSpeech(step: i);
@@ -2453,7 +2455,6 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
         behavior: HitTestBehavior.opaque,
         onTap: () => go(k),
         child: Container(
-          key: _ptIntroKeys[k],
           decoration: BoxDecoration(
             color: _panel,
             borderRadius: BorderRadius.circular(20.0),
@@ -2568,7 +2569,6 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
     }
 
     return LayoutBuilder(
-      key: _ptFabHostKey,
       builder: (context, box) {
         return Stack(children: [
           // หน้าผู้ป่วยข้างหลังเบลอ + ม่านจาง · แตะ = ปิด
@@ -3946,6 +3946,8 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
         // ชุดเดียวกับ hero หน้าการวินิจฉัยในเมนูแทน
         'วินิจฉัย' => 'assets/images/er_dx_text.png',
         'หัตถการ' => 'assets/images/er_hero_nurse_act.png',
+        // รับคำสั่งแพทย์: ภาพเดียวกับการ์ดหน้ารวมของขั้น (มือถือไม่มีหัวการ์ดซ้ำ · ผู้ใช้ 2026-12-16)
+        'รับคำสั่งแพทย์' => 'assets/images/er_hero_nurse_act.png',
         // ตรวจร่างกาย: ภาพวาดแพทย์ตรวจ (_ExamHero ตัวเดียวกับการ์ด PE แท็บเล็ต) ไม่ใช่ไฟล์ภาพ
         'ตรวจร่างกาย' => 'exam',
         'สังเกตอาการ' => 'assets/images/er_obs_bed.png',
@@ -3962,74 +3964,80 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
         seq.isEmpty ? const <(int, (String, bool))>[] : _wfStepperMeta(seq);
     if (shown.length < 2) return const SizedBox.shrink();
     final cur = _pageAt(seq);
-    final here = math.max(0, shown.indexWhere((x) => x.$1 == cur));
+    final now = math.max(0, shown.indexWhere((x) => x.$1 == cur));
     // ตามภาพอ้างอิง: แคปซูลกรมท่ายืดจากหน้าแรกถึงหน้าที่อยู่ (ปลายแคปซูล = หน้าที่อยู่ จุดขาวกลาง)
     // สถานะในแคปซูล (ผู้ใช้ 2026-12-10): กรอกครบ = จุดขาว · ยังขาด = จุดส้ม · กำลังกรอก = จุดขาวที่ปลาย
     // หน้าที่ยังไม่ถึง = จุดเทานอกแคปซูล · แตะจุด = ไปหน้านั้น
     const gap = 20.0, h = 20.0;
     final n = shown.length;
-    return SizedBox(
-      width: (n - 1) * gap + h,
-      height: 28.0,
-      child: Stack(alignment: Alignment.centerLeft, children: [
-        // แคปซูลสีเดียวทั้งแท่งแบบภาพอ้างอิง สีบอกสถานะรวมของหน้าที่ผ่านมา (ผู้ใช้ 2026-12-10):
-        // มีหน้าที่ผ่านแล้วยังขาด = ส้ม · ทุกหน้าถึงตอนนี้กรอกครบ = เขียว · กำลังกรอก = กรมท่า
-        AnimatedContainer(
-          duration: const Duration(milliseconds: 260),
-          curve: Curves.easeOutCubic,
-          width: here * gap + h,
-          height: h,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(100.0),
-            color:
-                [for (var k = 0; k < here; k++) shown[k].$2.$2].contains(false)
-                    ? const Color(0xFFF29900)
-                    : [for (var k = 0; k <= here; k++) shown[k].$2.$2]
-                            .every((x) => x)
-                        ? _green
-                        : _blue,
-          ),
-        ),
-        for (var k = 0; k < n; k++)
-          Positioned(
-            left: k * gap + h / 2 - 14.0,
-            top: 0.0,
-            width: 28.0,
-            height: 28.0,
-            child: Tooltip(
-              message: k == here
-                  ? 'กำลังกรอก'
-                  : shown[k].$2.$2
-                      ? 'กรอกครบ'
-                      : k < here
-                          ? 'ยังขาด'
-                          : 'ยังไม่ได้กรอก',
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  _pageGo(seq, shown[k].$1);
-                },
-                child: Center(
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 260),
-                    width: k > here
-                        ? 7.0
-                        : (k < here && !shown[k].$2.$2 ? 7.0 : 5.5),
-                    height: k > here
-                        ? 7.0
-                        : (k < here && !shown[k].$2.$2 ? 7.0 : 5.5),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: k > here ? const Color(0xFFCDD2DA) : Colors.white,
-                    ),
+    // เปลี่ยนหน้า = เฟรมหนัก (ตัวเลื่อนสร้างใหม่ทั้งหน้า) ถ้าเริ่มยืดในเฟรมนั้น แคปซูลกระโดดถึงปลายเลย
+    // จึงเลื่อนค่าหน้าที่อยู่ไปเฟรมถัดไป ให้ยืดครบทั้ง 260ms (ผู้ใช้ 2026-12-16 "ไม่มี motion smooth expand แล้ว")
+    return _PtNextFrame(
+        value: now,
+        builder: (here) => SizedBox(
+              width: (n - 1) * gap + h,
+              height: 28.0,
+              child: Stack(alignment: Alignment.centerLeft, children: [
+                // แคปซูลสีเดียวทั้งแท่งแบบภาพอ้างอิง สีบอกสถานะรวมของหน้าที่ผ่านมา (ผู้ใช้ 2026-12-10):
+                // มีหน้าที่ผ่านแล้วยังขาด = ส้ม · ทุกหน้าถึงตอนนี้กรอกครบ = เขียว · กำลังกรอก = กรมท่า
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 260),
+                  curve: Curves.easeOutCubic,
+                  width: here * gap + h,
+                  height: h,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(100.0),
+                    color: [for (var k = 0; k < here; k++) shown[k].$2.$2]
+                            .contains(false)
+                        ? const Color(0xFFF29900)
+                        : [for (var k = 0; k <= here; k++) shown[k].$2.$2]
+                                .every((x) => x)
+                            ? _green
+                            : _blue,
                   ),
                 ),
-              ),
-            ),
-          ),
-      ]),
-    );
+                for (var k = 0; k < n; k++)
+                  Positioned(
+                    left: k * gap + h / 2 - 14.0,
+                    top: 0.0,
+                    width: 28.0,
+                    height: 28.0,
+                    child: Tooltip(
+                      message: k == here
+                          ? 'กำลังกรอก'
+                          : shown[k].$2.$2
+                              ? 'กรอกครบ'
+                              : k < here
+                                  ? 'ยังขาด'
+                                  : 'ยังไม่ได้กรอก',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          _pageGo(seq, shown[k].$1);
+                        },
+                        child: Center(
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 260),
+                            width: k > here
+                                ? 7.0
+                                : (k < here && !shown[k].$2.$2 ? 7.0 : 5.5),
+                            height: k > here
+                                ? 7.0
+                                : (k < here && !shown[k].$2.$2 ? 7.0 : 5.5),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: k > here
+                                  ? const Color(0xFFCDD2DA)
+                                  : Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ]),
+            ));
   }
 
   /// หน้าว่างของขั้นกรอกบนมือถือ (กลาง ใช้ได้ทุกเมนู): ภาพนำการ์ดโครง (ไอคอนขั้น) · หัวข้อ · คำอธิบาย
@@ -4122,7 +4130,15 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
       return (_stepShown(label), fill);
     }
     final b = seq[_uiIdx];
+    // รับคำสั่งแพทย์ หน้าเลือกแฟ้ม: คำบรรยาย = สิ่งที่ทำในหน้า (แทนหัวการ์ดที่เอาออกบนมือถือ)
+    if (label == 'รับคำสั่งแพทย์' && _ptPhone && _recvSec == null) {
+      return (label, 'เลือกแฟ้มที่จะรับคำสั่ง');
+    }
     if (b.type == ErUiType.nextStep && b.data['review'] == true) {
+      // สั่งการรักษา: นับรายการคำสั่งที่ยังไม่ระบุ (ไม่ใช่ช่องของฟอร์ม) คำเดียวกับหน้าสรุปคำสั่ง
+      if (_steps[_speechStep].$2 == 'สั่งการรักษา') {
+        return ('สรุปก่อนบันทึก', _soReviewSub(short: true));
+      }
       final missing = [
         for (final l in _stepLabels(_speechStep))
           if (!_fieldDone(_speechStep, l)) l
@@ -4138,7 +4154,19 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
     final forms = shown.length - 1;
     final cur = _pageAt(seq);
     final here = shown.indexWhere((x) => x.$1 == cur);
-    if (forms > 1 && here >= 0) return (shown[here].$2.$1, fill);
+    if (forms > 1 && here >= 0) {
+      final name = shown[here].$2.$1;
+      // มือถือ หน้าแฟ้มคำสั่ง: คำบรรยาย = สิ่งที่ต้องทำในหน้านี้ (แทนหัวแฟ้มซ้ำใต้ hero
+      // ผู้ใช้ 2026-12-16 "title มันซ้ำซ้อน") · คำเดียวกับหัวแฟ้มบน tablet (_soFolderPage)
+      final sub = !_ptPhone
+          ? fill
+          : switch (name) {
+              'One Day' => 'เลือกรายการที่ทำครั้งเดียววันนี้',
+              'Continuation' => 'เลือกรายการที่ทำซ้ำตามรอบ',
+              _ => fill,
+            };
+      return (name, sub);
+    }
     return (_stepShown(label), fill);
   }
 
@@ -4429,137 +4457,158 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
             Expanded(
               // เงาใต้ชิปแถบค้าง = เฉพาะตอนค้างติดใต้แถบบน (hero หุบสุด = ตัวเลื่อนชั้นนอกสุดทาง)
               // (ผู้ใช้ 2026-12-15 "only when its in sticky state") · hero กาง = ไม่มีเงา
-              child: NotificationListener<ScrollNotification>(
-                  onNotification: (n) {
-                    if (n.depth == 0 && n.metrics.axis == Axis.vertical) {
-                      final m = n.metrics;
-                      final on = m.maxScrollExtent > 0.5 &&
-                          m.pixels >= m.maxScrollExtent - 0.5;
-                      if (_ptPillShadow.value != on) _ptPillShadow.value = on;
-                    }
-                    return false;
-                  },
-                  child: NestedScrollView(
-                    key: ValueKey('pt-wf-nsv|$sig'),
-                    headerSliverBuilder: (context, _) => [
-                      SliverPersistentHeader(
-                        pinned: true,
-                        delegate: _PtHeroDelegate(
-                            heroMin,
-                            heroMax,
-                            (t) => _ptWfHero(top, title, toggle,
-                                t: heroMax > heroMin ? t : 0.0)),
-                      ),
-                      // ขั้นตรวจร่างกาย: เมนูย่อยซ้อนแบบรางแท็บเล็ต (PE/ROS · วาดภาพ) เป็นแถบแท็บใต้ hero
-                      // (ผู้ใช้ 2026-12-14 "ใน tablet ... มีเมนูที่ nested ย่อยไปอีกในเมนูตรวจร่างกาย")
-                      // ขั้นคำวินิจฉัย: แถบปุ่ม เพิ่ม / เทมเพลต / Re-Diag ค้างใต้แถบหัว (ผู้ใช้ 2026-12-15)
-                      if (peTabs)
-                        SliverPersistentHeader(
-                          pinned: true,
-                          delegate: _PtWfTabsDelegate(
-                            child: Row(children: [
-                              for (final (k, (lb, on, tap)) in [
-                                (
-                                  'PE/ROS',
-                                  !_drawPaneOn,
-                                  () {
-                                    HapticFeedback.selectionClick();
-                                    _accPaneDrop();
-                                    setState(() {});
-                                  }
-                                ),
-                                (
-                                  'วาดภาพ',
-                                  _drawPaneOn,
-                                  () {
-                                    HapticFeedback.selectionClick();
-                                    _openDrawPane();
-                                  }
-                                ),
-                              ].indexed)
-                                Expanded(
-                                  key: ValueKey('pe-tab-$k'),
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: on ? null : tap,
-                                    // แบบแถบแท็บ CC/HPI: ชื่อ 15 · เลือก = เข้ม · เส้นใต้กรมท่า 2.5 เต็มช่อง
-                                    child: Column(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.end,
-                                        children: [
-                                          Text(lb,
-                                              style: _t(15.0,
-                                                  color: on ? _inkTitle : _ink3,
-                                                  weight: on
-                                                      ? FontWeight.w700
-                                                      : FontWeight.w500)),
-                                          const SizedBox(height: 12.0),
-                                          AnimatedContainer(
-                                            duration: const Duration(
-                                                milliseconds: 200),
-                                            height: 2.5,
-                                            color:
-                                                on ? _blue : Colors.transparent,
-                                          ),
-                                        ]),
-                                  ),
-                                ),
-                            ]),
-                          ),
-                        ),
-                      // ตรวจร่างกาย: แถบปุ่มอยู่ใต้แถบแท็บ PE/ROS (ผู้ใช้ 2026-12-15)
-                      // หัตถการ: ปุ่มเพิ่ม/เลือกเทมเพลตค้างบนแบบเดียวกัน (ผู้ใช้ 2026-12-15 "เอาไว้ด้านบน sticky")
-                      if (!heroOnIntro && !heroNest)
-                        if (_ptStickyPills case final pills?)
+              child: Stack(children: [
+                Positioned.fill(
+                  child: NotificationListener<ScrollNotification>(
+                      onNotification: (n) {
+                        if (n.depth == 0 && n.metrics.axis == Axis.vertical) {
+                          final m = n.metrics;
+                          final on = m.maxScrollExtent > 0.5 &&
+                              m.pixels >= m.maxScrollExtent - 0.5;
+                          if (_ptPillShadow.value != on)
+                            _ptPillShadow.value = on;
+                        }
+                        return false;
+                      },
+                      child: NestedScrollView(
+                        key: ValueKey('pt-wf-nsv|$sig'),
+                        headerSliverBuilder: (context, _) => [
                           SliverPersistentHeader(
                             pinned: true,
-                            delegate: _DxStickyBar(
-                                child: ValueListenableBuilder<bool>(
-                                    valueListenable: _ptPillShadow,
-                                    builder: (_, on, __) =>
-                                        _phPillRow(pills, shadow: on))),
+                            delegate: _PtHeroDelegate(
+                                heroMin,
+                                heroMax,
+                                (t) => _ptWfHero(top, title, toggle,
+                                    t: heroMax > heroMin ? t : 0.0)),
                           ),
-                    ],
-                    // เว้นแถบ home ให้ปุ่ม footer ของฟอร์ม (ลอยทับเนื้อหา)
-                    body: Padding(
-                      padding: EdgeInsets.only(bottom: inset),
-                      child: MediaQuery.removePadding(
-                        context: context,
-                        removeTop: true,
-                        removeBottom: true,
-                        child: !_wfReady
-                            ? const SizedBox.expand()
-                            : Stack(children: [
-                                Positioned.fill(
-                                  child: IgnorePointer(
-                                      child: SizedBox(key: _wfPanelKey)),
-                                ),
-                                Positioned.fill(
-                                    child: _accPane != null
-                                        ? (_mcPaneOn
-                                            ? KeyedSubtree(
-                                                key: _accPane!.key,
-                                                child: _mcTabBody(edit: true))
-                                            : _accPane!)
-                                        : (_tplOn
-                                            ? _tplBody()
-                                            : _clyGuideBody())),
-                                // stepper จุดเหนือปุ่มล่าง (ผู้ใช้ 2026-12-10 ภาพอ้างอิง onboarding dots)
-                                // หน้าย่อยซ้อน (เพิ่ม/แก้รายการ เช่น Diagnosis Text) ไม่ใช่หน้าของขั้น = ไม่มีจุดบอกหน้า
-                                // (ผู้ใช้ 2026-12-15 "stepper สามจุดล่างมาได้ไง")
-                                if (_accPane == null &&
-                                    !_tplOn &&
-                                    _wfNestedNav() == null)
-                                  Positioned(
-                                    left: 0.0,
-                                    right: 0.0,
-                                    bottom: _wfFootH - 6.0,
-                                    child: Center(child: _ptWfStepper()),
-                                  ),
-                              ]),
-                      ),
-                    ),
-                  )),
+                          // ขั้นตรวจร่างกาย: เมนูย่อยซ้อนแบบรางแท็บเล็ต (PE/ROS · วาดภาพ) เป็นแถบแท็บใต้ hero
+                          // (ผู้ใช้ 2026-12-14 "ใน tablet ... มีเมนูที่ nested ย่อยไปอีกในเมนูตรวจร่างกาย")
+                          // ขั้นคำวินิจฉัย: แถบปุ่ม เพิ่ม / เทมเพลต / Re-Diag ค้างใต้แถบหัว (ผู้ใช้ 2026-12-15)
+                          if (peTabs)
+                            SliverPersistentHeader(
+                              pinned: true,
+                              delegate: _PtWfTabsDelegate(
+                                child: Row(children: [
+                                  for (final (k, (lb, on, tap)) in [
+                                    (
+                                      'PE/ROS',
+                                      !_drawPaneOn,
+                                      () {
+                                        HapticFeedback.selectionClick();
+                                        _accPaneDrop();
+                                        setState(() {});
+                                      }
+                                    ),
+                                    (
+                                      'วาดภาพ',
+                                      _drawPaneOn,
+                                      () {
+                                        HapticFeedback.selectionClick();
+                                        _openDrawPane();
+                                      }
+                                    ),
+                                  ].indexed)
+                                    Expanded(
+                                      key: ValueKey('pe-tab-$k'),
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: on ? null : tap,
+                                        // แบบแถบแท็บ CC/HPI: ชื่อ 15 · เลือก = เข้ม · เส้นใต้กรมท่า 2.5 เต็มช่อง
+                                        child: Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.end,
+                                            children: [
+                                              Text(lb,
+                                                  style: _t(15.0,
+                                                      color: on
+                                                          ? _inkTitle
+                                                          : _ink3,
+                                                      weight: on
+                                                          ? FontWeight.w700
+                                                          : FontWeight.w500)),
+                                              const SizedBox(height: 12.0),
+                                              AnimatedContainer(
+                                                duration: const Duration(
+                                                    milliseconds: 200),
+                                                height: 2.5,
+                                                color: on
+                                                    ? _blue
+                                                    : Colors.transparent,
+                                              ),
+                                            ]),
+                                      ),
+                                    ),
+                                ]),
+                              ),
+                            ),
+                          // สั่งการรักษา หน้าแฟ้ม One Day / Continuation: แถบแท็บ 5 ประเภทใต้ hero
+                          // (ผู้ใช้ 2026-12-16 "แบ่งเป็น 5 tab bar") · แฟ้มว่าง = ไม่มีแถบ
+                          if (!heroOnIntro && !heroNest)
+                            if (_soCatTabsFolder case final f?)
+                              SliverPersistentHeader(
+                                pinned: true,
+                                delegate:
+                                    _PtWfTabsDelegate(child: _soCatTabBar(f)),
+                              ),
+                          // ตรวจร่างกาย: แถบปุ่มอยู่ใต้แถบแท็บ PE/ROS (ผู้ใช้ 2026-12-15)
+                          // หัตถการ: ปุ่มเพิ่ม/เลือกเทมเพลตค้างบนแบบเดียวกัน (ผู้ใช้ 2026-12-15 "เอาไว้ด้านบน sticky")
+                          if (!heroOnIntro && !heroNest)
+                            if (_ptStickyPills case final pills?)
+                              SliverPersistentHeader(
+                                pinned: true,
+                                delegate: _DxStickyBar(
+                                    child: ValueListenableBuilder<bool>(
+                                        valueListenable: _ptPillShadow,
+                                        builder: (_, on, __) =>
+                                            _phPillRow(pills, shadow: on))),
+                              ),
+                        ],
+                        // เว้นแถบ home ให้ปุ่ม footer ของฟอร์ม (ลอยทับเนื้อหา)
+                        body: Padding(
+                          padding: EdgeInsets.only(bottom: inset),
+                          child: MediaQuery.removePadding(
+                            context: context,
+                            removeTop: true,
+                            removeBottom: true,
+                            child: !_wfReady
+                                ? const SizedBox.expand()
+                                : Stack(children: [
+                                    Positioned.fill(
+                                      child: IgnorePointer(
+                                          child: SizedBox(key: _wfPanelKey)),
+                                    ),
+                                    Positioned.fill(
+                                        child: _accPane != null
+                                            ? (_mcPaneOn
+                                                ? KeyedSubtree(
+                                                    key: _accPane!.key,
+                                                    child:
+                                                        _mcTabBody(edit: true))
+                                                : _accPane!)
+                                            : (_tplOn
+                                                ? _tplBody()
+                                                : _clyGuideBody())),
+                                  ]),
+                          ),
+                        ),
+                      )),
+                ),
+                // stepper จุดเหนือปุ่มล่าง (ผู้ใช้ 2026-12-10 ภาพอ้างอิง onboarding dots)
+                // หน้าย่อยซ้อน (เพิ่ม/แก้รายการ เช่น Diagnosis Text) ไม่ใช่หน้าของขั้น = ไม่มีจุดบอกหน้า
+                // (ผู้ใช้ 2026-12-15 "stepper สามจุดล่างมาได้ไง")
+                // อยู่นอกตัวเลื่อน: ตัวเลื่อนมี key ตามหน้า (สร้างใหม่ทุกหน้า) ถ้าอยู่ข้างในแคปซูลจะไม่ยืดนุ่ม
+                // (ผู้ใช้ 2026-12-16 "ทำไมตอนกดถัดไปมันไม่มี motion smooth expand แล้วล่ะ")
+                if (_wfReady &&
+                    _accPane == null &&
+                    !_tplOn &&
+                    _wfNestedNav() == null)
+                  Positioned(
+                    left: 0.0,
+                    right: 0.0,
+                    bottom: inset + _wfFootH - 6.0,
+                    child: Center(child: _ptWfStepper()),
+                  ),
+              ]),
             ),
           ]),
         ));
@@ -5467,11 +5516,15 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
           // กลับด้านซ้าย-ขวา (ผู้ใช้ 2026-12-09)
           Transform.flip(flipX: true, child: _CcArt(paths: _ptCcArtPaper6))
         ),
+      // มือถือ: คำบรรยายบรรทัดเดียว (เดิมยาวจนถูกตัด · ผู้ใช้ 2026-12-16 "mobile")
       3 => (
           'คำสั่งแพทย์',
-          'คำสั่งการรักษาจาก Order sheet ของแพทย์ '
-              'ติดตามว่าแต่ละรายการทำแล้วหรือยัง',
-          img('assets/images/er_hero_standing_order.png')
+          _ptPhone
+              ? 'ติดตามว่าแต่ละคำสั่งทำแล้วหรือยัง'
+              : 'คำสั่งการรักษาจาก Order sheet ของแพทย์ '
+                  'ติดตามว่าแต่ละรายการทำแล้วหรือยัง',
+          // ภาพเดิมหัวขาดที่ขอบบน = วาดผมต่อ (ผู้ใช้ 2026-12-16 "เติมผม")
+          _PtDocArt(art: img('assets/images/er_hero_standing_order.png'))
         ),
       _ftTab => (
           'Fast track',
@@ -5656,15 +5709,18 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
             ? _reDiagVisitPick()
             : _detailTab == _nurseTab
                 ? _actKindPick()
-                : _detailTab == 6 && labO == null
-                    ? _labDayPicker(_labOrders(), header: true)
-                    : _detailTab == 4
-                        ? _vsRoundPick()
-                        : _detailTab == _xrayTab && xrO == null
-                            ? _xrRangePick(header: true)
-                            : _detailTab != _ptHxPage
-                                ? (xrNav ?? tocBtn)
-                                : null;
+                // คำสั่งแพทย์: ตัวกรองทั้งหมด / สำหรับพยาบาล (ผู้ใช้ 2026-12-16 "mobile")
+                : _detailTab == 3 && _soNurseHeaderPick() != null
+                    ? _soNurseHeaderPick()
+                    : _detailTab == 6 && labO == null
+                        ? _labDayPicker(_labOrders(), header: true)
+                        : _detailTab == 4
+                            ? _vsRoundPick()
+                            : _detailTab == _xrayTab && xrO == null
+                                ? _xrRangePick(header: true)
+                                : _detailTab != _ptHxPage
+                                    ? (xrNav ?? tocBtn)
+                                    : null;
     // hero หุบเป็นแถบบนตอนเลื่อน (sliver) แบบภาพอ้างอิง (ผู้ใช้ 2026-12-09 "sliver")
     // กาง = ปุ่มกลับ · ชื่อใหญ่ + คำอธิบาย · ภาพขวาล้นลงหลังแถบแท็บ
     // หุบ = แถบกรมท่า: ปุ่มกลับ · ชื่อกลาง · ปุ่มคัดลอก
@@ -7496,146 +7552,173 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                   height: h,
                   padding: const EdgeInsets.symmetric(horizontal: 6.0),
                   decoration: float,
-                  child: LayoutBuilder(builder: (context, box) {
-                    // เปลี่ยนช่องแบบต่อเนื่อง (ผู้ใช้ 2026-12-15 "menu ตอนเปลี่ยนต้อง seamless smooth transition"):
-                    // ทุกช่องเปลี่ยนความกว้างพร้อมกันด้วยเวลา/เส้นโค้งเดียวกัน = แคปซูลเดิมหด แคปซูลใหม่ขยาย
-                    // ชื่อค่อย ๆ เผย/หุบตามความกว้าง พื้นแคปซูลจางเข้า/ออก · ผลรวมความกว้างคงที่ตลอด (ช่องสุดท้ายรับส่วนที่เหลือ)
-                    const dur = Duration(milliseconds: 340);
-                    const curve = Curves.easeInOutCubic;
-                    const iconW = 34.0, iconS = 36.0;
-                    final w = box.maxWidth;
-                    final sel = items.indexWhere((x) => x.$4);
-                    double labelW(String t) {
-                      final tp = TextPainter(
-                        text: TextSpan(
-                            text: t, style: _t(14.0, weight: FontWeight.w500)),
-                        maxLines: 1,
-                        textDirection: TextDirection.ltr,
-                        textScaler: MediaQuery.textScalerOf(context),
-                      )..layout();
-                      final v = tp.width;
-                      tp.dispose();
-                      return v;
-                    }
+                  // เปลี่ยนเมนู = เฟรมหนัก (หน้าใหม่ทั้งหน้า) ถ้าเริ่มยืดในเฟรมนั้นแคปซูลกระโดดถึงปลาย
+                  // จึงเลื่อนช่องที่เลือกไปเฟรมถัดไป ให้หด/ยืดครบทุกเฟรม (แบบจุดบอกหน้า _ptWfStepper)
+                  child: _PtNextFrame(
+                      value: items.indexWhere((x) => x.$4),
+                      builder: (sel) => LayoutBuilder(builder: (context, box) {
+                            // เปลี่ยนช่องแบบต่อเนื่อง (ผู้ใช้ 2026-12-15 "menu ตอนเปลี่ยนต้อง seamless smooth transition"):
+                            // ทุกช่องเปลี่ยนความกว้างพร้อมกันด้วยเวลา/เส้นโค้งเดียวกัน = แคปซูลเดิมหด แคปซูลใหม่ขยาย
+                            // ชื่อค่อย ๆ เผย/หุบตามความกว้าง พื้นแคปซูลจางเข้า/ออก · ผลรวมความกว้างคงที่ตลอด (ช่องสุดท้ายรับส่วนที่เหลือ)
+                            const dur = Duration(milliseconds: 340);
+                            const curve = Curves.easeInOutCubic;
+                            const iconW = 34.0, iconS = 36.0;
+                            final w = box.maxWidth;
+                            double labelW(String t) {
+                              final tp = TextPainter(
+                                text: TextSpan(
+                                    text: t,
+                                    style: _t(14.0, weight: FontWeight.w500)),
+                                maxLines: 1,
+                                textDirection: TextDirection.ltr,
+                                textScaler: MediaQuery.textScalerOf(context),
+                              )..layout();
+                              final v = tp.width;
+                              tp.dispose();
+                              return v;
+                            }
 
-                    // แคปซูล = ไอคอน + ชื่อ + ระยะ (ไม่เกินที่เหลือหลังช่องไอคอน 34 · ชื่อยาวเกิน = ตัด …)
-                    final pillW = sel < 0
-                        ? 0.0
-                        : math.min(
-                            4.0 + iconS + 4.0 + labelW(items[sel].$3) + 16.0,
-                            w - iconW * (items.length - 1));
-                    final otherW = sel < 0
-                        ? w / items.length
-                        : (w - pillW) / (items.length - 1);
-                    Widget slot(int i) {
-                      final (_, filled, label, on, tap) = items[i];
-                      final body = Semantics(
-                        button: true,
-                        selected: on,
-                        label: label,
-                        child: _Press(
-                          radius: 100.0,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: tap,
-                            child: SizedBox(
-                              height: h,
-                              child: Center(
-                                child: AnimatedContainer(
-                                  duration: dur,
-                                  curve: curve,
-                                  height: h - 12.0,
-                                  padding: EdgeInsets.fromLTRB(on ? 4.0 : 0.0,
-                                      0.0, on ? 14.0 : 0.0, 0.0),
-                                  decoration: BoxDecoration(
-                                    color: on
-                                        ? pillBg
-                                        : pillBg.withValues(alpha: 0.0),
-                                    borderRadius: BorderRadius.circular(100.0),
+                            // แคปซูล = ไอคอน + ชื่อ + ระยะ (ไม่เกินที่เหลือหลังช่องไอคอน 34 · ชื่อยาวเกิน = ตัด …)
+                            final pillW = sel < 0
+                                ? 0.0
+                                : math.min(
+                                    4.0 +
+                                        iconS +
+                                        4.0 +
+                                        labelW(items[sel].$3) +
+                                        16.0,
+                                    w - iconW * (items.length - 1));
+                            final otherW = sel < 0
+                                ? w / items.length
+                                : (w - pillW) / (items.length - 1);
+                            Widget slot(int i) {
+                              final (_, filled, label, _, tap) = items[i];
+                              final on = i == sel;
+                              final body = Semantics(
+                                button: true,
+                                selected: on,
+                                label: label,
+                                child: _Press(
+                                  radius: 100.0,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: tap,
+                                    child: SizedBox(
+                                      height: h,
+                                      child: Center(
+                                        child: AnimatedContainer(
+                                          duration: dur,
+                                          curve: curve,
+                                          height: h - 12.0,
+                                          padding: EdgeInsets.fromLTRB(
+                                              on ? 4.0 : 0.0,
+                                              0.0,
+                                              on ? 14.0 : 0.0,
+                                              0.0),
+                                          decoration: BoxDecoration(
+                                            color: on
+                                                ? pillBg
+                                                : pillBg.withValues(alpha: 0.0),
+                                            borderRadius:
+                                                BorderRadius.circular(100.0),
+                                          ),
+                                          child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                AnimatedSwitcher(
+                                                  duration: const Duration(
+                                                      milliseconds: 220),
+                                                  child: KeyedSubtree(
+                                                    key: ValueKey(on),
+                                                    child:
+                                                        icon(filled, on, iconS),
+                                                  ),
+                                                ),
+                                                // ชื่อ: กว้างจาก 0 ถึงเต็มตามแคปซูล (ตัดส่วนที่ยังไม่เผย)
+                                                Flexible(
+                                                  child: ClipRect(
+                                                    child: AnimatedSize(
+                                                      duration: dur,
+                                                      curve: curve,
+                                                      alignment:
+                                                          Alignment.centerLeft,
+                                                      child: on
+                                                          ? Padding(
+                                                              padding:
+                                                                  const EdgeInsets
+                                                                      .only(
+                                                                      left:
+                                                                          4.0),
+                                                              // ตัดขอบแทน … ระหว่างแคปซูลขยาย (ผู้ใช้ 2026-12-16
+                                                              // "ตอนมัน expand แล้วไม่ขึ้น ...")
+                                                              child: Text(label,
+                                                                  maxLines: 1,
+                                                                  softWrap:
+                                                                      false,
+                                                                  overflow:
+                                                                      TextOverflow
+                                                                          .clip,
+                                                                  style: _t(
+                                                                      14.0,
+                                                                      color:
+                                                                          _blue,
+                                                                      weight: FontWeight
+                                                                          .w500)),
+                                                            )
+                                                          : const SizedBox(
+                                                              width: 0.0,
+                                                              height: 0.0),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ]),
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                  child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        AnimatedSwitcher(
-                                          duration:
-                                              const Duration(milliseconds: 220),
-                                          child: KeyedSubtree(
-                                            key: ValueKey(on),
-                                            child: icon(filled, on, iconS),
-                                          ),
-                                        ),
-                                        // ชื่อ: กว้างจาก 0 ถึงเต็มตามแคปซูล (ตัดส่วนที่ยังไม่เผย)
-                                        Flexible(
-                                          child: ClipRect(
-                                            child: AnimatedSize(
-                                              duration: dur,
-                                              curve: curve,
-                                              alignment: Alignment.centerLeft,
-                                              child: on
-                                                  ? Padding(
-                                                      padding:
-                                                          const EdgeInsets.only(
-                                                              left: 4.0),
-                                                      child: Text(label,
-                                                          maxLines: 1,
-                                                          softWrap: false,
-                                                          overflow: TextOverflow
-                                                              .ellipsis,
-                                                          style: _t(14.0,
-                                                              color: _blue,
-                                                              weight: FontWeight
-                                                                  .w500)),
-                                                    )
-                                                  : const SizedBox(
-                                                      width: 0.0, height: 0.0),
-                                            ),
-                                          ),
-                                        ),
-                                      ]),
                                 ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                      // ช่องสุดท้ายรับส่วนที่เหลือ (ผลรวมไม่ล้นเพราะเศษทศนิยมระหว่างเคลื่อน)
-                      if (i == items.length - 1) return Expanded(child: body);
-                      return AnimatedContainer(
-                        duration: dur,
-                        curve: curve,
-                        width: on ? pillW : otherW,
-                        child: body,
-                      );
-                    }
+                              );
+                              // ช่องสุดท้ายรับส่วนที่เหลือ (ผลรวมไม่ล้นเพราะเศษทศนิยมระหว่างเคลื่อน)
+                              if (i == items.length - 1)
+                                return Expanded(child: body);
+                              return AnimatedContainer(
+                                duration: dur,
+                                curve: curve,
+                                width: on ? pillW : otherW,
+                                child: body,
+                              );
+                            }
 
-                    return Row(children: [
-                      for (var i = 0; i < items.length; i++) slot(i),
-                    ]);
-                  }),
+                            return Row(children: [
+                              for (var i = 0; i < items.length; i++) slot(i),
+                            ]);
+                          })),
                 ),
               ),
               const SizedBox(width: 8.0),
               // ปุ่มกลมแยกชิดขวา: ค้นหาผู้ป่วย · แตะ = ช่องค้นหาขยายจากปุ่มขึ้นไปบนจอ
+              // ตำแหน่งปุ่มจาก context ของปุ่มเอง (ไม่ใช้ GlobalKey: ตอนเปลี่ยนบทบาทหน้าจางสลับ
+              // มีแถบล่างสองชุดพร้อมกัน key ซ้ำ = ปุ่มหลุดจากแถบ ขนาดอนันต์ จอแดง · ผู้ใช้ 2026-12-16)
               _Press(
                 radius: 100.0,
-                child: GestureDetector(
-                  onTap: () {
-                    final rb = _ptNavSearchKey.currentContext
-                        ?.findRenderObject() as RenderBox?;
-                    _openPatientSearch(
-                        from: rb != null && rb.hasSize && rb.attached
-                            ? rb.localToGlobal(Offset.zero) & rb.size
-                            : null);
-                  },
-                  child: Container(
-                    key: _ptNavSearchKey,
-                    width: h,
-                    height: h,
-                    decoration: float,
-                    child: const Center(
-                        // ขนาดเท่าไอคอนช่องอื่นในแถบ (ผู้ใช้ 2026-12-15 "icon ค้นหาใหญ่ไป" ตอน 46)
-                        child: _McGIcon(Icons.search_rounded,
-                            size: 38.0, backing: false, frame: false)),
+                child: Builder(
+                  builder: (bctx) => GestureDetector(
+                    onTap: () {
+                      final rb = bctx.findRenderObject() as RenderBox?;
+                      _openPatientSearch(
+                          from: rb != null && rb.hasSize && rb.attached
+                              ? rb.localToGlobal(Offset.zero) & rb.size
+                              : null);
+                    },
+                    child: Container(
+                      width: h,
+                      height: h,
+                      decoration: float,
+                      child: const Center(
+                          // ขนาดเท่าไอคอนช่องอื่นในแถบ (ผู้ใช้ 2026-12-15 "icon ค้นหาใหญ่ไป" ตอน 46)
+                          child: _McGIcon(Icons.search_rounded,
+                              size: 38.0, backing: false, frame: false)),
+                    ),
                   ),
                 ),
               ),
@@ -12139,6 +12222,33 @@ class _ErSelBarState extends State<_ErSelBar> {
 
 /// แถบแท็บเมนูย่อยของขั้นในหน้ากรอกมือถือ (แบบแถบแท็บ CC/HPI): สูง 48 + เส้นคั่น
 /// เนื้อหาเลื่อนเข้าใต้แถบ = เงาจางใต้แถบ (กฎแถบแท็บมือถือ)
+/// ส่งค่าใหม่ให้ [builder] ช้าไปหนึ่งเฟรม: แอนิเมชันที่ขึ้นกับค่านี้เริ่มหลังเฟรมหนัก (สร้างหน้าใหม่)
+/// จึงเล่นครบทุกเฟรม ไม่กระโดดถึงปลาย
+class _PtNextFrame extends StatefulWidget {
+  const _PtNextFrame({required this.value, required this.builder});
+  final int value;
+  final Widget Function(int value) builder;
+  @override
+  State<_PtNextFrame> createState() => _PtNextFrameState();
+}
+
+class _PtNextFrameState extends State<_PtNextFrame> {
+  late int _v = widget.value;
+
+  @override
+  void didUpdateWidget(_PtNextFrame old) {
+    super.didUpdateWidget(old);
+    if (widget.value != _v) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.value != _v) setState(() => _v = widget.value);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_v);
+}
+
 class _PtWfTabsDelegate extends SliverPersistentHeaderDelegate {
   _PtWfTabsDelegate({required this.child});
   final Widget child;

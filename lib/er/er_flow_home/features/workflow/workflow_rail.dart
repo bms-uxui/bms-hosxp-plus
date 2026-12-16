@@ -2192,10 +2192,68 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
   /// คำสั่งหลายรอบ: แตะแถว = sheet บันทึกรอบ (เดิม) · หน้าสุดท้าย = สรุป + บันทึก (แอนิเมชันสำเร็จ)
   /// รับคำสั่งจากการ์ดฝั่งซ้าย = เปิดขั้นรับคำสั่งแพทย์ (แผงขวา) ที่หน้ากรอกของรายการนั้น
   /// ที่เดียวที่บันทึกรับคำสั่ง/ผล (ไม่มีแผ่นรับคำสั่งแยก)
+  /// ออกจากหน้าบันทึกรายการรับคำสั่ง (กลับหน้ารายการ): คืนค่า V/S เดิมของซักประวัติ
+  /// ใช้ทั้งปุ่มย้อนใน footer และปุ่มกลับแถบบนของหน้าย่อยซ้อนบนมือถือ (_wfNestedNav)
+  /// มือถือ: ไม่มีหน้าเลือกแฟ้ม/แฟ้ม/หมวด (เห็นรายการคำสั่งในหน้าคำสั่งแพทย์ก่อนเข้าอยู่แล้ว)
+  /// = ปิดขั้นกลับหน้าคำสั่งแพทย์ (ผู้ใช้ 2026-12-16 "หน้าพวกนี้ไม่ต้องมีแล้ว" · "แค่ใน mobile")
+  void _recvBack() {
+    setState(() {
+      if (_recvVsSnap case final m?) {
+        m.forEach((k, v) => _triCtl(k).text = v);
+        _triVsAt = _recvVsAt;
+        _recvVsSnap = null;
+      }
+      _recvOpen = null;
+      _soFocusName = null;
+      if (_ptPhone) {
+        _recvSec = null;
+        _recvCat = null;
+      }
+    });
+    if (_ptPhone) _closeSpeech();
+  }
+
+  /// มือถือ หลังบันทึกรายการรับคำสั่ง กด "ดูข้อมูลที่บันทึก": ปิดขั้น → หน้าคำสั่งแพทย์
+  /// เลือกชุด + แท็บแฟ้มของรายการ · ล้างชิปประเภท · กางรายการ แล้วเลื่อนไปให้เห็น (ไฮไลต์ 1.6 วิ)
+  /// (ผู้ใช้ 2026-12-16 "ให้ไป focus ที่ task นั้นสิ ตอนนี้มันกระจายไปหน้าอื่นมั่วไปหมด")
+  void _recvViewSaved(String name) {
+    final hn = _caseP().hn;
+    final rounds = _soRoundsOf(hn);
+    final ri = rounds.indexWhere((x) => x.items.any((o) => o.$1 == name));
+    final one =
+        ri < 0 ? null : rounds[ri].items.firstWhere((o) => o.$1 == name).$4;
+    if (_speechOpen) _closeSpeech();
+    setState(() {
+      if (ri >= 0) _soSel[hn] = ri;
+      _soRecTabSel[hn] = one == true ? 'One Day' : 'Continuation';
+      _soRecCatSel.removeWhere((k, _) => k.startsWith('$hn|'));
+    });
+    _ptDetGo(3);
+    // หลังหน้าเปลี่ยนเสร็จ ค่อยกาง + จำ context ของการ์ด แล้วเลื่อนไปหา
+    Future.delayed(const Duration(milliseconds: 480), () {
+      if (!mounted) return;
+      setState(() => _soRecJump = name);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final c = _soFocusCtx[name];
+        if (c != null && c.mounted) {
+          Scrollable.ensureVisible(c,
+              duration: const Duration(milliseconds: 420),
+              curve: Curves.easeOutCubic,
+              alignment: 0.15);
+        }
+        Future.delayed(const Duration(milliseconds: 1600), () {
+          if (mounted) setState(() => _soRecJump = null);
+        });
+      });
+    });
+  }
+
   void _recvGo(String title) {
     final st = _steps.indexWhere((x) => x.$2 == 'รับคำสั่งแพทย์');
     if (st < 0) return;
     if (!_speechOpen || _speechStep != st) _openSpeech(step: st);
+    // มือถือ: ขั้นเปิดค้างแบบย่ออยู่ = กางเต็มจอ (ไม่งั้นหน้าบันทึกเปิดอยู่ใต้แคปซูล มองไม่เห็น)
+    _ptWfMini.value = false;
     setState(() {
       _uiIdx = 1;
       _recvOpen = null;
@@ -2356,7 +2414,9 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
         if (vsOf(t)) {
           // เก็บค่าที่ซักประวัติกรอกค้างไว้ แล้วเริ่มรอบวัดใหม่ (คืนค่าตอนออกจากหน้า)
           const ks = ['sbp', 'dbp', 'hr', 'rr', 'bt', 'spo2'];
-          _recvVsSnap ??= {for (final k in ks) k: _triCtl(k).text};
+          _recvVsSnap ??= {
+            for (final k in [...ks, 'wt', 'ht']) k: _triCtl(k).text
+          };
           _recvVsAt = _triVsAt;
           // แก้ผลที่บันทึกแล้ว = เติมค่าเดิมกลับ (เก็บเป็น BP HR RR SpO₂ BT)
           final bp = (saved?['BP'] ?? '').split('/');
@@ -2371,6 +2431,24 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
           for (final k in ks) {
             _triCtl(k).text = prev[k]!;
           }
+          // น้ำหนัก/ส่วนสูง ไม่วัดใหม่ทุกรอบ = ดึงจากรอบก่อน (รอบล่าสุดที่บันทึกไว้)
+          // ไม่มีรอบไหนบันทึก = ค่าที่วัดของการมาครั้งนี้ (erBody ชุดเดียวกับหน้าผู้ป่วย)
+          // (ผู้ใช้ 2026-12-16 "นน สส ให้ดึงจากรอบก่อน")
+          String? lastOf(String k) {
+            for (var i = idx; i >= 0; i--) {
+              final v = _taskRec['${_roundKey(t)}|$i']?[k];
+              if (v != null && v.trim().isNotEmpty) return v.trim();
+            }
+            return null;
+          }
+
+          final body = erBody(_case);
+          String num(double v) =>
+              v % 1 == 0 ? v.toInt().toString() : v.toStringAsFixed(1);
+          _triCtl('wt').text =
+              saved?['น้ำหนัก'] ?? lastOf('น้ำหนัก') ?? num(body.kg);
+          _triCtl('ht').text =
+              saved?['ส่วนสูง'] ?? lastOf('ส่วนสูง') ?? '${body.cm}';
           _triVsAt = null;
         }
       });
@@ -2429,19 +2507,7 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                 ]),
           ));
       // V/S: ใช้รายการ V/S ชุดเดียวกับซักประวัติ (ช่องค่าร่วมกัน) · ออกจากหน้า = คืนค่าเดิมของซักประวัติ
-      void restoreVs() {
-        if (_recvVsSnap case final m?) {
-          m.forEach((k, v) => _triCtl(k).text = v);
-          _triVsAt = _recvVsAt;
-          _recvVsSnap = null;
-        }
-      }
-
-      void back() => setState(() {
-            restoreVs();
-            _recvOpen = null;
-            _soFocusName = null;
-          });
+      void back() => _recvBack();
       // ตรวจฟอร์มก่อนบันทึก (ช่องบังคับ · ตัวเลข · ช่วงค่า) · ไม่ผ่าน = เตือนใต้ช่อง ไม่เริ่มกดค้าง
       bool recValid() {
         final bad = (custom ?? _taskRecSpec(kind))
@@ -2463,7 +2529,10 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
             ..['HR'] = v('hr')
             ..['RR'] = v('rr')
             ..['SpO₂'] = v('spo2')
-            ..['BT'] = v('bt');
+            ..['BT'] = v('bt')
+            // เก็บน้ำหนัก/ส่วนสูงของรอบนี้ไว้ให้รอบถัดไปดึงต่อ
+            ..['น้ำหนัก'] = v('wt')
+            ..['ส่วนสูง'] = v('ht');
         }
         if (!was) accept(t, at: _recvAt);
         final idx = (_taskRounds[_roundKey(t)]?.length ?? 1) - 1;
@@ -2474,7 +2543,11 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
         };
         if (vsOf(t)) _taskVsToCase(_recvForm, _recvAt ?? DateTime.now());
         // แอนิเมชันบันทึกสำเร็จแบบเดียวกับทุกขั้น (เขียวเต็มแผง + เช็ก) แล้วกลับหน้ารายการ
-        _wfSaveBurst(t.title, onClose: back);
+        // ดูข้อมูลที่บันทึก = หน้าคำสั่งแพทย์ที่รายการนี้ (ไม่ใช่เดาหน้าจากชื่อขั้น · ผู้ใช้ 2026-12-16)
+        _wfSaveBurst(t.title,
+            onClose: back,
+            from: _recvHoldKey,
+            onView: _ptPhone ? () => _recvViewSaved(t.title) : null);
       }
 
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -2482,32 +2555,36 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
           child: _hxScrollHide(_wfFadePage(
             ListView(
               key: ValueKey('recv-${t.title}'),
-              padding: const EdgeInsets.fromLTRB(20.0, 16.0, 20.0, 96.0),
+              padding: _ptPhone
+                  ? const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 96.0)
+                  : const EdgeInsets.fromLTRB(20.0, 16.0, 20.0, 96.0),
               children: [
                 // breadcrumb แบบหน้าในแฟ้ม: รับคำสั่งแพทย์ / แฟ้ม / รายการนี้ · แตะชั้นก่อนหน้า = กลับ
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 14.0),
-                  child: Row(children: [
-                    _CrumbPrev('รับคำสั่งแพทย์',
-                        onTap: () => setState(() {
-                              _recvOpen = null;
-                              _recvSec = null;
-                              _recvCat = null;
-                            })),
-                    const _CrumbSep(),
-                    if (sec != null) ...[
-                      _CrumbPrev(sec.$1, onTap: back),
+                // มือถือ: ไม่มี (แถบบนของหน้าย่อยซ้อนบอกชื่อรายการ + ปุ่มกลับแล้ว)
+                if (!_ptPhone)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14.0),
+                    child: Row(children: [
+                      _CrumbPrev('รับคำสั่งแพทย์',
+                          onTap: () => setState(() {
+                                _recvOpen = null;
+                                _recvSec = null;
+                                _recvCat = null;
+                              })),
                       const _CrumbSep(),
-                    ],
-                    Flexible(
-                      child: Text(t.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: _t(14.0,
-                              color: _inkTitle, weight: FontWeight.w600)),
-                    ),
-                  ]),
-                ),
+                      if (sec != null) ...[
+                        _CrumbPrev(sec.$1, onTap: back),
+                        const _CrumbSep(),
+                      ],
+                      Flexible(
+                        child: Text(t.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _t(14.0,
+                                color: _inkTitle, weight: FontWeight.w600)),
+                      ),
+                    ]),
+                  ),
                 // หัว: ชื่อคำสั่ง (+ ด่วน) · ผู้สั่ง เวลา
                 // ใต้หัว = การ์ดแบบหน้าระบุรายละเอียดคำสั่ง (ขาว ขอบ 0.5 หัวข้อ 16 หนา)
                 // appear: หัวแล้วการ์ดไล่ขึ้นทีละใบ (_Rise ชุดเดียวกับหน้าอื่น) · เปิดรายการใหม่ = เล่นใหม่
@@ -2516,18 +2593,24 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text.rich(TextSpan(children: [
-                          TextSpan(
-                              text: t.title,
-                              style: _t(22.0,
-                                  color: _inkTitle, weight: FontWeight.w700)),
-                          if (t.urgent && !was)
+                        // มือถือ: ชื่อรายการอยู่แถบบนแล้ว เหลือป้ายด่วน (ถ้ามี) + ผู้สั่ง/เวลา
+                        if (!_ptPhone) ...[
+                          Text.rich(TextSpan(children: [
                             TextSpan(
-                                text: '  ด่วน',
-                                style: _t(14.0,
-                                    color: _red, weight: FontWeight.w700)),
-                        ])),
-                        const SizedBox(height: 4.0),
+                                text: t.title,
+                                style: _t(22.0,
+                                    color: _inkTitle, weight: FontWeight.w700)),
+                            if (t.urgent && !was)
+                              TextSpan(
+                                  text: '  ด่วน',
+                                  style: _t(14.0,
+                                      color: _red, weight: FontWeight.w700)),
+                          ])),
+                          const SizedBox(height: 4.0),
+                        ] else if (t.urgent && !was)
+                          Text('ด่วน',
+                              style: _t(14.0,
+                                  color: _red, weight: FontWeight.w700)),
                         Text('สั่ง ${_clock(t.time)}  ${t.by}',
                             style: _t(13.5,
                                 color: _ink3, weight: FontWeight.w500)),
@@ -2671,15 +2754,22 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                   recCard('บันทึกผล',
                       // ฟอร์ม V/S ไม่มีหัว "สัญญาณชีพ" + ปุ่มสแกน/พูดซ้ำ (หัวการ์ดบอกแล้ว)
                       Builder(builder: (_) {
-                    final flat = _qFlat;
+                    final flat = _qFlat, noKeys = _qNoKeys;
                     _qCardNarrow = true;
                     _qFlat = true;
+                    _qNoKeys = true;
                     final card = _triAssessCards().first;
                     _qFlat = flat;
+                    _qNoKeys = noKeys;
                     _qCardNarrow = false;
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                      child: card,
+                    // ไม่ให้เลือกข้อความในฟอร์ม V/S (ช่องถือ GlobalKey ชุดเดียวกับซักประวัติ สร้างใหม่ตอนบันทึก
+                    // = ตัวเลือกข้อความของหน้าหาช่องไม่เจอ จอแดง "selectable is not in this registrar"
+                    // ผู้ใช้ 2026-12-16)
+                    return SelectionContainer.disabled(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                        child: card,
+                      ),
                     );
                   }))
                 else
@@ -2694,14 +2784,18 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
             Padding(
               padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 16.0),
               child: Row(children: [
-                _wfFootBack(back),
+                // มือถือ: ไม่มีปุ่มย้อนใน footer (แถบบนของหน้าย่อยซ้อนมีปุ่มกลับแล้ว · ผู้ใช้ 2026-12-16
+                // "ปุ่มย้อนกลับซ้ำซ้อน")
+                if (!_ptPhone) _wfFootBack(back),
                 Expanded(
                   // ยังไม่รับ = กดค้างเพื่อบันทึกผล (ปุ่มเดียวกับแผ่นรับคำสั่ง) · แก้ผลที่บันทึกแล้ว = ปุ่มปกติ
                   child: was
                       ? _navBtn('บันทึกการแก้ไข', Icons.check_rounded, saveRec)
                       : SizedBox(
                           // จุดเริ่มแอนิเมชันบันทึกสำเร็จ (เขียวแผ่จากปุ่ม)
-                          key: _wfSaveBtnKey,
+                          // key ของปุ่มนี้เอง (ไม่ใช้ _wfSaveBtnKey: footer หลักของขั้นอาจถือ key นั้นพร้อมกัน
+                          // = Duplicate GlobalKey · ผู้ใช้ 2026-12-16)
+                          key: _recvHoldKey,
                           height: 52.0,
                           child: _SlideConfirm(
                             key: ValueKey('recv-hold-${t.title}'),
@@ -2885,6 +2979,134 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
     // แถวต่อหมวด: ภาพประเภท · ชื่อ · รับแล้ว x/y · ครบ = วงติ๊ก ✓ · แตะ = เปิดหมวดนั้น
     // หน้าเลือกแฟ้ม: One Day / Continuation · การ์ดแบบเดียวกับหน้ารวมหมวด
     Widget secHub() {
+      final body = Padding(
+        padding: const EdgeInsets.only(bottom: 8.0),
+        child: Column(children: [
+          for (final (i, (name, one)) in secs.indexed)
+            if ([
+              for (final t in every)
+                if (isOne(t) == one) t
+            ]
+                case final list)
+              if (list.where(got).length case final n)
+                // การ์ดแฟ้มแยกใบ (nested card ขาว + เส้น 0.5) · แตะ = เข้าแฟ้ม
+                // Material ห่อ = ripple ตอนแตะไม่โดนพื้นการ์ดทับ
+                Padding(
+                  padding: EdgeInsets.only(top: i > 0 ? 8.0 : 0.0),
+                  child: Material(
+                    color: _panel,
+                    clipBehavior: Clip.antiAlias,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16.0),
+                      side: const BorderSide(
+                          color: Color(0xFFDADCE0), width: 0.5),
+                    ),
+                    child: InkWell(
+                      onTap: () => setState(() {
+                        _recvSec = name;
+                        _recvCat = null;
+                      }),
+                      child: Padding(
+                        padding:
+                            const EdgeInsets.fromLTRB(16.0, 14.0, 8.0, 16.0),
+                        child: Row(children: [
+                          Expanded(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  // ชื่อแฟ้ม + รับแล้ว x (sub) | เหรียญหมวดซ้อนกันขวาบน
+                                  Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(name,
+                                                    style: _t(16.0,
+                                                        color: _inkTitle,
+                                                        weight:
+                                                            FontWeight.w700)),
+                                                const SizedBox(height: 2.0),
+                                                Text(
+                                                    n == list.length
+                                                        ? 'รับครบ ${list.length} รายการ'
+                                                        : 'รับแล้ว $n จาก ${list.length}',
+                                                    style: _t(12.5,
+                                                        color: _ink3,
+                                                        weight:
+                                                            FontWeight.w500)),
+                                              ]),
+                                        ),
+                                        const SizedBox(width: 8.0),
+                                        // หมวดละเหรียญก่อน (เห็นครบทุกหมวด) แล้วค่อยรายการที่เหลือ
+                                        if ([
+                                          for (final c in _orderCats)
+                                            if (list.any((t) => oc(t) == c))
+                                              art(c),
+                                          for (final c in _orderCats)
+                                            for (final _ in list
+                                                .where((t) => oc(t) == c)
+                                                .skip(1))
+                                              art(c),
+                                        ]
+                                            case final cs)
+                                          // เหรียญตามจำนวนรายการ (รูปตามหมวดของรายการ) สูงสุด 3 (หมวดเดียวกันเรียงติดกัน) · เกิน = เหรียญ +N ท้ายแถว
+                                          SizedBox(
+                                            width: 40.0 +
+                                                21.0 *
+                                                    ((cs.length > 3
+                                                            ? 4
+                                                            : cs.length) -
+                                                        1),
+                                            height: 40.0,
+                                            child: Stack(children: [
+                                              for (final (j, c)
+                                                  in cs.take(3).indexed)
+                                                Positioned(
+                                                  left: 21.0 * j,
+                                                  child: _recvAvatar(
+                                                      i: j,
+                                                      Padding(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .all(3.0),
+                                                        child: Image.asset(c),
+                                                      )),
+                                                ),
+                                              if (cs.length > 3)
+                                                Positioned(
+                                                  left: 21.0 * 3,
+                                                  child: _recvAvatar(
+                                                      i: 3,
+                                                      Center(
+                                                          child: Text(
+                                                              '+${cs.length - 3}',
+                                                              style: _num(13.0,
+                                                                  color: _ink2,
+                                                                  weight: FontWeight
+                                                                      .w700)))),
+                                                ),
+                                            ]),
+                                          ),
+                                      ]),
+                                ]),
+                          ),
+                          const SizedBox(width: 8.0),
+                          const Icon(Icons.chevron_right_rounded,
+                              size: 22.0, color: _ink3),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+        ]),
+      );
+      // มือถือ: ไม่มีหัวการ์ด (hero บอกชื่อขั้น + คำอธิบาย + ภาพเดียวกันแล้ว · ผู้ใช้ 2026-12-16
+      // "flow รับคำสั่งของพยบยังไม่ mobile") · แถวแฟ้มเป็นการ์ดขาวบนพื้นหน้า
+      if (_ptPhone) return body;
       return _dxCard(
         'รับคำสั่งแพทย์',
         every.isEmpty ? 'ยังไม่มีคำสั่งแพทย์' : 'เลือกแฟ้มที่จะรับคำสั่ง',
@@ -2893,134 +3115,7 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
           child: _dxArtFade(Image.asset('assets/images/er_hero_nurse_act.png',
               fit: BoxFit.contain, alignment: Alignment.bottomRight)),
         ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8.0),
-          child: Column(children: [
-            for (final (i, (name, one)) in secs.indexed)
-              if ([
-                for (final t in every)
-                  if (isOne(t) == one) t
-              ]
-                  case final list)
-                if (list.where(got).length case final n)
-                  // การ์ดแฟ้มแยกใบ (nested card ขาว + เส้น 0.5) · แตะ = เข้าแฟ้ม
-                  // Material ห่อ = ripple ตอนแตะไม่โดนพื้นการ์ดทับ
-                  Padding(
-                    padding: EdgeInsets.only(top: i > 0 ? 8.0 : 0.0),
-                    child: Material(
-                      color: _panel,
-                      clipBehavior: Clip.antiAlias,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16.0),
-                        side: const BorderSide(
-                            color: Color(0xFFDADCE0), width: 0.5),
-                      ),
-                      child: InkWell(
-                        onTap: () => setState(() {
-                          _recvSec = name;
-                          _recvCat = null;
-                        }),
-                        child: Padding(
-                          padding:
-                              const EdgeInsets.fromLTRB(16.0, 14.0, 8.0, 16.0),
-                          child: Row(children: [
-                            Expanded(
-                              child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    // ชื่อแฟ้ม + รับแล้ว x (sub) | เหรียญหมวดซ้อนกันขวาบน
-                                    Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Expanded(
-                                            child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(name,
-                                                      style: _t(16.0,
-                                                          color: _inkTitle,
-                                                          weight:
-                                                              FontWeight.w700)),
-                                                  const SizedBox(height: 2.0),
-                                                  Text(
-                                                      n == list.length
-                                                          ? 'รับครบ ${list.length} รายการ'
-                                                          : 'รับแล้ว $n จาก ${list.length}',
-                                                      style: _t(12.5,
-                                                          color: _ink3,
-                                                          weight:
-                                                              FontWeight.w500)),
-                                                ]),
-                                          ),
-                                          const SizedBox(width: 8.0),
-                                          // หมวดละเหรียญก่อน (เห็นครบทุกหมวด) แล้วค่อยรายการที่เหลือ
-                                          if ([
-                                            for (final c in _orderCats)
-                                              if (list.any((t) => oc(t) == c))
-                                                art(c),
-                                            for (final c in _orderCats)
-                                              for (final _ in list
-                                                  .where((t) => oc(t) == c)
-                                                  .skip(1))
-                                                art(c),
-                                          ]
-                                              case final cs)
-                                            // เหรียญตามจำนวนรายการ (รูปตามหมวดของรายการ) สูงสุด 3 (หมวดเดียวกันเรียงติดกัน) · เกิน = เหรียญ +N ท้ายแถว
-                                            SizedBox(
-                                              width: 40.0 +
-                                                  21.0 *
-                                                      ((cs.length > 3
-                                                              ? 4
-                                                              : cs.length) -
-                                                          1),
-                                              height: 40.0,
-                                              child: Stack(children: [
-                                                for (final (j, c)
-                                                    in cs.take(3).indexed)
-                                                  Positioned(
-                                                    left: 21.0 * j,
-                                                    child: _recvAvatar(
-                                                        i: j,
-                                                        Padding(
-                                                          padding:
-                                                              const EdgeInsets
-                                                                  .all(3.0),
-                                                          child: Image.asset(c),
-                                                        )),
-                                                  ),
-                                                if (cs.length > 3)
-                                                  Positioned(
-                                                    left: 21.0 * 3,
-                                                    child: _recvAvatar(
-                                                        i: 3,
-                                                        Center(
-                                                            child: Text(
-                                                                '+${cs.length - 3}',
-                                                                style: _num(
-                                                                    13.0,
-                                                                    color:
-                                                                        _ink2,
-                                                                    weight: FontWeight
-                                                                        .w700)))),
-                                                  ),
-                                              ]),
-                                            ),
-                                        ]),
-                                  ]),
-                            ),
-                            const SizedBox(width: 8.0),
-                            const Icon(Icons.chevron_right_rounded,
-                                size: 22.0, color: _ink3),
-                          ]),
-                        ),
-                      ),
-                    ),
-                  ),
-          ]),
-        ),
+        body,
       );
     }
 
@@ -3170,7 +3265,8 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
         padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 96.0),
         children: [
           // breadcrumb (แบบหน้าย่อยอื่น): ชั้นก่อนหน้า = ปุ่มเส้นขอบเล็ก แตะ = กลับ · / · ชั้นปัจจุบัน
-          if (sec != null)
+          // มือถือ: ไม่มี (แถบบนของหน้าย่อยซ้อนบอกชื่อแฟ้ม/หมวด + ปุ่มกลับแล้ว)
+          if (sec != null && !_ptPhone)
             Padding(
               padding: const EdgeInsets.fromLTRB(4.0, 0.0, 0.0, 10.0),
               child: Row(children: [
@@ -3800,6 +3896,9 @@ DateTime? _recvAt;
 /// รับคำสั่งจากที่อื่น (การ์ดฝั่งซ้าย): ชื่อคำสั่งที่รอเปิดหน้ากรอกในขั้นรับคำสั่งแพทย์ · null = ไม่มี
 String? _recvPending;
 
+/// ปุ่มกดค้างบันทึกผลของหน้าบันทึกรายการรับคำสั่ง = จุดเริ่มแอนิเมชันบันทึกสำเร็จ
+final GlobalKey _recvHoldKey = GlobalKey();
+
 /// ค่า V/S ของซักประวัติที่พักไว้ตอนเปิดหน้าบันทึกผลคำสั่ง V/S (ช่องค่าใช้ร่วมกัน) · null = ไม่ได้พัก
 Map<String, String>? _recvVsSnap;
 DateTime? _recvVsAt;
@@ -4059,7 +4158,11 @@ class _SaveBurstState extends State<_SaveBurst> with TickerProviderStateMixin {
                 child: Transform.translate(
                   offset: Offset(0.0, 8.0 * (1 - label)),
                   child: Column(children: [
-                    Text('บันทึก${widget.step}เรียบร้อย',
+                    // ชื่ออังกฤษ (เช่นชื่อคำสั่งยา) เว้นวรรคจากคำไทยสองข้าง (ผู้ใช้ 2026-12-16 เห็น "บันทึกCef3 …ODเรียบร้อย")
+                    Text(
+                        'บันทึก${RegExp(r'^[A-Za-z0-9]').hasMatch(widget.step) ? ' ' : ''}'
+                        '${widget.step}'
+                        '${RegExp(r'[A-Za-z0-9.)%]$').hasMatch(widget.step) ? ' ' : ''}เรียบร้อย',
                         textAlign: TextAlign.center,
                         style: widget.base.copyWith(
                             fontSize: 22.0,
@@ -6231,6 +6334,27 @@ extension _WfTextCrumbPart on _ErFlowHomeWidgetState {
     final seq = _uiSeq;
     if (seq.isEmpty) return null;
     final cur = seq[_uiIdx.clamp(0, seq.length - 1)];
+    // รับคำสั่งแพทย์ (พยาบาล): หน้าบันทึกรายการ = หน้าย่อยซ้อน (มือถือ: แถบบน กลับ + ชื่อรายการ
+    // ไม่มี hero/breadcrumb/จุดบอกหน้า · ผู้ใช้ 2026-12-16 "flow รับคำสั่งของพยบยังไม่ mobile")
+    if (_steps[_speechStep].$2 == 'รับคำสั่งแพทย์') {
+      if (_recvOpen case final t?) return (t, _recvBack);
+      // ในแฟ้ม (One Day / Continuation) และในหมวด = หน้าย่อยซ้อนเช่นกัน · กลับ = ชั้นก่อนหน้า
+      if (_recvCat case final c?) {
+        return (
+          c.startsWith('ยา') ? 'การให้ยา' : c.split(' /').first,
+          () => setState(() => _recvCat = null)
+        );
+      }
+      if (_recvSec case final sec?) {
+        return (
+          sec,
+          () => setState(() {
+                _recvSec = null;
+                _recvCat = null;
+              })
+        );
+      }
+    }
     if (_pageCount(seq) <= 1 || _pageAt(seq) <= 0) return null;
     if (_wfText case final r? when !_wfTextSheet) {
       return (r.title, () => _wfTextClose(null));
@@ -6784,7 +6908,9 @@ Future<T?> _paperDialog<T>(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const SizedBox(height: 74.0),
+                              // ไอคอนเด้งมุมพับลงมาถึง 78 + สระบนภาษาไทยของหัวข้อ = เว้นถึง 88 ไม่ทับกัน
+                              // (ผู้ใช้ 2026-12-16 "text ไม่ควรโดนทับ")
+                              const SizedBox(height: 88.0),
                               Text(heading,
                                   textAlign: TextAlign.center,
                                   style: _pt(18.0,

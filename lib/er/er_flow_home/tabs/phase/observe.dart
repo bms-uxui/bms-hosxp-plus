@@ -2122,6 +2122,8 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
                     : EdgeInsets.zero,
                 child: Builder(builder: (_) {
                   final flat = _qFlat;
+                  final noKeys = _qNoKeys;
+                  _qNoKeys = true;
                   _qCardNarrow = true;
                   _qFlat = true;
                   _qVsPlain = true;
@@ -2134,6 +2136,7 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
                   _qVsPlain = false;
                   _qFlat = flat;
                   _qCardNarrow = false;
+                  _qNoKeys = noKeys;
                   // บันทึกใหม่ = วิดเจ็ตใหม่ (แถบ Pain ไม่ค้างตำแหน่งของครั้งก่อน)
                   return KeyedSubtree(
                       key: ValueKey('obs-rec-${d.actIdx}-${a.recs.length}'),
