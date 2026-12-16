@@ -2718,13 +2718,9 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                                   nurseSteps,
                                   drSteps,
                                   isDone,
-                                  (k) async {
+                                  (k) {
                                     HapticFeedback.selectionClick();
-                                    // เมนูแพทย์ (พยาบาล): เลือกแพทย์ผู้สั่ง + เวลาครั้งเดียวก่อนเข้า แล้วทุกขั้นทำงานแบบแพทย์
-                                    if (k == 1 &&
-                                        !await _drMenuEnsureDoctor()) {
-                                      return;
-                                    }
+                                    // เมนูแพทย์ (พยาบาล): รับคำสั่งจากแพทย์เด้งทีหลังตอนเข้าแต่ละขั้น (ไม่ถามที่นี่)
                                     _ptAddKind.value = k;
                                   },
                                   go,
@@ -3940,10 +3936,6 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
         return;
       }
       if (!_ptWfOnIntro) return;
-      if (_steps[_speechStep].$2 == 'สั่งการรักษา' &&
-          ErSession.instance.isNurse) {
-        return;
-      }
       _pageGo(seq, 1);
     }
 

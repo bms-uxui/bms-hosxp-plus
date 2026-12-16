@@ -70,6 +70,7 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
       _speechHn = _caseP().hn;
     }
     final wasOpen = _speechOpen && _wfReady;
+    final prevStep = _speechOpen ? _speechStep : null;
     // เปลี่ยนขั้นระหว่างหน้าพิมพ์เปิดค้าง = บันทึกข้อความแล้วปิด (หน้าพิมพ์ของขั้นเดิมไม่โผล่ในขั้นใหม่)
     if (step != null && step != _speechStep && _wfText != null) _wfTextCommit();
     setState(() {
@@ -101,6 +102,10 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
       _agentGreet();
     } else {
       Future.delayed(const Duration(milliseconds: 540), _wfMakeReady);
+    }
+    // พยาบาลเข้าขั้นของเมนูแพทย์: หน้าเปิดก่อน แล้วเด้งรับคำสั่งจากแพทย์ (ทุกครั้งที่เข้าขั้นนั้น)
+    if (_drGroup(_speechStep) && prevStep != _speechStep) {
+      _drMenuPromptLater(_speechStep);
     }
   }
 

@@ -22598,61 +22598,73 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
     double? height,
     bool pastQuick = false,
     bool dateOnly = false,
+    // ชุดแผ่นต่อเนื่อง: ปุ่ม ← ซ้ายหัว = กลับแผ่นก่อนหน้า (คืน _dtBackMark)
+    bool back = false,
   }) {
     final st = _DtState(initial);
     return _placedSheet<DateTime>(
       context: context,
       constraints: BoxConstraints(
           maxWidth: width ?? (timeOnly ? 420.0 : (dateOnly ? 460.0 : 640.0))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, set) => Container(
-          height: height,
-          decoration: const BoxDecoration(
-            color: _panel,
-            borderRadius: BorderRadius.all(Radius.circular(20.0)),
-          ),
-          padding: _ptPhone
-              ? const EdgeInsets.fromLTRB(20.0, 16.0, 12.0, 12.0)
-              : const EdgeInsets.fromLTRB(24.0, 20.0, 16.0, 16.0),
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize:
-                  height == null ? MainAxisSize.min : MainAxisSize.max,
-              children: [
-                Row(children: [
-                  Expanded(
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(title,
-                              style: _t(22.0,
-                                  color: _inkTitle, weight: FontWeight.w700)),
-                          if (sub != null)
-                            Text(sub,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: _t(13.0,
-                                    color: _ink3, weight: FontWeight.w500)),
-                        ]),
-                  ),
-                  IconButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      icon: const Icon(Icons.close_rounded, color: _ink2)),
+      builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
+        // มือถือ = แผ่นสูงตามเนื้อหาเสมอ ปุ่มต่อท้ายรายการ · กาง "กำหนดเอง" (วงล้อ) = ขยายนุ่ม
+        // (เดิมล็อกสูงเท่าแผ่นอื่นในชุด: หุบล้น 1.9 px · กางล้น 83 px ผู้ใช้ 2026-12-16)
+        // แท็บเล็ต = สูงเท่าแผ่นอื่นในชุดตามเดิม
+        final h = _ptPhone ? null : height;
+        return AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.bottomCenter,
+          child: Container(
+            height: h,
+            decoration: const BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.all(Radius.circular(20.0)),
+            ),
+            padding: _ptPhone
+                ? const EdgeInsets.fromLTRB(20.0, 16.0, 12.0, 12.0)
+                : const EdgeInsets.fromLTRB(24.0, 20.0, 16.0, 16.0),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: h == null ? MainAxisSize.min : MainAxisSize.max,
+                children: [
+                  Row(children: [
+                    if (back)
+                      _soSheetBack(() => Navigator.pop(ctx, _dtBackMark)),
+                    Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(title,
+                                style: _t(22.0,
+                                    color: _inkTitle, weight: FontWeight.w700)),
+                            if (sub != null)
+                              Text(sub,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _t(13.0,
+                                      color: _ink3, weight: FontWeight.w500)),
+                          ]),
+                    ),
+                    IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close_rounded, color: _ink2)),
+                  ]),
+                  if (h != null) const Spacer(),
+                  _dtPanel(st, set,
+                      pastQuick: pastQuick,
+                      first: first,
+                      last: last,
+                      timeOnly: timeOnly,
+                      dateOnly: dateOnly,
+                      useLabel: dateOnly ? 'ใช้วันที่นี้' : 'ใช้เวลานี้',
+                      earlyNote: earlyNote,
+                      lateNote: lateNote,
+                      onUse: (v) => Navigator.pop(ctx, v)),
                 ]),
-                if (height != null) const Spacer(),
-                _dtPanel(st, set,
-                    pastQuick: pastQuick,
-                    first: first,
-                    last: last,
-                    timeOnly: timeOnly,
-                    dateOnly: dateOnly,
-                    useLabel: dateOnly ? 'ใช้วันที่นี้' : 'ใช้เวลานี้',
-                    earlyNote: earlyNote,
-                    lateNote: lateNote,
-                    onUse: (v) => Navigator.pop(ctx, v)),
-              ]),
-        ),
-      ),
+          ),
+        );
+      }),
     ).whenComplete(st.dispose);
   }
 
@@ -24766,29 +24778,68 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
     return _soNurseStart();
   }
 
+  /// พยาบาลเข้าหน้าของเมนูแพทย์ (ขั้น HPI สั่งการรักษา หัตถการ วินิจฉัย): หน้าเปิดก่อน แล้วเด้งแผ่น
+  /// รับคำสั่งจากแพทย์ทุกครั้ง (เลือกแพทย์ + เวลา คนเดิมเลือกไว้ให้) · ยกเลิก = ปิดหน้านี้
+  /// (ผู้ใช้ 2026-12-16 "ขึ้นทีหลังทุกครั้งของการเข้าเมนูของแพทย์ที่เลือก" ข้อ ก)
+  void _drMenuPromptLater(int step) {
+    Future.delayed(const Duration(milliseconds: 620), () async {
+      if (!mounted || !_speechOpen || _speechStep != step) return;
+      final ok = await _soNurseStart();
+      if (!ok && mounted && _speechOpen && _speechStep == step) {
+        _closeSpeech();
+      }
+    });
+  }
+
   /// พยาบาลเริ่มกรอกขั้นสั่งการรักษา: เลือกแพทย์ผู้สั่ง แล้วเวลาที่สั่ง (sheet ชุดเดิมของแอป)
   /// ยกเลิกแพทย์ = ไม่เริ่ม · ข้ามเวลา = ใช้เวลาตอนนี้ · คืน true = ไปหน้าถัดไปได้
   Future<bool> _soNurseStart() async {
     final hn = _caseP().hn;
-    // บอกก่อนว่าเป็นการรับคำสั่งแพทย์ ต้องกรอกอะไรบ้าง (Figma 963-2746)
-    if (await _soNurseIntro() != true || !mounted) return false;
-    final d = await _soDoctorSheet(_soOrderBy[hn]);
-    if (!mounted || d == null) return false;
-    final now = DateTime.now();
-    final t = await _dtSheet(
-        title: 'สั่งเมื่อ',
-        sub: 'ขั้นที่ 2 จาก 2',
-        initial: _soOrderAt[hn] ?? now,
-        // วันที่ + เวลา: ย้อนได้ 2 วัน (เคสค้างข้ามคืน) ถึงตอนนี้ · สั่งล่วงหน้าไม่ได้
-        first: DateTime(now.year, now.month, now.day - 2),
-        last: now,
-        width: _soStartW,
-        height: _soStartH,
-        pastQuick: true);
+    // แผ่นต่อกัน 3 หน้า ย้อนได้ (ผู้ใช้ 2026-12-16 "เลือกผิดคนจะกลับไปเลือกใหม่ไม่ได้"):
+    // 0 แนะนำ (Figma 963-2746) → 1 เลือกแพทย์ผู้สั่ง → 2 สั่งเมื่อ · ปุ่ม ← = กลับแผ่นก่อนหน้า (จำค่าที่เลือกไว้)
+    var page = 0;
+    String? d = _soOrderBy[hn];
+    DateTime? t;
+    while (true) {
+      if (!mounted) return false;
+      if (page == 0) {
+        if (await _soNurseIntro() != true) return false;
+        page = 1;
+      } else if (page == 1) {
+        final r = await _soDoctorSheet(d, back: true);
+        if (r == null) return false;
+        if (r == _soBackMark) {
+          page = 0;
+          continue;
+        }
+        d = r;
+        page = 2;
+      } else {
+        final now = DateTime.now();
+        final r = await _dtSheet(
+            title: 'สั่งเมื่อ',
+            sub: 'ขั้นที่ 2 จาก 2',
+            initial: t ?? _soOrderAt[hn] ?? now,
+            // วันที่ + เวลา: ย้อนได้ 2 วัน (เคสค้างข้ามคืน) ถึงตอนนี้ · สั่งล่วงหน้าไม่ได้
+            first: DateTime(now.year, now.month, now.day - 2),
+            last: now,
+            width: _soStartW,
+            height: _soStartH,
+            pastQuick: true,
+            back: true);
+        if (r == _dtBackMark) {
+          page = 1;
+          continue;
+        }
+        // ปิด (×) = ใช้เวลาตอนนี้ (แบบเดิม)
+        t = r ?? now;
+        break;
+      }
+    }
     if (!mounted) return false;
     setState(() {
-      _soOrderBy[hn] = d;
-      _soOrderAt[hn] = t ?? now;
+      _soOrderBy[hn] = d!;
+      _soOrderAt[hn] = t!;
       _soOrderMiss = false;
     });
     return true;
@@ -24796,7 +24847,7 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
 
   /// เลือกแพทย์ผู้สั่ง (ขั้นที่ 1 จาก 2 ของการรับคำสั่ง): sheet กว้างเท่าแผ่นคำแนะนำ สูงตามรายชื่อ
   /// แถว = รูป + ชื่อ + ตำแหน่ง (แพทย์เวรขึ้นก่อน มีป้าย "แพทย์เวร") · แตะแถว = เลือกแล้วไปขั้นถัดไป
-  Future<String?> _soDoctorSheet(String? current) {
+  Future<String?> _soDoctorSheet(String? current, {bool back = false}) {
     String? roleOf(String name) {
       for (final u in erStaff) {
         if (u.role == ErRole.doctor && u.name == name) return u.position;
@@ -24818,6 +24869,7 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
           Padding(
             padding: const EdgeInsets.fromLTRB(24.0, 18.0, 12.0, 4.0),
             child: Row(children: [
+              if (back) _soSheetBack(() => Navigator.pop(ctx, _soBackMark)),
               Expanded(
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -32032,6 +32084,25 @@ class _VerbalOrderArtState extends State<_VerbalOrderArt>
 
 /// ขนาดชุดแผ่น "รับคำสั่งจากแพทย์" (คำแนะนำ → แพทย์ผู้สั่ง → สั่งเมื่อ): กว้าง/สูงเท่ากันทุกขั้น
 const _soStartW = 460.0, _soStartH = 510.0;
+
+/// ปุ่ม ← หัวแผ่นชุดรับคำสั่ง: ลูกศรชิดขอบเนื้อหา (ไม่มีกรอบ IconButton ดันเข้า 12) · หัวข้อห่าง 12
+/// พื้นที่แตะสูง 44 (ผู้ใช้ 2026-12-16 "วางแปลก ๆ" รอบ IconButton เยื้องเกินขอบการ์ด)
+Widget _soSheetBack(VoidCallback onTap) => Semantics(
+      button: true,
+      label: 'ย้อนกลับ',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: const Padding(
+          padding: EdgeInsets.fromLTRB(0.0, 10.0, 12.0, 10.0),
+          child: Icon(Icons.arrow_back_rounded, size: 24.0, color: _ink2),
+        ),
+      ),
+    );
+
+/// ค่าที่แผ่นชุดรับคำสั่งคืนเมื่อกดปุ่ม ← (ไม่ใช่ค่าที่เลือกจริง)
+const _soBackMark = '\u0000back';
+final DateTime _dtBackMark = DateTime.utc(1);
 
 /// วงกลมรอบข้อต่อ (pivot / r เป็นสัดส่วนของขนาดภาพ) ใช้ปิดรอยต่อชิ้นที่หมุน
 class _JointClip extends CustomClipper<Rect> {
