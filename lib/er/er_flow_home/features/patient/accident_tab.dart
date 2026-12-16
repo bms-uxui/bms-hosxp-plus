@@ -562,10 +562,7 @@ extension _FeaturesPatientXrayTabPart on _ErFlowHomeWidgetState {
                     ? Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                            if (_ptPhone)
-                              Align(
-                                  alignment: Alignment.centerRight,
-                                  child: _xrRangePick()),
+                            // มือถือ: ปุ่มเลือกช่วงอยู่ในแถบหัวแล้ว
                             Padding(
                               padding:
                                   const EdgeInsets.symmetric(vertical: 40.0),
@@ -586,8 +583,7 @@ extension _FeaturesPatientXrayTabPart on _ErFlowHomeWidgetState {
                               ]),
                             ),
                           ])
-                    : _xrOrderList(shown,
-                        pick: _ptPhone ? _xrRangePick() : null),
+                    : _xrOrderList(shown),
               ),
             ]);
       },
@@ -596,7 +592,8 @@ extension _FeaturesPatientXrayTabPart on _ErFlowHomeWidgetState {
 
   /// มือถือ: ปุ่มเลือกช่วงเวลา ตัวเลือกเดียวกับแท็บช่วงเวลาของแท็บเล็ต (ครั้งนี้ 2 เดือน 1 ปี 3 ปี)
   /// ปุ่มกรอบมน ไอคอนปฏิทิน + ช่วงที่ดูอยู่ · แตะ = แผ่นล่างวงล้อ + ปุ่ม "ยืนยัน" (แบบปุ่มเลือกวันของหน้า Lab)
-  Widget _xrRangePick() {
+  /// [header] = ปุ่มในแถบหัวหน้าย่อยมือถือ (สูง 44 ขอบบาง) ผู้ใช้ 2026-12-14 "ทำ x-ray ด้วย"
+  Widget _xrRangePick({bool header = false}) {
     final keys = [for (var i = 0; i < _xrRanges.length; i++) i];
     final cur = _xrRange;
     String label(int v) => _xrRanges[v].$1;
@@ -700,18 +697,23 @@ extension _FeaturesPatientXrayTabPart on _ErFlowHomeWidgetState {
       child: GestureDetector(
         onTap: pick,
         child: Container(
-          height: 36.0,
-          padding: const EdgeInsets.fromLTRB(12.0, 0.0, 8.0, 0.0),
+          height: header ? 44.0 : 36.0,
+          padding: header
+              ? const EdgeInsets.fromLTRB(14.0, 0.0, 10.0, 0.0)
+              : const EdgeInsets.fromLTRB(12.0, 0.0, 8.0, 0.0),
           decoration: BoxDecoration(
             color: _panel,
             borderRadius: BorderRadius.circular(100.0),
-            border: Border.all(color: const Color(0xFFDADCE0)),
+            border: Border.all(
+                color: const Color(0xFFDADCE0), width: header ? 0.5 : 1.0),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             const Icon(Icons.calendar_today_rounded, size: 16.0, color: _blue),
             const SizedBox(width: 8.0),
             Text(label(cur),
-                style: _t(14.0, color: _inkTitle, weight: FontWeight.w600)),
+                style: _t(14.0,
+                    color: _inkTitle,
+                    weight: header ? FontWeight.w500 : FontWeight.w600)),
             const SizedBox(width: 2.0),
             const Icon(Icons.expand_more_rounded, size: 20.0, color: _ink2),
           ]),
@@ -983,11 +985,15 @@ extension _FeaturesPatientXrayTabPart on _ErFlowHomeWidgetState {
             ],
           ]),
         ),
-        // มือถือ: ไม่มีการ์ด (ไม่มี decoration = ห้ามตั้ง clip)
+        // มือถือ: การ์ดขาวบนพื้นหน้า EFF4F8 (ผู้ใช้ 2026-12-15 "FFFFFF as surface")
         Container(
-          clipBehavior: _ptPhone ? Clip.none : Clip.antiAlias,
+          clipBehavior: Clip.antiAlias,
+          padding: _ptPhone
+              ? const EdgeInsets.symmetric(horizontal: 12.0)
+              : EdgeInsets.zero,
           decoration: _ptPhone
-              ? null
+              ? BoxDecoration(
+                  color: _panel, borderRadius: BorderRadius.circular(16.0))
               : BoxDecoration(
                   color: _panel,
                   borderRadius: BorderRadius.circular(16.0),

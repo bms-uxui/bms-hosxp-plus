@@ -371,79 +371,34 @@ HPI คือเอกสารที่ "โตขึ้นเรื่อย �
       if (pages.length > 1) _pageGo(seq, pages.last.$1);
     }
 
-    Widget pill(IconData icon, String title, VoidCallback onTap) => _Press(
-          radius: 100.0,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTap,
-            child: Container(
-              height: 40.0,
-              padding: const EdgeInsets.symmetric(horizontal: 14.0),
-              decoration: BoxDecoration(
-                color: _panel,
-                borderRadius: BorderRadius.circular(100.0),
-                border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
-              ),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(icon, size: 18.0, color: _blue),
-                const SizedBox(width: 6.0),
-                Text(title, style: _t(14.0, color: _inkTitle)),
-              ]),
-            ),
-          ),
-        );
-    final pills = Wrap(spacing: 8.0, runSpacing: 8.0, children: [
-      if (text.isNotEmpty) pill(Icons.edit_outlined, 'แก้ไข', open),
-      pill(Icons.post_add_rounded, 'เลือกเทมเพลต', _hpiPickTemplate),
-      pill(Icons.history_rounded, 'ประวัติ HPI', _showHpiHistory),
-    ]);
+    // มีข้อความแล้ว: ปุ่ม แก้ไข / เลือกเทมเพลต / ประวัติ HPI = แถบค้างบนใต้ hero (_ptStickyPills)
+    // แบบขั้นวินิจฉัย/หัตถการ (ผู้ใช้ 2026-12-15) · ว่าง = หน้าว่างกลางจอเหมือนเดิม
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(0.0, 12.0, 0.0,
+      // มีข้อความ: บน 0 (แถบปุ่มค้างเว้นให้แล้ว) · ว่าง: 12 (เนื้อหากลางจอ)
+      padding: EdgeInsets.fromLTRB(0.0, text.isEmpty ? 12.0 : 0.0, 0.0,
           _wfFootH + 16.0), // แผ่นกรอกเว้นขอบให้แล้ว (ผู้ใช้ "too much margin")
       child: _wfNudgeOn(
           Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (text.isEmpty) ...[
-              const SizedBox(height: 8.0),
-              Text('ประวัติอาการปัจจุบัน',
-                  textAlign: TextAlign.center,
-                  style: _t(18.0, color: _inkTitle)),
-              const SizedBox(height: 4.0),
-              Text('เล่าอาการตั้งแต่เริ่มจนมาถึงโรงพยาบาล',
-                  textAlign: TextAlign.center, style: _t(14.0, color: _ink3)),
-              const SizedBox(height: 20.0),
-              _Press(
-                radius: 100.0,
-                child: Material(
-                  color: _blue,
-                  borderRadius: BorderRadius.circular(100.0),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: open,
-                    child: SizedBox(
-                      height: 48.0,
-                      child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(Icons.add_rounded,
-                                size: 20.0, color: Colors.white),
-                            const SizedBox(width: 6.0),
-                            Text('เขียน HPI',
-                                style: _t(15.0, color: Colors.white)),
-                          ]),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16.0),
-              Center(child: pills),
-            ] else ...[
+            // หน้าว่าง: แบบกลางของขั้นกรอกมือถือ (_ptEmptyStep) ใช้ร่วมกับหัตถการ
+            if (text.isEmpty)
+              _ptEmptyStep(
+                title: 'ประวัติอาการปัจจุบัน',
+                sub: 'เล่าอาการตั้งแต่เริ่มจนมาถึงโรงพยาบาล',
+                primary: (Icons.add_rounded, 'เขียน HPI', open),
+                more: [
+                  (Icons.post_add_rounded, 'เลือกเทมเพลต', _hpiPickTemplate),
+                  (Icons.history_rounded, 'ประวัติ HPI', _showHpiHistory),
+                ],
+              )
+            else ...[
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: open,
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 16.0),
+                  // surface ขาวบนพื้นหน้า EFF4F8 (ผู้ใช้ 2026-12-15 "FFFFFF as surface")
                   decoration: BoxDecoration(
-                    color: _panelSoft,
+                    color: _panel,
                     borderRadius: BorderRadius.circular(16.0),
                   ),
                   child: Column(
@@ -461,12 +416,22 @@ HPI คือเอกสารที่ "โตขึ้นเรื่อย �
                       ]),
                 ),
               ),
-              const SizedBox(height: 14.0),
-              pills,
             ],
           ]),
           const {"HPI"}),
     );
+  }
+
+  /// มือถือ: แก้ HPI จากปุ่มแถบค้าง (แผ่นพิมพ์ติดคีย์บอร์ด) · บันทึกแล้วไปหน้าสรุป (แบบปุ่มแก้ไขเดิม)
+  Future<void> _hpiPhoneEdit() async {
+    final text = (_filled[_speechStep]['HPI'] ?? '').trim();
+    final v = await _hpiQuickInput(text);
+    if (v == null || !mounted) return;
+    _hpiDraft = v;
+    _hpiEditSave();
+    final seq = _uiSeq;
+    final pages = _wfStepperMeta(seq);
+    if (pages.length > 1) _pageGo(seq, pages.last.$1);
   }
 
   /// แผ่นพิมพ์ HPI แบบเล็ก ติดขอบบนคีย์บอร์ด (แบบช่องเพิ่มงานของ Google Tasks)
@@ -492,6 +457,40 @@ HPI คือเอกสารที่ "โตขึ้นเรื่อย �
           saveStyle: (on) => _t(16.0, color: on ? _blue : _ink3),
           // ✦ = AI เติมจากเคสลงช่องเลย ไม่เปลี่ยนหน้า (ผู้ใช้ 2026-12-10 "ทำไมกดปุ่ม AI แล้วไปอีกหน้า")
           aiRun: _hpiAiFillFromCase,
+        ),
+      );
+
+  /// แผ่นพิมพ์ติดคีย์บอร์ดแบบ HPI มือถือ ใช้กับทุกช่องพิมพ์ข้อความบนมือถือ
+  /// (ผู้ใช้ 2026-12-14 "ตอนกดพิมของ mobile จำไว้เลยว่าเอาแบบนี้")
+  Future<String?> _ptQuickInput(String initial, String hint) =>
+      _ptQuickSheet(context, initial, hint);
+
+  /// ช่องพิมพ์บนมือถือ: กล่องเทาอ่อนแสดงข้อความ/ตัวอย่าง แตะ = เปิดแผ่นพิมพ์ติดคีย์บอร์ด
+  Widget _ptQuickField(String? value, String hint, String sheetHint,
+          ValueChanged<String> onSaved) =>
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () async {
+          final v = await _ptQuickInput(value ?? '', sheetHint);
+          if (v == null || !mounted) return;
+          onSaved(v.trim());
+        },
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 96.0),
+          padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 14.0),
+          // surface ขาวบนพื้นหน้า EFF4F8 (ผู้ใช้ 2026-12-15)
+          decoration: BoxDecoration(
+            color: _panel,
+            borderRadius: BorderRadius.circular(16.0),
+          ),
+          child: (value ?? '').trim().isEmpty
+              ? Text(hint, style: _t(15.0, color: _ink3))
+              : Text(value!,
+                  style: _t(15.0,
+                          color: _inkTitle,
+                          weight: FontWeight.w400,
+                          height: 1.6)
+                      .copyWith(fontWeight: FontWeight.w400)),
         ),
       );
 
@@ -781,6 +780,8 @@ class _WaySign extends StatefulWidget {
     this.iconPaths,
     this.tilt = 0.4,
     this.depth = 0.004,
+    this.poleReach = 80.0,
+    this.hangIn = true,
   });
 
   final List<String> names;
@@ -803,6 +804,12 @@ class _WaySign extends StatefulWidget {
   /// มุมเอียงป้าย (หมุนแกน Y) + ความลึก perspective · ป้ายกว้างใช้ค่าน้อยลงไม่ให้หดมาก
   final double tilt;
   final double depth;
+
+  /// เสาแขวนยาวเหนือสลิงเท่าไร (ป้ายที่หย่อนลงต่ำในหน้าเปิดแอปมือถือใช้ยาวขึ้น ไม่ให้เห็นปลายเสาลอย)
+  final double poleReach;
+
+  /// หย่อนลงจากเพดานเองตอนเปิดครั้งแรก · false = ผู้เรียกทำ motion เอง (หน้าเปิดแอปมือถือ)
+  final bool hangIn;
 
   @override
   State<_WaySign> createState() => _WaySignState();
@@ -853,6 +860,11 @@ class _WaySignState extends State<_WaySign> with TickerProviderStateMixin {
     }
     // ครั้งแรก: แสดงชื่อหน้าปัจจุบันเลย (ไม่ไล่ทุกหน้า) · ป้ายยังหย่อนลงจากเพดาน
     _pos = AlwaysStoppedAnimation(widget.at.toDouble());
+    if (!widget.hangIn) {
+      _dropIn = false;
+      _hang.value = 1.0;
+      return;
+    }
     _hang.forward();
   }
 
@@ -975,9 +987,9 @@ class _WaySignState extends State<_WaySign> with TickerProviderStateMixin {
                     for (final f in const [0.2, 0.68])
                       Positioned(
                         left: f * box.maxWidth - 3.0,
-                        top: -(cable + 80.0),
+                        top: -(cable + widget.poleReach),
                         width: 6.0,
-                        height: cable + 81.0,
+                        height: cable + widget.poleReach + 1.0,
                         child: Column(children: [
                           Expanded(
                             child: Container(
@@ -1720,6 +1732,27 @@ class _TemplateBookArt extends CustomPainter {
 }
 
 /// แผ่นพิมพ์เล็กติดคีย์บอร์ด (มือถือ): ช่องพิมพ์ขยายตามข้อความ · ✦ = ตัวแก้แบบเต็ม · บันทึก = คืนข้อความ
+/// แผ่นพิมพ์ติดคีย์บอร์ดแบบ HPI มือถือ (top-level: ให้ _ftOpen เรียกได้)
+/// hint = ชื่อช่อง · aiRun = ปุ่ม ✦ (null = ไม่แสดง) · คืนข้อความเมื่อกดบันทึก, ปัดลง = null
+Future<String?> _ptQuickSheet(BuildContext context, String initial, String hint,
+        {Future<_FtAiOut?> Function(String cur)? aiRun}) =>
+    showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: _panel,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16.0))),
+      builder: (ctx) => _PtQuickText(
+        initial: initial,
+        hint: hint,
+        style: _erTs(16.0, _inkTitle)
+            .copyWith(fontWeight: FontWeight.w400, height: 1.45),
+        hintStyle: _erTs(16.0, _ink3).copyWith(fontWeight: FontWeight.w400),
+        saveStyle: (on) => _erTs(16.0, on ? _blue : _ink3),
+        aiRun: aiRun,
+      ),
+    );
+
 class _PtQuickText extends StatefulWidget {
   const _PtQuickText({
     required this.initial,
@@ -1727,12 +1760,13 @@ class _PtQuickText extends StatefulWidget {
     required this.style,
     required this.hintStyle,
     required this.saveStyle,
-    required this.aiRun,
+    this.aiRun,
   });
   final String initial, hint;
   final TextStyle style, hintStyle;
   final TextStyle Function(bool on) saveStyle;
-  final Future<_FtAiOut?> Function(String cur) aiRun;
+  // null = ช่องที่ไม่มี AI เติม: ไม่แสดงปุ่ม ✦
+  final Future<_FtAiOut?> Function(String cur)? aiRun;
   @override
   State<_PtQuickText> createState() => _PtQuickTextState();
 }
@@ -1810,7 +1844,7 @@ class _PtQuickTextState extends State<_PtQuickText>
     setState(() => _busy = true);
     _FtAiOut? v;
     try {
-      v = await widget.aiRun(before).timeout(const Duration(seconds: 45));
+      v = await widget.aiRun!(before).timeout(const Duration(seconds: 45));
     } catch (e) {
       debugPrint('HPI AI เติมไม่สำเร็จ: $e');
     }
@@ -1863,17 +1897,18 @@ class _PtQuickTextState extends State<_PtQuickText>
             Padding(
               padding: const EdgeInsets.fromLTRB(8.0, 4.0, 12.0, 8.0),
               child: Row(children: [
-                IconButton(
-                  tooltip: 'กรอกอัตโนมัติจากข้อมูลเคส',
-                  onPressed: _busy ? null : _ai,
-                  icon: _busy
-                      ? SizedBox.square(
-                          dimension: 20.0,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2.0, color: _blue))
-                      : Icon(Icons.auto_awesome_rounded,
-                          size: 22.0, color: _blue),
-                ),
+                if (widget.aiRun != null)
+                  IconButton(
+                    tooltip: 'กรอกอัตโนมัติจากข้อมูลเคส',
+                    onPressed: _busy ? null : _ai,
+                    icon: _busy
+                        ? SizedBox.square(
+                            dimension: 20.0,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2.0, color: _blue))
+                        : Icon(Icons.auto_awesome_rounded,
+                            size: 22.0, color: _blue),
+                  ),
                 if (_undo != null)
                   TextButton(
                     onPressed: () => setState(() {

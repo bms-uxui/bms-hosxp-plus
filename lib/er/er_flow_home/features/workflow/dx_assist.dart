@@ -208,7 +208,8 @@ extension _FeaturesWorkflowDxAssistPart on _ErFlowHomeWidgetState {
       final out = await ErAi.chat([
         {'role': 'system', 'content': sys},
         {'role': 'user', 'content': _dxCaseText()},
-      ], json: true, temperature: 0.1, maxTokens: 2600);
+        // 2600 ไม่พอ: คำตอบภาษาไทย 3-5 โรคยาว ~8,000 ตัวอักษร ถูกตัดกลาง JSON = อ่านไม่ได้ (2026-12-15)
+      ], json: true, temperature: 0.1, maxTokens: 6000);
       final j = ErAi.extractJson(out);
       if (j == null) throw 'อ่านคำตอบไม่ได้';
       List<String> strs(dynamic v) =>
@@ -391,7 +392,10 @@ extension _FeaturesWorkflowDxAssistPart on _ErFlowHomeWidgetState {
                   parent: BouncingScrollPhysics()),
               // ไม่มีกรอบการ์ดแล้ว = ชิดขอบเดียวกับหัวหน้า
               // บนเว้นที่ให้แถบหัวที่ลอยทับ (เลื่อนออกไปกับรายการ) · มี footer ลอย = เผื่อท้าย
-              padding: EdgeInsets.fromLTRB(0.0, _ftHdrH, 0.0, 96.0),
+              // มือถือ: หัวสูง 44 (ไม่มีชื่อหน้าซ้ำ) = เว้นบน 48 · ป้าย Most likely ห่างหัว ~12
+              // (ผู้ใช้ 2026-12-15 "gap y" เดิมเว้นเท่าหัวแท็บเล็ต 60)
+              padding: EdgeInsets.fromLTRB(
+                  0.0, _ptPhone ? 48.0 : _ftHdrH, 0.0, 96.0),
               child: AnimatedSize(
                 duration: const Duration(milliseconds: 360),
                 curve: Curves.easeOutCubic,
@@ -447,11 +451,14 @@ extension _FeaturesWorkflowDxAssistPart on _ErFlowHomeWidgetState {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: const [
-                      Color(0xFFEAF0FB),
-                      Color(0xFFEAF0FB),
-                      Color(0xFFFFFFFF)
-                    ],
+                    // มือถือ: การ์ดขาวล้วนบนพื้นหน้า EFF4F8 (ฟ้าอ่อนด้านบนกลืนกับพื้น · ผู้ใช้ 2026-12-15)
+                    colors: _ptPhone
+                        ? const [_panel, _panel, _panel]
+                        : const [
+                            Color(0xFFEAF0FB),
+                            Color(0xFFEAF0FB),
+                            Color(0xFFFFFFFF)
+                          ],
                     // จุดสีฟ้าเลื่อนลงจาก 0 → ไล่ยาวเต็มการ์ด
                     stops: [0.0, 0.0, 0.02 + 0.98 * v],
                   ),
@@ -629,12 +636,26 @@ extension _FeaturesWorkflowDxAssistPart on _ErFlowHomeWidgetState {
           const SizedBox(height: 16.0),
           Text('อื่น ๆ ที่ควรนึกถึง',
               style: _t(13.0, color: _ink2, weight: FontWeight.w700)),
-          const SizedBox(height: 2.0),
-          for (var i = 1; i < ideas.length; i++)
-            _Appear(
-                key: ValueKey('dx-m-$key-$i'),
-                index: i,
-                child: mini(i - 1, ideas[i])),
+          SizedBox(height: _ptPhone ? 8.0 : 2.0),
+          // มือถือ: รายการรองอยู่ในการ์ดขาวใบเดียว คั่นเส้นบาง (ผู้ใช้ 2026-12-15 ฟอร์มหลายรายการ)
+          Container(
+            padding: _ptPhone
+                ? const EdgeInsets.symmetric(horizontal: 12.0)
+                : EdgeInsets.zero,
+            decoration: _ptPhone
+                ? BoxDecoration(
+                    color: _panel, borderRadius: BorderRadius.circular(12.0))
+                : null,
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 1; i < ideas.length; i++)
+                    _Appear(
+                        key: ValueKey('dx-m-$key-$i'),
+                        index: i,
+                        child: mini(i - 1, ideas[i])),
+                ]),
+          ),
         ],
       ],
       const SizedBox(height: 14.0),

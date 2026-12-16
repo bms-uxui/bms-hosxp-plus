@@ -192,6 +192,252 @@ extension _FeaturesPatientEmrProgressPart on _ErFlowHomeWidgetState {
         '${m.group(3)!.substring(2)}';
   }
 
+  /// มือถือ: การ์ดผู้รับบริการ หน้าตาเดียวกับการ์ดโปรไฟล์หน้าผู้ป่วย แต่ข้อมูลของหน้านี้ (ผู้ใช้ 2026-12-14
+  /// "ทำเป็นการ์ดแบบนี้สิ" · "ปรับให้มัน details rich เอาเป็นข้อมูลของหน้านี้")
+  /// รูป + ชื่อ + อายุ HN · แถวตัวเลข หมู่เลือด สิทธิการรักษา เพศ · แพ้ยา/อาหาร (ชิปแดง) · โรคประจำตัว (ชิป)
+  /// แตะกลุ่ม = แผ่นรายละเอียดชุดเดียวกับปุ่มบนการ์ดโปรไฟล์
+  Widget _emrProfileCard(_P p, ErCase c) {
+    String or(String s) => s.trim().isEmpty ? '-' : s;
+    Widget chip(String t, {bool bad = false}) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 5.0),
+          decoration: BoxDecoration(
+            color: bad ? const Color(0xFFFDECEA) : _panelSoft,
+            borderRadius: BorderRadius.circular(100.0),
+          ),
+          child: Text(t,
+              style: _t(13.0,
+                  color: bad ? _red : _inkTitle, weight: FontWeight.w500)),
+        );
+    Widget group(String title, List<String> items, String none, bool bad,
+            VoidCallback? onTap) =>
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16.0, 12.0, 12.0, 12.0),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title,
+                          style:
+                              _t(12.5, color: _ink3, weight: FontWeight.w500)),
+                      const SizedBox(height: 8.0),
+                      items.isEmpty
+                          ? Text(none,
+                              style: _t(14.0,
+                                  color: _inkTitle, weight: FontWeight.w500))
+                          : Wrap(spacing: 6.0, runSpacing: 6.0, children: [
+                              for (final x in items) chip(x, bad: bad),
+                            ]),
+                    ]),
+              ),
+              if (onTap != null)
+                const Padding(
+                  padding: EdgeInsets.only(top: 18.0),
+                  child: Icon(Icons.chevron_right_rounded,
+                      size: 20.0, color: _ink3),
+                ),
+            ]),
+          ),
+        );
+    const div = Divider(
+        height: 0.5,
+        thickness: 0.5,
+        color: _line,
+        indent: 16.0,
+        endIndent: 16.0);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: _panel,
+        borderRadius: BorderRadius.circular(20.0),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x14000A2E),
+              blurRadius: 16.0,
+              offset: Offset(0.0, 4.0)),
+        ],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 16.0),
+          child: _ptProfileHead(p, c, esi: false, statsOf: [
+            (or(c.bloodGroup), 'หมู่เลือด'),
+            (or(c.right), 'สิทธิการรักษา'),
+            (or(c.sex), 'เพศ'),
+          ]),
+        ),
+        div,
+        group(
+            'แพ้ยา / อาหาร',
+            c.allergies,
+            'ปฏิเสธการแพ้',
+            true,
+            c.allergies.isEmpty
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    final sp = _allergySpec(c);
+                    _factSheet(sp.title, sp.sub, sp.art, sp.list,
+                        tuck: sp.tuck);
+                  }),
+        div,
+        group(
+            'โรคประจำตัว',
+            c.underlying,
+            'ไม่มี',
+            false,
+            c.underlying.isEmpty
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    final sp = _underlyingSpec(c);
+                    _factSheet(sp.title, sp.sub, sp.art, sp.list,
+                        tuck: sp.tuck);
+                  }),
+        const SizedBox(height: 4.0),
+      ]),
+    );
+  }
+
+  /// มือถือ: มาเกินกี่ครั้งถึงเปลี่ยนแถบแท็บวันเป็นปุ่มเลือกวันที่มุมขวาบนของหัว
+  /// 0 = ใช้ปุ่มเลือกวันเสมอ ค่าเริ่ม = ครั้งล่าสุด (ผู้ใช้ 2026-12-14 "ขวาบน header เอาให้เลือกวันเหมือนเดิม")
+  /// แถบใต้หัวเป็นสารบัญหัวข้อแทน
+  static const int _emrTabMax = 0;
+
+  /// มือถือ มากกว่า 3 ครั้งที่มา: ปุ่มเลือกวันที่มาในแถบหัว (ขวาบน) แตะ = วงล้อ + "ยืนยัน"
+  /// (แบบปุ่มเลือกวันที่มาของหน้าวินิจฉัย) ผู้ใช้ 2026-12-14 "ถ้ามีข้อมูลมากกว่า 3 วันให้แสดงปุ่มเลือกวันที่ header"
+  Widget? _emrDatePick() {
+    if (!_ptPhone) return null;
+    final c = _case;
+    final visits = _emrVisits();
+    if (visits.length <= _emrTabMax) return null;
+    final at = (_emrSel[c.hn] ?? 0).clamp(0, visits.length - 1);
+    String label(int i) => _emrShort(visits[i].date);
+    Future<void> pick() async {
+      HapticFeedback.selectionClick();
+      var pickedI = at;
+      final wc = FixedExtentScrollController(initialItem: pickedI);
+      final r = await showModalBottomSheet<int>(
+        context: context,
+        useRootNavigator: true,
+        backgroundColor: _panel,
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20.0))),
+        builder: (ctx) => SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0.0, 8.0, 0.0, 12.0),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: 36.0,
+                height: 4.0,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDADCE0),
+                  borderRadius: BorderRadius.circular(100.0),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20.0, 16.0, 20.0, 8.0),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('เลือกวันที่มา',
+                      style:
+                          _t(17.0, color: _inkTitle, weight: FontWeight.w700)),
+                ),
+              ),
+              StatefulBuilder(
+                builder: (ctx2, set) =>
+                    Column(mainAxisSize: MainAxisSize.min, children: [
+                  SizedBox(
+                    height: 44.0 * 5,
+                    child: Stack(alignment: Alignment.center, children: [
+                      Container(
+                        height: 44.0,
+                        margin: const EdgeInsets.symmetric(horizontal: 20.0),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE2EAF8),
+                          borderRadius: BorderRadius.circular(12.0),
+                        ),
+                      ),
+                      ListWheelScrollView.useDelegate(
+                        controller: wc,
+                        itemExtent: 44.0,
+                        diameterRatio: 1.6,
+                        perspective: 0.004,
+                        overAndUnderCenterOpacity: 0.35,
+                        physics: const FixedExtentScrollPhysics(),
+                        onSelectedItemChanged: (i) {
+                          HapticFeedback.selectionClick();
+                          set(() => pickedI = i);
+                        },
+                        childDelegate: ListWheelChildBuilderDelegate(
+                          childCount: visits.length,
+                          builder: (_, i) => Center(
+                            child: Text(
+                                i == 0 ? 'ล่าสุด ${label(i)}' : label(i),
+                                style: _t(18.0,
+                                    color: _inkTitle, weight: FontWeight.w600)),
+                          ),
+                        ),
+                      ),
+                    ]),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20.0, 12.0, 20.0, 0.0),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 48.0,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _blue,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(100.0)),
+                        ),
+                        onPressed: () => Navigator.of(ctx).pop(pickedI),
+                        child: Text('ยืนยัน',
+                            style: _t(15.0,
+                                color: Colors.white, weight: FontWeight.w700)),
+                      ),
+                    ),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      );
+      wc.dispose();
+      if (r != null && r != at && mounted) setState(() => _emrSel[c.hn] = r);
+    }
+
+    // สูง 44 เท่าปุ่มกลับในแถบหัว · ขอบบางแบบปุ่มกลม
+    return _Press(
+      radius: 100.0,
+      child: GestureDetector(
+        onTap: pick,
+        child: Container(
+          height: 44.0,
+          padding: const EdgeInsets.fromLTRB(14.0, 0.0, 10.0, 0.0),
+          decoration: BoxDecoration(
+            color: _panel,
+            borderRadius: BorderRadius.circular(100.0),
+            border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.calendar_today_rounded, size: 16.0, color: _blue),
+            const SizedBox(width: 8.0),
+            Text(label(at),
+                style: _t(14.0, color: _inkTitle, weight: FontWeight.w500)),
+            const SizedBox(width: 2.0),
+            const Icon(Icons.expand_more_rounded, size: 20.0, color: _ink2),
+          ]),
+        ),
+      ),
+    );
+  }
+
   /// แท็บ EMR (รวมหน้าประวัติเดิม): ข้อมูลผู้ป่วย + การรับบริการทุก visit (ตามหน้า EMR แอปเดิม)
   /// แถบ tab = visit ใหม่ → เก่า · การ์ด = ผู้รับบริการ การเข้ารับบริการ อาการสำคัญ
   /// สัญญาณชีพ ประวัติ ผลแล็บ ผลรังสีวิทยา นัดหมาย
@@ -204,6 +450,36 @@ extension _FeaturesPatientEmrProgressPart on _ErFlowHomeWidgetState {
 
     Widget tab(int i, _EmrVisit x) {
       final on = i == sel;
+      // มือถือ: แท็บแบบ CC/HPI (ชื่อ 15 เข้ม/เทา · เส้นกรมท่า 2.5 เต็มกว้างแท็บ · สูง 48)
+      if (_ptPhone) {
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            if (on) return;
+            HapticFeedback.selectionClick();
+            setState(() => _emrSel[c.hn] = i);
+          },
+          child: SizedBox(
+            height: 48.0,
+            child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12.0),
+                child: Text(_emrShort(x.date),
+                    maxLines: 1,
+                    style: _t(15.0,
+                        color: on ? _inkTitle : _ink3,
+                        weight: on ? FontWeight.w700 : FontWeight.w500)),
+              ),
+              const SizedBox(height: 12.0),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                height: 2.5,
+                color: on ? _blue : Colors.transparent,
+              ),
+            ]),
+          ),
+        );
+      }
       return _Press(
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -240,15 +516,30 @@ extension _FeaturesPatientEmrProgressPart on _ErFlowHomeWidgetState {
       );
     }
 
-    final tabs = Transform.translate(
-      offset: const Offset(-12.0, 0.0),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(children: [
-          for (final (i, x) in visits.indexed) tab(i, x),
-        ]),
-      ),
-    );
+    // มือถือ: ไม่เกิน 3 ครั้งที่มา = แท็บแบบ CC/HPI แบ่งเต็มกว้างเท่ากัน
+    // มากกว่านั้น = ไม่มีแถบแท็บ ใช้ปุ่มเลือกวันที่มุมขวาบนของหัวแทน (_emrDatePick)
+    final tabs = _ptPhone && visits.length > _emrTabMax
+        ? null
+        : _ptPhone
+            ? Transform.translate(
+                offset: const Offset(-16.0, 0.0),
+                child: SizedBox(
+                  width: MediaQuery.sizeOf(context).width,
+                  child: Row(children: [
+                    for (final (i, x) in visits.indexed)
+                      Expanded(child: tab(i, x)),
+                  ]),
+                ),
+              )
+            : Transform.translate(
+                offset: const Offset(-12.0, 0.0),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(children: [
+                    for (final (i, x) in visits.indexed) tab(i, x),
+                  ]),
+                ),
+              );
 
     String or(String s) => s.trim().isEmpty ? '-' : s;
     final allergic = c.allergies.isNotEmpty;
@@ -257,22 +548,25 @@ extension _FeaturesPatientEmrProgressPart on _ErFlowHomeWidgetState {
       (
         'ผู้รับบริการ',
         [
-          ('ชื่อ-นามสกุล', p.name, false),
-          ('HN', c.hn, false),
-          ('เพศ อายุ', '${c.sex} ${c.ageText}', false),
-          ('หมู่เลือด', or(c.bloodGroup), false),
-          ('สิทธิการรักษา', or(c.right), false),
+          // มือถือ: ข้อมูลทั้งหมดอยู่ในการ์ดโปรไฟล์ (_emrProfileCard) ไม่ซ้ำเป็นแถว
+          if (!_ptPhone) ('ชื่อ-นามสกุล', p.name, false),
+          if (!_ptPhone) ('HN', c.hn, false),
+          if (!_ptPhone) ('เพศ อายุ', '${c.sex} ${c.ageText}', false),
+          if (!_ptPhone) ('หมู่เลือด', or(c.bloodGroup), false),
+          if (!_ptPhone) ('สิทธิการรักษา', or(c.right), false),
           // แพ้ยาใช้ข้อมูลแพ้ยาของผู้ป่วยเสมอ (ไม่ใช่ค่าที่เลือกในซักประวัติแต่ละครั้ง)
-          (
-            'แพ้ยา / อาหาร',
-            allergic ? c.allergies.join(', ') : 'ปฏิเสธการแพ้',
-            allergic
-          ),
-          (
-            'โรคประจำตัว',
-            c.underlying.isEmpty ? 'ไม่มี' : c.underlying.join(', '),
-            false
-          ),
+          if (!_ptPhone)
+            (
+              'แพ้ยา / อาหาร',
+              allergic ? c.allergies.join(', ') : 'ปฏิเสธการแพ้',
+              allergic
+            ),
+          if (!_ptPhone)
+            (
+              'โรคประจำตัว',
+              c.underlying.isEmpty ? 'ไม่มี' : c.underlying.join(', '),
+              false
+            ),
         ]
       ),
       (
@@ -348,7 +642,10 @@ extension _FeaturesPatientEmrProgressPart on _ErFlowHomeWidgetState {
         'EMR', 'ข้อมูลผู้ป่วยและการรับบริการทุก visit', 'personal', cards,
         by: or(v.doctor),
         at: [_emrShort(v.date), if (v.time != '-') v.time].join(' '),
-        below: tabs);
+        below: tabs,
+        index: _ptPhone,
+        // มือถือ: ผู้รับบริการ = การ์ดโปรไฟล์ชุดเดียวกับหน้าผู้ป่วย (ผู้ใช้ 2026-12-14 "ทำเป็นการ์ดแบบนี้สิ")
+        custom: _ptPhone ? {'ผู้รับบริการ': _emrProfileCard(p, c)} : const {});
   }
 
   // ---------------------------------------------------------------- Progress

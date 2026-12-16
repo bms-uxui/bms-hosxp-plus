@@ -306,7 +306,11 @@ class _ErFlowHomeWidgetState extends State<ErFlowHomeWidget>
         },
         // กดค้างที่ข้อความ = เลือกและคัดลอกได้ทั้งหน้า ER (ผู้ใช้ 2026-12-11 "hold text to select copy")
         // แผ่นล่าง/dialog เป็น route แยก ไม่อยู่ใต้ตัวนี้
-        child: SelectionArea(child: _buildPage(context)),
+        // แถบเมนูเลือกข้อความแบบของแอป (_erSelToolbar ใน portrait_shell.dart) ผู้ใช้ 2026-12-14
+        child: SelectionArea(
+            contextMenuBuilder: _erSelToolbar,
+            onSelectionChanged: (c) => _erSelText = c?.plainText ?? '',
+            child: _buildPage(context)),
       ),
     );
   }

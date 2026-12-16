@@ -89,54 +89,6 @@ const String _procNoteLabel = 'รายละเอียดหัตถกา�
 const String _procAtLabel = 'วันที่ทำหัตถการ';
 const String _procSiteLabel = 'บริเวณที่ทำหัตถการ';
 
-/// บริเวณที่ทำหัตถการ: หมวด (ส่วนของร่างกาย) → บริเวณ · แขนขามีซ้าย/ขวา
-/// ชุดตามภาษาที่ใช้ในฟอร์ม PE/อุบัติเหตุ (ศีรษะ ใบหน้า คอ ลำตัว แขน ขา)
-const List<(String, List<String>)> _procSites = [
-  (
-    'ศีรษะและใบหน้า',
-    [
-      'หนังศีรษะ', 'หน้าผาก', 'คิ้ว', 'เปลือกตา', 'จมูก', 'ริมฝีปาก', //
-      'แก้ม', 'คาง', 'ใบหู'
-    ]
-  ),
-  ('คอ', ['คอด้านหน้า', 'คอด้านหลัง']),
-  (
-    'ลำตัว',
-    [
-      'หน้าอก', 'หลังส่วนบน', 'หลังส่วนล่าง', 'หน้าท้อง', 'สีข้าง', //
-      'ก้น', 'ฝีเย็บ'
-    ]
-  ),
-  (
-    'แขนขวา',
-    [
-      'ไหล่ขวา', 'ต้นแขนขวา', 'ข้อศอกขวา', 'ปลายแขนขวา', 'ข้อมือขวา', //
-      'มือขวา', 'นิ้วมือขวา'
-    ]
-  ),
-  (
-    'แขนซ้าย',
-    [
-      'ไหล่ซ้าย', 'ต้นแขนซ้าย', 'ข้อศอกซ้าย', 'ปลายแขนซ้าย', 'ข้อมือซ้าย', //
-      'มือซ้าย', 'นิ้วมือซ้าย'
-    ]
-  ),
-  (
-    'ขาขวา',
-    [
-      'สะโพกขวา', 'ต้นขาขวา', 'เข่าขวา', 'หน้าแข้งขวา', 'น่องขวา', //
-      'ข้อเท้าขวา', 'เท้าขวา', 'นิ้วเท้าขวา'
-    ]
-  ),
-  (
-    'ขาซ้าย',
-    [
-      'สะโพกซ้าย', 'ต้นขาซ้าย', 'เข่าซ้าย', 'หน้าแข้งซ้าย', 'น่องซ้าย', //
-      'ข้อเท้าซ้าย', 'เท้าซ้าย', 'นิ้วเท้าซ้าย'
-    ]
-  ),
-];
-
 /// วันเวลาที่ทำหัตถการ (null = ยังไม่ระบุ ใช้เวลาตอนเปิดหน้า)
 DateTime? _procAt;
 
@@ -148,6 +100,19 @@ const String _procListKey = 'หัตถการ - รายการ';
 /// กำลังเลือกบริเวณที่ทำหัตถการบนหุ่น 3D (แผง workflow หุบชั่วคราวให้เห็นหุ่น)
 /// = (ขั้น, หน้าในขั้น) ที่จะกลับไปเมื่อเลือกเสร็จ/ยกเลิก · null = ไม่ได้เลือกอยู่
 (int, int)? _procSitePick;
+
+/// ชั้น studio 3D เปิดเป็นตัวเลือกบริเวณที่ทำหัตถการ (แทนหน้าวาดภาพ PE)
+/// _studioSiteNext = ตั้งก่อนเปิด · _peOpenStudio ย้ายมาเป็น _studioSite (เปิด PE ปกติ = null)
+void Function(String site, Uint8List? shot, Rect? crop)? _studioSite;
+void Function(String site, Uint8List? shot, Rect? crop)? _studioSiteNext;
+
+/// ภาพตำแหน่งจากหุ่น 3D (ซูม + เอียง + ระบายบริเวณ) ถ่ายตอนกด "ใช้บริเวณนี้"
+/// key = 'HN|ชื่อบริเวณ' (หุ่นของผู้ป่วยคนเดียวกัน บริเวณเดียวกัน = ภาพเดียวกัน) · ใช้เป็นภาพย่อในการ์ดหัตถการ
+/// ค่า = (ภาพทั้งเฟรม, กรอบครอบบริเวณที่ระบาย แบบสัดส่วน 0–1 ของภาพ · null = ทั้งภาพ)
+final Map<String, (Uint8List, Rect?)> _procShots = {};
+
+/// บริเวณที่เลือกไว้ตอนเปิด (ชื่อไทย) ไว้ระบายบนหุ่นให้เห็นตั้งแต่แรก
+String? _studioSiteCur;
 
 /// หน้าย่อยแก้หัตถการ: null = หน้ารายการ · -1 = เพิ่มใหม่ · n = แก้รายการที่ n
 int? _procEdit;
@@ -324,6 +289,11 @@ extension _FeaturesWorkflowProcPart on _ErFlowHomeWidgetState {
     }
     final me = ErSession.instance.user;
     if (f.containsKey(_procByLabel) || me == null) return;
+    // พยาบาลในเมนูของแพทย์: ผู้สั่งเริ่มต้น = แพทย์ที่เลือกตอนเข้าเมนู (แบบแพทย์ที่ได้ชื่อตัวเอง)
+    if (ErSession.instance.isNurse) {
+      if (_soOrderBy[_caseP().hn] case final d?) f[_procByLabel] = d;
+      return;
+    }
     if (ErSession.instance.role != ErRole.doctor) return;
     // ใช้ชื่อตาม master er_doctor (จับคู่ด้วยชื่อต้น) ให้ตรงกับรายการในตัวเลือก
     final p = me.name.split(' ');
@@ -493,7 +463,8 @@ extension _FeaturesWorkflowProcPart on _ErFlowHomeWidgetState {
       for (final it in _procMaster('er_icd9cm')) it.code: it.name
     };
     final me = ErSession.instance.user;
-    String? by;
+    // พยาบาลในเมนูของแพทย์: ผู้สั่ง = แพทย์ที่เลือกตอนเข้าเมนู
+    String? by = ErSession.instance.isNurse ? _soOrderBy[_caseP().hn] : null;
     if (me != null && ErSession.instance.role == ErRole.doctor) {
       final p = me.name.split(' ');
       final first = p.length > 1 ? p[1] : me.name;
@@ -607,6 +578,7 @@ extension _FeaturesWorkflowProcPart on _ErFlowHomeWidgetState {
   /// หน้ารายการหัตถการ (design language เดียวกับการ์ด Diagnosis Text):
   /// การ์ดหัว + คำอธิบาย · แผ่นปุ่มลัด เพิ่ม | Order set · แถวรายการ (ชื่อ · ผู้ทำ เวลา · รหัส ICD9 ไม่มีเลขลำดับ)
   Widget _procListPage() {
+    if (_ptPhone) return _procListPhone();
     final items = _procItems();
     final codes = _icd9Codes;
     return ListView(
@@ -655,6 +627,256 @@ extension _FeaturesWorkflowProcPart on _ErFlowHomeWidgetState {
     );
   }
 
+  /// มือถือ: แบบเดียวกับหน้า HPI มือถือ (_hpiPhone)
+  /// ว่าง = หัวข้อกลาง + คำอธิบาย + ปุ่มหลักน้ำเงินเต็มกว้าง "เพิ่มหัตถการ" + pill เลือกเทมเพลต
+  /// มีรายการ = แถวรายการบนพื้นเทาอ่อน + pill เพิ่มหัตถการ | เลือกเทมเพลต
+  Widget _procListPhone() {
+    final items = _procItems();
+    return SingleChildScrollView(
+      key: const ValueKey('proc-list'),
+      // มีรายการ: หัวข้อชิด hero (ผู้ใช้ 2026-12-14 "gap y" hero ↔ หัวข้อ) · ว่าง: เว้นบนตามเดิม
+      padding: EdgeInsets.fromLTRB(
+          0.0, items.isEmpty ? 12.0 : 0.0, 0.0, _wfFootH + 16.0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (items.isEmpty)
+          _ptEmptyStep(
+            title: 'หัตถการที่ทำ',
+            sub: 'ลงได้หลายรายการ หรือเลือกจากเทมเพลต',
+            primary: (Icons.add_rounded, 'เพิ่มหัตถการ', () => _procOpen(null)),
+            more: [
+              (Icons.post_add_rounded, 'เลือกเทมเพลต', _procPickOrderSet),
+            ],
+          )
+        else ...[
+          // หัวข้อก่อนรายการ แบบหัวข้อกลุ่มในหน้าเพิ่มหัตถการ (ผู้ใช้ 2026-12-14 "เพิ่ม title ก่อน list")
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 8.0),
+            child: Text('หัตถการที่ทำ',
+                style: _t(16.0, color: _inkTitle, weight: FontWeight.w700)),
+          ),
+          for (final (i, m) in items.indexed) _procCardPhone(i, m),
+          // ปุ่มเพิ่ม/เลือกเทมเพลต = แถบค้างบนใต้ hero (_ptStickyPills) ผู้ใช้ 2026-12-15
+        ],
+      ]),
+    );
+  }
+
+  /// การ์ดหัตถการบนมือถือ (ผู้ใช้ 2026-12-14 "แสดงผู้สั่งผู้ทำ แสดงรูปตำแหน่ง ขอ creativity")
+  /// บน: ภาพตำแหน่งจากหุ่น 3D (ถ่ายตอนเลือกบริเวณ) | ชื่อไทย · ชื่ออังกฤษ · บริเวณ · วันที่ทำ
+  /// ล่าง: ผู้สั่ง | ผู้ทำ สองคอลัมน์ในแถวเดียว (ป้ายบน ค่าล่าง ไม่มีรูปหน้า)
+  /// การ์ดขาวเส้นขอบบาง · แตะ = แก้รายการ
+  /// onTap = แตะการ์ด (หน้าสรุปส่งมาเพื่อกลับไปหน้าแก้ · ไม่ส่ง = เปิดหน้าแก้รายการนี้)
+  Widget _procCardPhone(int i, Map<String, String> m, {VoidCallback? onTap}) {
+    final name = m['proc'] ?? '-';
+    final th = name.split(' (').first;
+    final en = RegExp(r'\(([^)]*)\)').firstMatch(name)?.group(1);
+    final site = m['site'];
+    final shot = site == null ? null : _procShots['${_case.hn}|$site'];
+    List<String> ppl(String k) => [
+          for (final x in (m[k] ?? '').split('\n'))
+            if (x.trim().isNotEmpty) x.trim()
+        ];
+    final by = ppl('by');
+    final doers = [...ppl('doer'), ...ppl('assist')];
+    // ผู้สั่ง | ผู้ทำ = คอลัมน์เรียงในแถวเดียว ป้ายบน ค่าล่าง ไม่มีรูปหน้า (วันที่ทำอยู่ใต้ตำแหน่ง)
+    // (ผู้ใช้ 2026-12-14 "เปลี่ยนจาก row เป็น column และเรียงต่อกันในแถวเดียว" / "เอารูปออก")
+    // ไอคอนนำหน้า = ไอคอนเมนูรางเดียวกับแท็บเล็ต (ผู้ใช้ 2026-12-14 "ไอคอนผู้ทำผู้สั่ง"):
+    // ผู้สั่ง = คำสั่งแพทย์ · ผู้ทำ = หมวกพยาบาลของเมนูกิจกรรมพยาบาล
+    Widget col(String rail, String label, String? value, {String? more}) =>
+        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+          if (_solarRail[rail] case final sol?)
+            Padding(
+              padding: const EdgeInsets.only(right: 8.0),
+              // ไอคอนเส้นบางจาก Figma (หมวกพยาบาล) เพิ่มความหนามาก · Phosphor เพิ่มนิดเดียว (แบบเมนูอื่น ๆ)
+              child: _SolarIcon(rail,
+                  size:
+                      24.0, // ใหญ่ขึ้น กลางแนวตั้งของป้าย+ชื่อ (ผู้ใช้ 2026-12-14 "ไอคอนผู้สั่ง ทำ เล็กไป")
+                  stroke: 1.5,
+                  color: _blue,
+                  grow: _figmaRailIcons.contains(rail) ? 0.95 : 0.25,
+                  paths: sol.$1),
+            ),
+          Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: _t(12.0, color: _ink3)),
+              const SizedBox(height: 2.0),
+              // หลายคน = ป้าย +n ต่อท้ายชื่อในบรรทัดเดียว (ไม่กินอีกบรรทัด · ผู้ใช้ 2026-12-14)
+              Row(children: [
+                Flexible(
+                  child: Text(value ?? 'ยังไม่ระบุ',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          _t(13.5, color: value == null ? _ink3 : _inkTitle)),
+                ),
+                if (more != null) ...[
+                  const SizedBox(width: 4.0),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 6.0, vertical: 1.0),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F3F4),
+                      borderRadius: BorderRadius.circular(100.0),
+                    ),
+                    child: Text(more,
+                        style:
+                            _num(11.5, color: _ink2, weight: FontWeight.w600)),
+                  ),
+                ],
+              ]),
+            ]),
+          ),
+        ]);
+    String? first(List<String> xs) =>
+        xs.isEmpty ? null : _procPersonName(xs.first);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8.0),
+      child: _Press(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap ?? () => _procOpen(i),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12.0, 12.0, 8.0, 8.0),
+            decoration: BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.circular(16.0),
+              border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+            ),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    // ภาพตำแหน่ง: ภาพหุ่นตอนเลือกบริเวณ · ยังไม่มีภาพ = ไอคอนคนจาง
+                    // บนการ์ดขาว: กรอบเทาอ่อน + เส้นบาง ให้ขอบภาพ (พื้นขาว) แยกจากการ์ด
+                    Container(
+                      width: 72.0,
+                      height: 72.0,
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF1F3F4),
+                        borderRadius: BorderRadius.circular(12.0),
+                        border: Border.all(
+                            color: const Color(0xFFDADCE0), width: 0.5),
+                      ),
+                      child: shot != null
+                          ? _procShotThumb(shot.$1, shot.$2, 72.0)
+                          : Icon(Icons.accessibility_new_rounded,
+                              size: 32.0,
+                              color: site == null
+                                  ? _g5
+                                  : _blue.withValues(alpha: 0.6)),
+                    ),
+                    const SizedBox(width: 12.0),
+                    Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // ไม่แสดงรหัส ICD-9 บนการ์ด (ผู้ใช้ 2026-12-14 "เอารหัส icd ออก") ดูได้ในหน้าแก้
+                            Text(th,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: _t(15.5,
+                                    color: _inkTitle, weight: FontWeight.w600)),
+                            if (en != null)
+                              Text(en,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _t(12.5, color: _ink3)),
+                            const SizedBox(height: 6.0),
+                            Row(children: [
+                              // ไอคอนเส้นชุดเดียวกับนาฬิกาด้านล่าง (ผู้ใช้ 2026-12-14 "icon style inconsistency")
+                              Icon(Icons.location_on_outlined,
+                                  size: 14.0,
+                                  color: site == null ? _g5 : _blue),
+                              const SizedBox(width: 2.0),
+                              Flexible(
+                                child: Text(site ?? 'ยังไม่ระบุบริเวณ',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: _t(12.5,
+                                        color: site == null ? _ink3 : _ink2)),
+                              ),
+                            ]),
+                            // วันที่ทำ ใต้ตำแหน่ง (ผู้ใช้ 2026-12-14)
+                            if (m['at'] case final at?) ...[
+                              const SizedBox(height: 2.0),
+                              Row(children: [
+                                const Icon(Icons.schedule_rounded,
+                                    size: 14.0, color: _blue),
+                                const SizedBox(width: 2.0),
+                                Flexible(
+                                  child: Text(at,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: _t(12.5, color: _ink2)),
+                                ),
+                              ]),
+                            ],
+                          ]),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.only(top: 2.0),
+                      child: Icon(Icons.chevron_right_rounded,
+                          size: 20.0, color: _ink3),
+                    ),
+                  ]),
+                  const SizedBox(height: 10.0),
+                  const Divider(height: 1.0, thickness: 0.5, color: _line),
+                  const SizedBox(height: 6.0),
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(child: col('คำสั่งแพทย์', 'ผู้สั่ง', first(by))),
+                    const SizedBox(width: 8.0),
+                    Expanded(
+                        child: col('กิจกรรมพยาบาล', 'ผู้ทำ', first(doers),
+                            more: doers.length > 1
+                                ? '+${doers.length - 1}'
+                                : null)),
+                  ]),
+                  // รายละเอียดที่บันทึกไว้ (ถ้ามี) ใต้ผู้สั่ง/ผู้ทำ
+                  if ((m['note'] ?? '').trim().isNotEmpty) ...[
+                    const SizedBox(height: 8.0),
+                    Text('รายละเอียด', style: _t(12.0, color: _ink3)),
+                    const SizedBox(height: 2.0),
+                    Text(m['note']!.trim(),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: _t(13.5, color: _inkTitle)),
+                  ],
+                  const SizedBox(height: 4.0),
+                ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// ภาพย่อตำแหน่ง: แสดงเฉพาะกรอบรอบบริเวณที่ระบาย (crop สัดส่วน 0–1) · null = ทั้งภาพแบบ cover
+  Widget _procShotThumb(Uint8List bytes, Rect? crop, double size) {
+    if (crop == null || crop.width <= 0.0 || crop.height <= 0.0) {
+      return Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true);
+    }
+    final dw = size / crop.width, dh = size / crop.height;
+    return ClipRect(
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Stack(clipBehavior: Clip.hardEdge, children: [
+          Positioned(
+            left: -crop.left * dw,
+            top: -crop.top * dh,
+            width: dw,
+            height: dh,
+            child: Image.memory(bytes,
+                fit: BoxFit.fill,
+                gaplessPlayback: true,
+                filterQuality: FilterQuality.medium),
+          ),
+        ]),
+      ),
+    );
+  }
+
   /// หน้าย่อยแก้หัตถการ (design language เดียวกับหน้าแก้รหัส ICD-10):
   /// การ์ดขาวขอบเทา มุม 16 · หัวการ์ด 16 หนา · แถวแบบรายการ (ชื่อซ้าย ค่าขวา ลูกศร)
   /// รายละเอียด = ช่องพิมพ์พื้นเทาอ่อนแบบหน้าแก้ Diagnosis Text · ลบ = ปุ่ม tonal แดงจาง
@@ -670,33 +892,197 @@ extension _FeaturesWorkflowProcPart on _ErFlowHomeWidgetState {
       for (final d in (f[_procDoerLabel] ?? '').split('\n'))
         if (d.trim().isNotEmpty) d.trim()
     ];
-    Widget card(String title, List<Widget> kids, {Widget? action}) => Container(
-          margin: const EdgeInsets.only(bottom: 12.0),
-          padding: const EdgeInsets.fromLTRB(8.0, 14.0, 8.0, 6.0),
-          decoration: BoxDecoration(
-            color: _panel,
-            borderRadius: BorderRadius.circular(16.0),
-            border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
-          ),
+    // มือถือ: โครงเดียวกับหน้า Diagnosis Text (Figma 1722:2 · ผู้ใช้ 2026-12-15 "ทำให้เหมือน Diagnosis Text")
+    // หัวข้อ + ช่องพื้นเทาอ่อนแยกทีละช่อง (ป้ายซ้าย ค่าขวา ค่ายาวขึ้นบรรทัดใต้ป้าย) · ปุ่มลบแดงไม่มีพื้น
+    if (_ptPhone) {
+      Widget title(String t) => Padding(
+            padding: const EdgeInsets.only(bottom: 8.0),
+            child: Text(t,
+                style: _t(16.0, color: _inkTitle, weight: FontWeight.w600)),
+          );
+      Widget gap(Widget w) =>
+          Padding(padding: const EdgeInsets.only(bottom: 8.0), child: w);
+      // ช่องคน: รูปหน้า + ชื่อชิดขวา + บรรทัดรอง (บทบาท หรือ และอีก n คน)
+      Widget person(String label, String? name, String placeholder,
+              {String? sub, Widget? faces, required VoidCallback onTap}) =>
+          _phBox(
+              Row(children: [
+                Text(label,
+                    style: _t(14.0, color: _ink2, weight: FontWeight.w500)),
+                const SizedBox(width: 12.0),
+                Expanded(
+                  child:
+                      Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                    if (faces != null) ...[
+                      faces,
+                      const SizedBox(width: 10.0),
+                    ],
+                    Flexible(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(name ?? placeholder,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.right,
+                                style: _t(14.0,
+                                    color: name == null ? _ink3 : _inkTitle)),
+                            if (sub != null && sub.isNotEmpty)
+                              Text(sub,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _t(12.0,
+                                      color: _ink3, weight: FontWeight.w500)),
+                          ]),
+                    ),
+                  ]),
+                ),
+              ]),
+              onTap);
+      final note = f[_procNoteLabel];
+      return ListView(
+        key: ValueKey('proc-edit-$_procEdit'),
+        // บน 0: ช่องเนื้อหาเว้นใต้ hero ให้ 16 แล้ว (ระยะเดียวกันทุกหน้า) · ท้ายเว้นพ้นจุดบอกหน้า + footer
+        padding: EdgeInsets.fromLTRB(0.0, 0.0, 0.0, _wfFootH + 48.0),
+        children: [
+          // หลายช่องในหัวข้อเดียว = การ์ดเดียว คั่นเส้นบาง (ผู้ใช้ 2026-12-15)
+          title('หัตถการ'),
+          _phGroup([
+            _phFieldBox('ชื่อหัตถการ', proc, () => _procFlow(0)),
+            _phFieldBox(
+                'ICD-9-CM',
+                icd == null ? null : [if (code != null) code, icd].join('  '),
+                () => _procFlow(1)),
+            _phFieldBox('บริเวณที่ทำ', f[_procSiteLabel], _procPickSite),
+            _phFieldBox('วันที่ทำ', f[_procAtLabel], _procPickAt),
+          ]),
+          const SizedBox(height: 20.0),
+          title('ผู้ดูแลหัตถการ'),
+          _phGroup([
+            // ว่าง = "ระบุข้อมูล" แบบช่องอื่นในหน้า
+            person('ผู้สั่ง', f[_procByLabel], 'ระบุข้อมูล',
+                faces: f[_procByLabel] == null
+                    ? null
+                    : _procFaces([f[_procByLabel]!]),
+                onTap: () => _procFlow(2)),
+            person('ผู้ทำ', doers.isEmpty ? null : _procPersonName(doers.first),
+                'ระบุข้อมูล',
+                sub: doers.length > 1
+                    ? 'และอีก ${doers.length - 1} คน'
+                    : doers.isEmpty
+                        ? null
+                        : _procPersonRole(doers.first),
+                faces: doers.isEmpty ? null : _procFaces(doers),
+                onTap: () => _procFlow(3)),
+            if (assists.isNotEmpty)
+              person('ผู้ช่วย', _procPersonName(assists.first), '',
+                  sub: assists.length > 1
+                      ? 'และอีก ${assists.length - 1} คน'
+                      : _procPersonRole(assists.first),
+                  faces: _procFaces(assists),
+                  onTap: () => _procFlow(3)),
+          ]),
+          const SizedBox(height: 20.0),
+          title('รายละเอียด'),
+          gap(_phFieldBox('รายละเอียดหัตถการ', note, () async {
+            final v = await _ptQuickInput(
+                note ?? '', 'เช่น ทำแผลอุบัติเหตุบริเวณหัวเข่า');
+            if (v == null || !mounted) return;
+            final t = v.trim();
+            setState(() {
+              if (t.isEmpty) {
+                f.remove(_procNoteLabel);
+              } else {
+                f[_procNoteLabel] = t;
+              }
+              _inlineCtl['$_speechStep|$_procNoteLabel']?.text = t;
+            });
+          })),
+          // แก้รายการเดิม: ปุ่มลบแบบหน้า Diagnosis Text (แดง ไม่มีพื้น ตัวเล็ก) · แตะแล้วยืนยันก่อน
+          if (_procEdit! >= 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 16.0),
+              child: TextButton.icon(
+                onPressed: () => _procDelete(_procEdit!),
+                style: TextButton.styleFrom(
+                  foregroundColor: _red,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16.0)),
+                  minimumSize: const Size(double.infinity, 40.0),
+                ),
+                icon: const Icon(Icons.delete_outline_rounded, size: 16.0),
+                label: Text('ลบหัตถการนี้',
+                    style: _t(13.0, color: _red, weight: FontWeight.w500)),
+              ),
+            ),
+        ],
+      );
+    }
+    final ph = _ptPhone;
+    // มือถือ: หัวข้อนอกกล่อง · แถวอยู่ในกล่องขาวเส้นขอบบาง
+    // (ผู้ใช้ 2026-12-14 "ใส่ surface" แล้ว "ไม่ชอบสี surface" → ขาว + เส้นขอบบาง เฉพาะหน้าหัตถการ)
+    Widget phoneCard(String title, List<Widget> kids) => Padding(
+          padding: const EdgeInsets.only(bottom: 16.0),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 4.0),
-              child: Row(children: [
-                Expanded(
-                  child: Text(title,
-                      style:
-                          _t(16.0, color: _inkTitle, weight: FontWeight.w700)),
-                ),
-                if (action != null) action,
-              ]),
+              // หัวข้อกลุ่มแรกชิด hero (ช่องเนื้อหาเว้นบนให้แล้ว) · กลุ่มถัดไปห่างด้วยขอบล่างกลุ่มก่อน
+              padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 8.0),
+              child: Text(title,
+                  style: _t(16.0, color: _inkTitle, weight: FontWeight.w700)),
             ),
-            ...kids,
+            Container(
+              padding: const EdgeInsets.fromLTRB(8.0, 2.0, 8.0, 2.0),
+              decoration: BoxDecoration(
+                color: _panel,
+                borderRadius: BorderRadius.circular(16.0),
+                border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+              ),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: kids),
+            ),
           ]),
         );
+    Widget card(String title, List<Widget> kids, {Widget? action}) =>
+        ph && action == null
+            ? phoneCard(title, kids)
+            : Container(
+                margin: EdgeInsets.only(bottom: ph ? 16.0 : 12.0),
+                padding: ph
+                    ? const EdgeInsets.fromLTRB(0.0, 8.0, 0.0, 0.0)
+                    : const EdgeInsets.fromLTRB(8.0, 14.0, 8.0, 6.0),
+                decoration: ph
+                    ? null
+                    : BoxDecoration(
+                        color: _panel,
+                        borderRadius: BorderRadius.circular(16.0),
+                        border: Border.all(
+                            color: const Color(0xFFDADCE0), width: 0.5),
+                      ),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 4.0),
+                        child: Row(children: [
+                          Expanded(
+                            child: Text(title,
+                                style: _t(16.0,
+                                    color: _inkTitle, weight: FontWeight.w700)),
+                          ),
+                          if (action != null) action,
+                        ]),
+                      ),
+                      ...kids,
+                    ]),
+              );
     return ListView(
       key: ValueKey('proc-edit-$_procEdit'),
-      padding: const EdgeInsets.fromLTRB(0.0, 0.0, 4.0, 96.0),
+      // มือถือ: เว้นท้ายพ้นจุดบอกหน้า + footer ไม่ให้ทับช่องรายละเอียด
+      padding: EdgeInsets.fromLTRB(
+          0.0, 0.0, ph ? 0.0 : 4.0, ph ? _wfFootH + 48.0 : 96.0),
       children: [
         card('หัตถการ', [
           _procRow('ชื่อหัตถการ', proc,
@@ -741,28 +1127,46 @@ extension _FeaturesWorkflowProcPart on _ErFlowHomeWidgetState {
         ]),
         // รายละเอียด: ไม่มีการ์ดครอบ · หัวข้อ + ช่องพิมพ์ตรง ๆ (แบบหน้าแก้ Diagnosis Text)
         Padding(
-          padding: const EdgeInsets.fromLTRB(4.0, 4.0, 0.0, 8.0),
+          // มือถือ: ตรงกับหัวข้อการ์ด (ขอบ 8)
+          padding: EdgeInsets.fromLTRB(ph ? 8.0 : 4.0, 4.0, 0.0, 8.0),
           child: Text('รายละเอียด',
               style: _t(16.0, color: _inkTitle, weight: FontWeight.w700)),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4.0, 0.0, 0.0, 16.0),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 96.0),
-            padding: const EdgeInsets.fromLTRB(14.0, 12.0, 14.0, 12.0),
-            decoration: BoxDecoration(
-              color: _panelSoft,
-              borderRadius: BorderRadius.circular(12.0),
-              border: Border.all(color: _line, width: 0.5),
+        if (ph)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16.0),
+            child: _ptQuickField(
+                f[_procNoteLabel],
+                'เช่น ทำแผลอุบัติเหตุบริเวณหัวเข่า',
+                'รายละเอียดหัตถการ',
+                (v) => setState(() {
+                      if (v.isEmpty) {
+                        f.remove(_procNoteLabel);
+                      } else {
+                        f[_procNoteLabel] = v;
+                      }
+                      _inlineCtl['$_speechStep|$_procNoteLabel']?.text = v;
+                    })),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4.0, 0.0, 0.0, 16.0),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 96.0),
+              padding: const EdgeInsets.fromLTRB(14.0, 12.0, 14.0, 12.0),
+              decoration: BoxDecoration(
+                color: _panelSoft,
+                borderRadius: BorderRadius.circular(12.0),
+                border: Border.all(color: _line, width: 0.5),
+              ),
+              child: _inlineInput(_procNoteLabel, f[_procNoteLabel],
+                  hint: 'เช่น ทำแผลอุบัติเหตุบริเวณหัวเข่า',
+                  maxLines: 8,
+                  style: _t(15.0,
+                      color: _inkTitle, weight: FontWeight.w500, height: 1.45),
+                  hintStyle: _t(14.0, color: _ink3)),
             ),
-            child: _inlineInput(_procNoteLabel, f[_procNoteLabel],
-                hint: 'เช่น ทำแผลอุบัติเหตุบริเวณหัวเข่า',
-                maxLines: 8,
-                style: _t(15.0,
-                    color: _inkTitle, weight: FontWeight.w500, height: 1.45),
-                hintStyle: _t(14.0, color: _ink3)),
           ),
-        ),
         // แก้รายการเดิม: ปุ่มลบ (tonal แดงจาง เต็มกว้าง แบบหน้าย่อยวินิจฉัย)
         if (_procEdit! >= 0)
           TextButton.icon(
@@ -786,8 +1190,17 @@ extension _FeaturesWorkflowProcPart on _ErFlowHomeWidgetState {
   /// แตะบนหุ่น = ได้ชื่อส่วนของร่างกาย (ชุดเดียวกับตำแหน่งแผล) แล้วกลับมาหน้าแก้หัตถการเดิม
   void _procPickSite() {
     HapticFeedback.selectionClick();
-    setState(() => _procSitePick = (_speechStep, _uiIdx));
-    _closeSpeech();
+    // ชั้น studio 3D ของภาพตรวจร่างกาย (หุ่นลายเส้น เส้นแบ่งบริเวณ ระบายบริเวณที่แตะ) ทั้งแท็บเล็ตและมือถือ
+    // ไม่หุบแผง workflow: เลือกเสร็จกลับมาหน้าเดิมทันที · ชื่อบริเวณชุด CIS เดียวกันทุกเครื่อง
+    // (ผู้ใช้ 2026-12-14 "usablity ต่ำ" / "ทำออกมาเหมือนไม่คิด" / มือถือ "ทำเลย")
+    final step = _speechStep;
+    _studioSiteCur = _filled[step][_procSiteLabel];
+    final hn = _case.hn;
+    _studioSiteNext = (v, shot, crop) => setState(() {
+          _filled[step][_procSiteLabel] = v;
+          if (shot != null) _procShots['$hn|$v'] = (shot, crop);
+        });
+    _peOpenStudio();
   }
 
   /// จบการเลือกบนหุ่น: where = บริเวณที่เลือก (null = ยกเลิก) · กางแผงกลับที่หน้าเดิม
@@ -799,125 +1212,6 @@ extension _FeaturesWorkflowProcPart on _ErFlowHomeWidgetState {
     _openSpeech(step: p.$1);
     setState(() => _uiIdx = p.$2);
   }
-
-  /// bottom sheet เลือกบริเวณที่ทำหัตถการ: ซ้าย = รายการบริเวณ (แบ่งตามส่วนของร่างกาย)
-  /// ขวา = ช่องมองทะลุ (ไม่ทาสี ไม่รับแตะ) เห็นหุ่น 3D ตัวเดิมของหน้า แตะบนหุ่นได้ตรง ๆ
-  /// ไม่สร้าง WebView ตัวที่สอง · ไม่ใช้ Opacity ทับ WebView (เลื่อนขึ้นอย่างเดียว)
-  Widget _procSiteSheet() => LayoutBuilder(builder: (context, box) {
-        final w = box.maxWidth, h = box.maxHeight;
-        // แผ่น: ชิดล่าง ชิดขวา · ช่องหุ่น = ตำแหน่งหุ่นบนหน้า (ระหว่างแผงซ้ายกับรางขวา)
-        // ช่องหุ่นเริ่มใกล้ขอบบนแผ่น (ไม่ตัดศีรษะหุ่น) · ขวาเว้นรางขั้นงาน (ไม่ให้รางโผล่ในช่อง)
-        final sheet = Rect.fromLTRB(math.max(24.0, w * 0.3), 20.0, w, h);
-        final hole = Rect.fromLTRB(
-            math.max(sheet.left + 300.0, _clySceneXTarget + 8.0),
-            sheet.top + 12.0,
-            w - 104.0,
-            h - 16.0);
-        final cur = _filled[_procSitePick!.$1][_procSiteLabel];
-        void cancel() => _procSiteDone(null);
-        // ตัวกันแตะ: นอกแผ่น = ยกเลิก · ในแผ่น (นอกช่องหุ่น) = ไม่ทะลุไปหน้าข้างหลัง
-        Widget block(Rect r, [VoidCallback? onTap]) => Positioned.fromRect(
-            rect: r,
-            child: GestureDetector(
-                behavior: HitTestBehavior.opaque, onTap: onTap ?? () {}));
-        return TweenAnimationBuilder<double>(
-          tween: Tween(begin: 1.0, end: 0.0),
-          duration: const Duration(milliseconds: 320),
-          curve: Curves.easeOutCubic,
-          builder: (context, t, child) => Transform.translate(
-              offset: Offset(0.0, t * (h - sheet.top)), child: child),
-          child: Stack(children: [
-            Positioned.fill(
-              child: IgnorePointer(
-                  child: CustomPaint(painter: _HoleSheetPainter(sheet, hole))),
-            ),
-            block(Rect.fromLTRB(0.0, 0.0, w, sheet.top), cancel),
-            block(Rect.fromLTRB(0.0, sheet.top, sheet.left, h), cancel),
-            block(Rect.fromLTRB(sheet.left, sheet.top, w, hole.top)),
-            block(Rect.fromLTRB(sheet.left, hole.top, hole.left, h)),
-            block(Rect.fromLTRB(hole.right, hole.top, w, h)),
-            block(Rect.fromLTRB(hole.left, hole.bottom, hole.right, h)),
-            // หัวแผ่น: ชื่อ + คำแนะนำ · ปิด
-            Positioned(
-              left: sheet.left + 24.0,
-              right: w - hole.left + 8.0,
-              top: sheet.top + 16.0,
-              height: 48.0,
-              child: Row(children: [
-                Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text('บริเวณที่ทำหัตถการ',
-                            style: _t(20.0,
-                                color: _inkTitle, weight: FontWeight.w700)),
-                        Text('แตะบนหุ่น หรือเลือกจากรายการ',
-                            style: _t(13.0,
-                                color: _ink2, weight: FontWeight.w500)),
-                      ]),
-                ),
-                IconButton(
-                  onPressed: cancel,
-                  icon: const Icon(Icons.close_rounded,
-                      size: 24.0, color: _inkTitle),
-                ),
-              ]),
-            ),
-            // รายการบริเวณ (ทางสำรองของการแตะหุ่น + จุดย่อยที่หุ่นแยกไม่ได้)
-            Positioned(
-              left: sheet.left + 12.0,
-              top: sheet.top + 72.0,
-              width: hole.left - sheet.left - 24.0,
-              bottom: 0.0,
-              child: ListView(
-                padding: const EdgeInsets.only(bottom: 24.0),
-                children: [
-                  for (final (group, items) in _procSites) ...[
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12.0, 14.0, 12.0, 4.0),
-                      child: Text(group,
-                          style:
-                              _t(12.5, color: _ink3, weight: FontWeight.w600)),
-                    ),
-                    for (final it in items)
-                      InkWell(
-                        borderRadius: BorderRadius.circular(12.0),
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          _procSiteDone(it);
-                        },
-                        child: Container(
-                          height: 44.0,
-                          padding: const EdgeInsets.symmetric(horizontal: 12.0),
-                          decoration: BoxDecoration(
-                            color: it == cur
-                                ? const Color(0xFFE2EAF8)
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(12.0),
-                          ),
-                          child: Row(children: [
-                            Expanded(
-                              child: Text(it,
-                                  style: _t(14.5,
-                                      color: it == cur ? _blue : _inkTitle,
-                                      weight: it == cur
-                                          ? FontWeight.w700
-                                          : FontWeight.w500)),
-                            ),
-                            if (it == cur)
-                              const Icon(Icons.check_rounded,
-                                  size: 18.0, color: _blue),
-                          ]),
-                        ),
-                      ),
-                  ],
-                ],
-              ),
-            ),
-          ]),
-        );
-      });
 
   /// เลือกชื่อหัตถการแบบ filter bottom sheet ชุดเดียวกับเทมเพลต HPI / PE
   Future<void> _procPickSheet() async {
@@ -967,9 +1261,9 @@ extension _FeaturesWorkflowProcPart on _ErFlowHomeWidgetState {
       onPick: (o) => picked = o,
     );
     if (picked == null || !mounted) return;
+    // รหัส ICD-9-CM เติมให้ตามหัตถการ (_autoIcd9) · ไม่เปิด sheet รหัสต่ออัตโนมัติ
+    // (ผู้ใช้ 2026-12-14 "หลังเลือกหัตถการแล้วมันเด้งปิดเปิดเอง ผู้ใช้งงแน่") แก้รหัสได้ที่แถว ICD-9-CM
     _applyPick(_procLabel, picked!);
-    // ต่อขั้น ICD-9-CM (รหัสเติมตามหัตถการ)
-    await _procFlow(1);
   }
 
   /// เลือกรหัส ICD-9-CM แบบ filter bottom sheet: หมวดแนะนำ (รหัสของหัตถการที่เลือก) +
@@ -996,9 +1290,8 @@ extension _FeaturesWorkflowProcPart on _ErFlowHomeWidgetState {
       onPick: (o) => picked = o,
     );
     if (picked == null || !mounted) return;
+    // เลือกแล้วปิด ไม่เด้งไป sheet ผู้สั่ง/ผู้ทำต่อ (แตะแถวนั้นเอง)
     _applyPick(_icd9Label, picked!);
-    // ต่อผู้สั่ง/ผู้ทำ ใน sheet เดิม
-    await _procFlow(2);
   }
 
   /// หมวดของ filter sheet ICD-9-CM (ใช้ทั้งขั้นหัตถการและข้อมูลเพิ่มเติมของขั้นวินิจฉัย)
@@ -1052,7 +1345,7 @@ extension _FeaturesWorkflowProcPart on _ErFlowHomeWidgetState {
   /// เริ่มจากแถวที่แตะ · ถัดไป = ช่องที่ยังว่าง
   Future<void> _procFlow(int from) {
     // ชื่อหัตถการ = filter bottom sheet (หมวดซ้ายตามกลุ่มใน master · ค้นหา + รายการขวา)
-    // เลือกแล้วไปต่อขั้น ICD-9-CM ใน sheet เดิม
+    // เลือกแล้วปิด (ICD-9-CM เติมให้ตามหัตถการ)
     if (from == 0) return _procPickSheet();
     if (from == 1) return _icd9PickSheet();
     final f = _filled[_speechStep];
@@ -1207,33 +1500,492 @@ extension _FeaturesWorkflowProcPart on _ErFlowHomeWidgetState {
       ]);
 }
 
-/// พื้น bottom sheet ที่เจาะช่อง: ฉากหลังมืดจางนอกแผ่น + แผ่นขาวมุมบนโค้ง เว้นช่อง [hole] ไว้ไม่ทาสี
-class _HoleSheetPainter extends CustomPainter {
-  const _HoleSheetPainter(this.sheet, this.hole);
-  final Rect sheet, hole;
+/// มือถือ: ความสูงแผงล่างของตัวเลือกบริเวณ (ไม่รวมขอบล่างจอ) · ชั้น studio เว้นพื้นที่หุ่นตามนี้
+const double _sitePickPanelH = 160.0;
+
+/// ตัวเลือกบริเวณที่ทำหัตถการบนหุ่น 3D (แท็บเล็ต + มือถือ)
+/// ใช้ชั้น studio ของภาพตรวจร่างกาย: ฉาก 3D ตัวเดิม หุ่นลายเส้น + เส้นแบ่งบริเวณ (CIS)
+/// แตะบนหุ่น = ระบายบริเวณนั้น + ชื่อขึ้นแผงขวา · กด "ใช้บริเวณนี้" จึงลงช่อง (แตะพลาดแก้ได้)
+/// ไม่แสดงอาการของเคส/หมุด/กระดูก ให้เห็นแค่หุ่นกับเส้นแบ่ง
+class _SitePickStudio extends StatefulWidget {
+  const _SitePickStudio(
+      {required this.ctl,
+      required this.ready,
+      this.phone = false,
+      this.current,
+      required this.focusOf,
+      required this.onPick,
+      required this.onClose});
+  final ErRoomDrawCtl ctl;
+  final bool ready;
+
+  /// มือถือ: แถบบน (กลับ + ชื่อ) · หุ่นเต็มกว้าง · แผงล่าง (ชื่อบริเวณ + ปุ่ม) สูง _sitePickPanelH
+  final bool phone;
+
+  /// มุมกล้องตอนเลือกบริเวณ: ซูม + เอียง isometric แบบหมุดใน hero หน้ารายละเอียดเคส
+  /// back = บริเวณด้านหลัง (หันกล้องไปด้านหลัง)
+  final Map<String, Object?> Function(String region, bool back) focusOf;
+
+  /// ชื่อบริเวณที่เลือกไว้แล้ว (ไทย) · ตรงกับบริเวณบนหุ่น = ระบายไว้ตั้งแต่เปิด
+  final String? current;
+
+  /// เลือกแล้ว: ชื่อบริเวณ + ภาพฉากตอนซูมบริเวณนั้น (null = ถ่ายไม่ได้) + กรอบครอบบริเวณที่ระบาย
+  final void Function(String site, Uint8List? shot, Rect? crop) onPick;
+  final VoidCallback onClose;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final holeR = RRect.fromRectAndRadius(hole, const Radius.circular(20.0));
-    final sheetR = RRect.fromRectAndCorners(sheet,
-        topLeft: const Radius.circular(28.0),
-        topRight: const Radius.circular(28.0));
-    final sheetP = Path()..addRRect(sheetR);
-    canvas.drawPath(
-        Path.combine(PathOperation.difference,
-            Path()..addRect(Offset.zero & size), sheetP),
-        Paint()..color = const Color(0x520B1B3F));
-    canvas.drawPath(
-        Path.combine(PathOperation.difference, sheetP, Path()..addRRect(holeR)),
-        Paint()..color = Colors.white);
-    canvas.drawRRect(
-        holeR,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.5
-          ..color = const Color(0xFFDADCE0));
+  State<_SitePickStudio> createState() => _SitePickStudioState();
+}
+
+class _SitePickStudioState extends State<_SitePickStudio> {
+  ErRoomDrawCtl get _ctl => widget.ctl;
+
+  // ตัวอักษรแบบเดียวกับ studio ภาพตรวจร่างกาย (_PeStudioState._t)
+  TextStyle _t(double size,
+          {Color color = _ink, FontWeight weight = FontWeight.w500}) =>
+      TextStyle(
+          fontFamily: _fontFam,
+          fontFamilyFallback: _fontFb,
+          fontSize: size * _txtScale,
+          color: color,
+          fontWeight: _minW(weight));
+
+  /// บริเวณที่แตะ (id แบบ CIS ใน _peRegions)
+  late String? _region = _peRegions.entries
+      .where((e) => e.value.$1 == widget.current)
+      .firstOrNull
+      ?.key;
+
+  /// มุมที่หันอยู่: 0 = ด้านหน้า · 2 = ด้านหลัง (ตาม _peTurns)
+  int _turn = 0;
+
+  _PeSceneCfg _cfg() => _PeSceneCfg(
+        regionSel: _region,
+        // เครื่องมือ 'region': แตะบนผิว = ฉากบอกบริเวณ (CIS) ไม่ปักหมุดค้างบนหุ่น
+        draw: const {'tool': 'region'},
+        onRegion: (r, pt) {
+          if (!mounted || r == null || !_peRegions.containsKey(r)) return;
+          HapticFeedback.selectionClick();
+          setState(() => _region = r);
+          // เลือกแล้วซูม + เอียงไปที่บริเวณนั้น (ผู้ใช้ 2026-12-14 "เหมือนในหน้าแรกของรายละเอียดเคส")
+          _focusSel();
+        },
+      );
+
+  void _push() {
+    if (mounted && widget.ready) _peScene.value = _cfg();
+  }
+
+  /// บริเวณด้านหลัง: id ขึ้นต้นด้วย b (b-head, bul, br-arm ...) หรือกำลังดูด้านหลัง
+  bool get _back => _turn == 2 || (_region?.startsWith('b') ?? false);
+
+  void _focusSel() {
+    final r = _region;
+    if (r == null) return;
+    _ctl.focus(widget.focusOf(r, _back));
+    _snapLater(r);
+  }
+
+  /// ภาพฉากของบริเวณที่เลือก (ถ่ายหลังกล้องเข้าที่) ไว้เป็นภาพย่อในการ์ดหัตถการ
+  Uint8List? _shot;
+  String? _shotOf;
+  bool _busy = false;
+
+  void _snapLater(String r) {
+    Future.delayed(const Duration(milliseconds: 800), () async {
+      if (!mounted || _region != r) return;
+      final b = await _ctl.snapshot();
+      if (mounted && _region == r && b != null) {
+        _shot = b;
+        _shotOf = r;
+      }
+    });
+  }
+
+  /// ใช้บริเวณนี้: ยังไม่มีภาพของบริเวณนี้ = ซูมไปแล้วถ่ายก่อน (ราว 1 วินาที) แล้วค่อยลงช่อง
+  Future<void> _use(String name) async {
+    final r = _region;
+    if (r == null || _busy) return;
+    HapticFeedback.selectionClick();
+    var shot = _shotOf == r ? _shot : null;
+    if (shot == null) {
+      setState(() => _busy = true);
+      _ctl.focus(widget.focusOf(r, _back));
+      await Future.delayed(const Duration(milliseconds: 800));
+      shot = await _ctl.snapshot();
+      if (!mounted) return;
+      setState(() => _busy = false);
+    }
+    // ภาพย่อ = ครอบรอบบริเวณที่ระบายฟ้า (หาจากสีในภาพ) ไม่พึ่งมุมกล้อง
+    // (กล้องเล็งที่ข้อต่อ บริเวณจริงอยู่ขอบเฟรม · ผู้ใช้ 2026-12-14 "ภาพย่อยังไม่เห็นบริเวณที่เลือก")
+    final crop = shot == null ? null : await _regionCrop(shot);
+    if (!mounted) return;
+    widget.onPick(name, shot, crop);
+  }
+
+  /// กรอบสี่เหลี่ยมจัตุรัสรอบพิกเซลสีฟ้าของบริเวณที่ระบาย (สัดส่วน 0–1 ของภาพ)
+  /// ขนาด = ด้านยาวของบริเวณ x 2.4 (ไม่เล็กกว่า 35% ของความกว้างภาพ) · ไม่เจอสี = null (ใช้ทั้งภาพ)
+  Future<Rect?> _regionCrop(Uint8List png) async {
+    try {
+      final img = await decodeImageFromList(png);
+      final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (bd == null) return null;
+      final w = img.width, h = img.height;
+      var minX = w, minY = h, maxX = -1, maxY = -1, n = 0;
+      double sx = 0.0, sy = 0.0;
+      for (var y = 0; y < h; y += 2) {
+        for (var x = 0; x < w; x += 2) {
+          final o = (y * w + x) * 4;
+          final r = bd.getUint8(o),
+              g = bd.getUint8(o + 1),
+              b = bd.getUint8(o + 2);
+          // สีระบายฟ้าของบริเวณ: น้ำเงินเด่นกว่าแดงชัด (ตัวหุ่น/พื้นเป็นเทาเกือบเท่ากันทุกช่อง)
+          if (b > 140 && b - r > 28 && b - g > 8) {
+            n++;
+            sx += x;
+            sy += y;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (n < 12) return null;
+      final cx = sx / n, cy = sy / n;
+      final side = math.min(math.min(w, h).toDouble(),
+          math.max(math.max(maxX - minX, maxY - minY) * 2.4, w * 0.35));
+      final l = (cx - side / 2).clamp(0.0, w - side);
+      final t = (cy - side / 2).clamp(0.0, h - side);
+      return Rect.fromLTWH(l / w, t / h, side / w, side / h);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// รีเซ็ตมุมมอง: ซูมออกเห็นทั้งตัว (ด้านเดียวกับบริเวณที่เลือก) · บริเวณยังระบายไว้
+  /// ปุ่มขวาในแถบบน (ผู้ใช้ 2026-12-14 "แล้วจะซูมออกยังไง" / "ปุ่ม reset ขวาใน header ก็พอ")
+  void _whole() {
+    HapticFeedback.selectionClick();
+    _turnTo(_back ? 2 : 0);
+  }
+
+  void _turnTo(int i) {
+    setState(() => _turn = i);
+    _ctl.focus({..._peWhole, 'spin': _peTurns[i].$2});
   }
 
   @override
-  bool shouldRepaint(_HoleSheetPainter o) => o.sheet != sheet || o.hole != hole;
+  void initState() {
+    super.initState();
+    if (widget.ready) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _push();
+        _ctl.instant();
+        _region == null ? _ctl.focus(_peWhole) : _focusSel();
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _SitePickStudio old) {
+    super.didUpdateWidget(old);
+    if (widget.ready && !old.ready) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _push();
+        _region == null ? _ctl.focus(_peWhole) : _focusSel();
+      });
+    }
+  }
+
+  Widget _seg(String label, bool on, VoidCallback onTap) => _Press(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            height: 36.0,
+            padding: const EdgeInsets.symmetric(horizontal: 16.0),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? const Color(0xFFE2EAF8) : Colors.transparent,
+              borderRadius: BorderRadius.circular(100.0),
+            ),
+            child: Text(label, style: _t(13.5, color: on ? _blue : _inkTitle)),
+          ),
+        ),
+      );
+
+  Widget _hint(IconData ic, String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 14.0),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(ic, size: 20.0, color: _blue),
+          const SizedBox(width: 12.0),
+          Expanded(
+              child: Text(text,
+                  style: _t(14.0, color: _ink2).copyWith(height: 1.45))),
+        ]),
+      );
+
+  /// ปุ่มด้านหน้า/ด้านหลัง ลอยมุมซ้ายบนของพื้นที่หุ่น
+  Widget _turnSeg() => Container(
+        padding: const EdgeInsets.all(4.0),
+        decoration: BoxDecoration(
+          color: _panel,
+          borderRadius: BorderRadius.circular(100.0),
+          border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          _seg('ด้านหน้า', _turn == 0, () => _turnTo(0)),
+          _seg('ด้านหลัง', _turn == 2, () => _turnTo(2)),
+        ]),
+      );
+
+  /// ปุ่มหลัก "ใช้บริเวณนี้" (ยังไม่แตะ = จาง กดไม่ได้)
+  Widget _useBtn(String? name) => _Press(
+        radius: 100.0,
+        child: GestureDetector(
+          onTap: name == null ? null : () => _use(name),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            height: 48.0,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: name == null ? _panelSoft : _blue,
+              borderRadius: BorderRadius.circular(100.0),
+            ),
+            child: _busy
+                ? const SizedBox.square(
+                    dimension: 20.0,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2.0, color: Colors.white))
+                : Text('ใช้บริเวณนี้',
+                    style: _t(15.0, color: name == null ? _g5 : Colors.white)),
+          ),
+        ),
+      );
+
+  /// มือถือ: แถบบนแบบหน้าย่อยซ้อน (พื้นเทาอ่อน ปุ่มกลับ + ชื่อ) · หุ่นกลาง · แผงล่าง
+  /// ตัวหนังสือมือถือไม่เกิน w500
+  Widget _phone(bool shown, String? name) {
+    final pad = MediaQuery.paddingOf(context);
+    return Material(
+      type: MaterialType.transparency,
+      child: Column(children: [
+        _StudioSlide(
+          from: const Offset(0.0, -1.2),
+          child: Container(
+            height: pad.top + 64.0,
+            padding: EdgeInsets.fromLTRB(16.0, pad.top + 10.0, 16.0, 10.0),
+            decoration: const BoxDecoration(
+              color: _panelSoft,
+              border: Border(bottom: BorderSide(color: _line)),
+            ),
+            child: Row(children: [
+              _Press(
+                radius: 100.0,
+                child: GestureDetector(
+                  onTap: widget.onClose,
+                  child: Container(
+                    width: 44.0,
+                    height: 44.0,
+                    decoration: BoxDecoration(
+                      color: _panel,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                          color: const Color(0xFFDADCE0), width: 0.5),
+                    ),
+                    child: const Icon(Icons.arrow_back_rounded,
+                        size: 22.0, color: _inkTitle),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12.0),
+              Expanded(
+                child: Text('บริเวณที่ทำหัตถการ',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _t(17.0, color: _inkTitle)),
+              ),
+              const SizedBox(width: 12.0),
+              Tooltip(
+                message: 'รีเซ็ตมุมมอง',
+                child: _Press(
+                  radius: 100.0,
+                  child: GestureDetector(
+                    onTap: _whole,
+                    child: Container(
+                      width: 44.0,
+                      height: 44.0,
+                      decoration: BoxDecoration(
+                        color: _panel,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                            color: const Color(0xFFDADCE0), width: 0.5),
+                      ),
+                      child: const Icon(Icons.restart_alt_rounded,
+                          size: 22.0, color: _inkTitle),
+                    ),
+                  ),
+                ),
+              ),
+            ]),
+          ),
+        ),
+        Expanded(
+          child: Stack(children: [
+            if (shown) Positioned(left: 16.0, top: 12.0, child: _turnSeg()),
+          ]),
+        ),
+        _StudioSlide(
+          from: const Offset(0.0, 1.2),
+          child: Container(
+            height: _sitePickPanelH + pad.bottom,
+            padding: EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 12.0 + pad.bottom),
+            decoration: const BoxDecoration(
+              color: _panel,
+              border: Border(top: BorderSide(color: _line)),
+            ),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('บริเวณที่เลือก', style: _t(13.0, color: _ink3)),
+                  const SizedBox(height: 2.0),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    layoutBuilder: (cur, prev) => Stack(
+                        alignment: Alignment.topLeft,
+                        children: [...prev, if (cur != null) cur]),
+                    child: Text(name ?? 'แตะบนตัวหุ่นตรงบริเวณที่ทำ',
+                        key: ValueKey(name),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _t(name == null ? 17.0 : 22.0,
+                            color: name == null ? _g5 : _inkTitle)),
+                  ),
+                  const SizedBox(height: 4.0),
+                  Text(
+                      'ซ้าย/ขวา ยึดตามร่างกายผู้ป่วย ลากเพื่อหมุน สองนิ้วเพื่อซูม',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _t(12.5, color: _ink3)),
+                  const Spacer(),
+                  _useBtn(name),
+                ]),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.ready) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _push());
+    }
+    final shown = _StudioT.of(context) > 0.98;
+    final name = _region == null ? null : _peName(_region);
+    if (widget.phone) return _phone(shown, name);
+    return Material(
+      type: MaterialType.transparency,
+      child: SafeArea(
+        bottom: false,
+        child: Column(children: [
+          _StudioSlide(
+            from: const Offset(0.0, -1.2),
+            child: Container(
+              height: 64.0,
+              padding: const EdgeInsets.symmetric(horizontal: 12.0),
+              decoration: const BoxDecoration(
+                color: _panel,
+                border: Border(
+                    bottom: BorderSide(color: Color(0xFFDADCE0), width: 0.5)),
+              ),
+              child: Row(children: [
+                IconButton(
+                    tooltip: 'ปิด',
+                    onPressed: widget.onClose,
+                    icon: const Icon(Icons.close_rounded,
+                        size: 24.0, color: _inkTitle)),
+                const SizedBox(width: 8.0),
+                Expanded(
+                  child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('บริเวณที่ทำหัตถการ',
+                            style: _t(18.0,
+                                color: _inkTitle, weight: FontWeight.w700)),
+                        Text('แตะบนตัวหุ่นตรงบริเวณที่ทำ',
+                            style: _t(12.5, color: _ink3)),
+                      ]),
+                ),
+                IconButton(
+                    tooltip: 'รีเซ็ตมุมมอง',
+                    onPressed: _whole,
+                    icon: const Icon(Icons.restart_alt_rounded,
+                        size: 24.0, color: _inkTitle)),
+                const SizedBox(width: 4.0),
+              ]),
+            ),
+          ),
+          Expanded(
+            child: Row(children: [
+              Expanded(
+                child: Stack(children: [
+                  if (shown) ...[
+                    // ซ้ายบน: สลับด้านหน้า/ด้านหลัง (หลังส่วนบน ก้น ข้อพับเข่า)
+                    Positioned(left: 16.0, top: 16.0, child: _turnSeg()),
+                  ],
+                ]),
+              ),
+              _StudioSlide(
+                from: const Offset(1.0, 0.0),
+                child: Container(
+                  width: 380.0,
+                  padding: EdgeInsets.fromLTRB(24.0, 24.0, 24.0,
+                      16.0 + MediaQuery.paddingOf(context).bottom),
+                  decoration: const BoxDecoration(
+                    color: _panel,
+                    border: Border(
+                        left: BorderSide(color: Color(0xFFDADCE0), width: 0.5)),
+                  ),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text('บริเวณที่เลือก', style: _t(14.0, color: _ink3)),
+                        const SizedBox(height: 6.0),
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 200),
+                          // ชิดซ้าย (ค่าเริ่มของ AnimatedSwitcher = กลาง)
+                          layoutBuilder: (cur, prev) => Stack(
+                              alignment: Alignment.topLeft,
+                              children: [...prev, if (cur != null) cur]),
+                          child: Text(name ?? 'ยังไม่ได้เลือก',
+                              key: ValueKey(name),
+                              style: _t(26.0,
+                                      color: name == null ? _g5 : _inkTitle,
+                                      weight: FontWeight.w700)
+                                  .copyWith(height: 1.25)),
+                        ),
+                        const SizedBox(height: 24.0),
+                        _hint(Icons.touch_app_outlined,
+                            'แตะบนตัวหุ่นตรงบริเวณที่ทำ แตะจุดอื่นเพื่อเปลี่ยน'),
+                        _hint(Icons.swap_horiz_rounded,
+                            'ซ้าย/ขวา ยึดตามร่างกายผู้ป่วย'),
+                        _hint(Icons.threesixty_rounded,
+                            'ลากเพื่อหมุนหุ่น ใช้สองนิ้วซูมจุดเล็ก เช่น มือ เท้า'),
+                        const Spacer(),
+                        _useBtn(name),
+                      ]),
+                ),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
 }

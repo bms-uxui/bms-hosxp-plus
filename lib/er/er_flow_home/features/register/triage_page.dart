@@ -1732,7 +1732,9 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
           {bool last = false}) =>
       // key 'pick:ชื่อช่อง' = รายการ "ในหน้านี้" เลื่อนมาหาช่องที่ยังว่างได้
       KeyedSubtree(
-        key: _qFieldKeys.putIfAbsent('pick:$label', GlobalKey.new),
+        key: _qNoKeys
+            ? null
+            : _qFieldKeys.putIfAbsent('pick:$label', GlobalKey.new),
         child: _Press(
           scale: 0.99,
           radius: 4.0,
@@ -1980,7 +1982,9 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
                   .abs() >=
               1;
       return KeyedSubtree(
-        key: _qFieldKeys.putIfAbsent('gcs:card', GlobalKey.new),
+        key: _qNoKeys
+            ? null
+            : _qFieldKeys.putIfAbsent('gcs:card', GlobalKey.new),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           // การ์ดคะแนน GCS ใบเดี่ยว แบบการ์ด ISS/RTS หน้าอุบัติเหตุ: ชื่อ · ตัวเลขใหญ่ (เด้งเมื่อเปลี่ยน) · ป้ายระดับ
@@ -2115,7 +2119,7 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
       );
     }
     return KeyedSubtree(
-      key: _qFieldKeys.putIfAbsent('gcs:card', GlobalKey.new),
+      key: _qNoKeys ? null : _qFieldKeys.putIfAbsent('gcs:card', GlobalKey.new),
       // AI เพิ่งเติม GCS / ความรู้สึกตัวจากคำเล่า = การ์ดเรืองแสงแวบหนึ่ง
       child: _QAiGlow(
         at: _qGlowOf(const ['gcs:', 'loc:']),
@@ -3839,7 +3843,9 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
             const Divider(
                 height: 1.0, indent: 8.0, endIndent: 8.0, color: _line),
           InkWell(
-            key: _qFieldKeys.putIfAbsent('vs:$k', GlobalKey.new),
+            key: _qNoKeys
+                ? null
+                : _qFieldKeys.putIfAbsent('vs:$k', GlobalKey.new),
             onTap: () => openWheel(k),
             borderRadius: BorderRadius.circular(12.0),
             child: ConstrainedBox(
@@ -3884,7 +3890,9 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
             const Divider(
                 height: 1.0, thickness: 1.0, color: Color(0xFFE8EAED)),
           InkWell(
-            key: _qFieldKeys.putIfAbsent('vs:$k', GlobalKey.new),
+            key: _qNoKeys
+                ? null
+                : _qFieldKeys.putIfAbsent('vs:$k', GlobalKey.new),
             onTap: () => openWheel(k),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 12.0),
@@ -3978,7 +3986,9 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
         child: GestureDetector(
           onTap: () => openWheel(k),
           child: Container(
-            key: _qFieldKeys.putIfAbsent('vs:$k', GlobalKey.new),
+            key: _qNoKeys
+                ? null
+                : _qFieldKeys.putIfAbsent('vs:$k', GlobalKey.new),
             height: err == null ? cellH : cellH + 18.0,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
@@ -6712,3 +6722,9 @@ class _VsAuraPainter extends CustomPainter {
   @override
   bool shouldRepaint(_VsAuraPainter o) => o.t != t;
 }
+
+/// ฟอร์มซักประวัติที่ถูกยืมไปวางในหน้าอื่น (การ์ด V/S ในหน้าบันทึกรับคำสั่ง · Observe · ฟอร์มสั่งการรักษา)
+/// = ไม่ผูก GlobalKey ของช่อง (ใช้เลื่อนไปช่องในฟอร์มซักประวัติเท่านั้น) · หน้าเหล่านั้นจางสลับหน้า
+/// สร้างฟอร์มซ้อนสองชุด key ซ้ำ = จอแดง (ผู้ใช้ 2026-12-16 "ทำไมเป็นอยู่เรื่อยเลย")
+/// ระดับบนสุด (ไม่ใช่ฟิลด์ใน State) = hot reload ได้ · ตั้ง/คืนค่ารอบการเรียก _triAssessCards แบบ _qFlat
+bool _qNoKeys = false;

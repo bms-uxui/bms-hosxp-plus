@@ -975,7 +975,14 @@ TextStyle _lgT(double size,
 /// เปิดหน้า: ดาวขยายเข้ามา แล้วแพทย์ลอยขึ้นตาม · หัวโผล่พ้นขอบบนดาว ขอบล่างของภาพเลยจอ
 /// ข้างหลัง = เงาสะท้อน (echo) ของดาว ใหญ่ขึ้นเป็นชั้น ๆ จางลงทีละชั้นจนเต็มหน้า · ขยายออกไล่จากในสู่นอกตอนเปิดหน้า
 class ErLoginShowcase extends StatefulWidget {
-  const ErLoginShowcase({super.key});
+  const ErLoginShowcase(
+      {super.key, this.introDelay = 300, this.doctorAt = 0.35});
+
+  /// เริ่ม appear หลังเปิดหน้ากี่ ms (มือถือ landing = หลังป้ายแขวนหย่อนลงเสร็จ)
+  final int introDelay;
+
+  /// แพทย์เริ่มลอยขึ้นที่สัดส่วนไหนของ appear (มือถือใช้เร็วขึ้น ให้ขึ้นมาพร้อมดาว ไม่เห็นดาวโล่งอยู่นาน)
+  final double doctorAt;
 
   @override
   State<ErLoginShowcase> createState() => _ErLoginShowcaseState();
@@ -987,7 +994,8 @@ class _ErLoginShowcaseState extends State<ErLoginShowcase>
   /// ดาวเด้งขยายจากเล็ก (หมุนนิด) → echo กระจายออกทีละชั้น → แพทย์ลอยขึ้นจากล่าง
   late final AnimationController _intro = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 1900));
-  late final Timer _introGo = Timer(const Duration(milliseconds: 300), () {
+  late final Timer _introGo =
+      Timer(Duration(milliseconds: widget.introDelay), () {
     if (mounted) _intro.forward();
   });
 
@@ -1052,7 +1060,7 @@ class _ErLoginShowcaseState extends State<ErLoginShowcase>
               // ดาว: 0–45% เด้งขยาย · แพทย์: 35–90% ลอยขึ้น
               final ks = seg(0.0, 0.45, Curves.easeOutBack),
                   ka = seg(0.0, 0.25),
-                  kd = seg(0.35, 0.9);
+                  kd = seg(widget.doctorAt, widget.doctorAt + 0.55);
               final starRect = _erLoginStarRaw(box.biggest);
               if (_dotsFor != box.biggest) {
                 _dotsFor = box.biggest;
@@ -1118,9 +1126,21 @@ class ErLoginSign extends StatefulWidget {
       {super.key,
       this.name = 'แผนกห้องฉุกเฉิน',
       this.cable = 30.0,
-      this.rowH = 50.0});
+      this.rowH = 50.0,
+      this.tilt = 0.75,
+      this.poleReach = 80.0,
+      this.hangIn = true});
 
   final String name;
+
+  /// มุมเอียงมุมมองของแผ่นป้าย (0 = หน้าตรง ใช้ตอนเรื่องเปิดหน้ามือถือ ก่อนเอียงเข้าที่)
+  final double tilt;
+
+  /// ความยาวเสาแขวนเหนือสลิง
+  final double poleReach;
+
+  /// หย่อนลงเองตอนเปิด (false = หน้าเปิดแอปมือถือทำเรื่องเปิดหน้าเอง)
+  final bool hangIn;
 
   /// ความยาวสลิงแขวน (แขวนจากขอบบนจอ = ยาวขึ้น)
   final double cable;
@@ -1164,8 +1184,10 @@ class _ErLoginSignState extends State<ErLoginSign>
           busy: false,
           rowH: rowH,
           cable: cable,
-          tilt: 0.75,
+          tilt: widget.tilt,
           depth: 0.0022 / k,
+          poleReach: widget.poleReach,
+          hangIn: widget.hangIn,
           style: base,
           numStyle: _lgT(9.5 * k, color: Colors.white),
         ),
@@ -1245,12 +1267,16 @@ class _HalftoneEcho extends CustomPainter {
 /// ตำแหน่งดาว Star of Life บนหน้าแรก ER (กรอบ 720 ล้นขอบขวา/ล่าง 140 · ขอบ vector ตาม Figma)
 /// มือถือ (กว้าง < 600): ภาพดาว + แพทย์เป็นหัวหน้า ย่อ [erLoginPhoneK] ชิดขวาล่างของกรอบสูง [erLoginPhoneBoxH]
 /// แผ่นเนื้อหาเริ่มที่ [erLoginPhoneHeroH] ทับครึ่งล่างของภาพ (แพทย์โผล่จากหลังแผ่น) ผู้ใช้ 2026-12-03 "mobile responsive"
-const double erLoginPhoneK = 0.5;
+/// landing มือถือ: ภาพใหญ่ขึ้นเป็นจุดเด่นของหน้า (ผู้ใช้ 2026-12-15 "เน้นรูปประกอบสิ" แล้ว "ใหญ่ไปนิด") เดิม 0.5
+const double erLoginPhoneK = 0.57;
 
 /// หัวภาพ = ความสูงจอ − เนื้อหาในแผ่นขาว (~435) ให้แผ่นพอดีเนื้อหา ไม่เหลือที่ว่างขาวท้ายจอ
+/// (landing มือถือ 2026-12-15 ใช้ค่านี้วางตำแหน่งภาพแพทย์ตามเดิม)
 double erLoginPhoneHeroH(Size size) =>
     (size.height - 435.0).clamp(300.0, 460.0).toDouble();
-double erLoginPhoneBoxH(Size size) => erLoginPhoneHeroH(size) + 140.0;
+// landing: ภาพชิดล่าง รอยตัดชายเสื้อซ่อนหลังแถบเมนูล่าง (ผู้ใช้ 2026-12-15 "เอาปุ่มไปบังตรงตัวขาด"
+// แล้วย้ายปุ่มขึ้นไปใต้หัวข้อ) · ชายภาพยาวเลยขอบล่างจอ ไม่จางท้าย ("ล่างไม่ต้องฟุ้ง")
+double erLoginPhoneBoxH(Size size) => size.height - 4.0;
 
 /// กรอบดาวบนจอ (ใช้กับ transition เข้าแอป) · มือถือ = ตำแหน่งหลังย่อ (จุดบนจอ = k × จุดในกรอบเสมือน)
 Rect erLoginStarRect(Size size) {

@@ -2,6 +2,7 @@ import '/dsign_system/app_bar_user/app_bar_user_widget.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/flutter_flow/flutter_flow_widgets.dart';
+import '/er/er_login/er_login_widget.dart';
 import '/main/e_r_main_view/e_r_main_view_widget.dart';
 import '/main/main_view/main_view_widget.dart';
 import '/main/menuicon/menuicon_widget.dart';
@@ -57,41 +58,43 @@ class _MainPageWidgetState extends State<MainPageWidget> {
         backgroundColor: FlutterFlowTheme.of(context).secondary,
         body: NestedScrollView(
           floatHeaderSlivers: true,
+          // แท็บฉุกเฉิน = หน้าเข้าสู่ระบบ ER (มีหัวของตัวเอง) ไม่มีแถบผู้ใช้ HOSxP ด้านบน
           headerSliverBuilder: (context, _) => [
-            SliverAppBar(
-              pinned: false,
-              floating: true,
-              snap: true,
-              backgroundColor: FlutterFlowTheme.of(context).accent2,
-              automaticallyImplyLeading: false,
-              title: Align(
-                alignment: AlignmentDirectional(2.1, -0.05),
-                child: wrapWithModel(
-                  model: _model.appBarUserModel,
-                  updateCallback: () => safeSetState(() {}),
-                  child: AppBarUserWidget(),
+            if (_model.viewpage != 'ฉุกเฉิน')
+              SliverAppBar(
+                pinned: false,
+                floating: true,
+                snap: true,
+                backgroundColor: FlutterFlowTheme.of(context).accent2,
+                automaticallyImplyLeading: false,
+                title: Align(
+                  alignment: AlignmentDirectional(2.1, -0.05),
+                  child: wrapWithModel(
+                    model: _model.appBarUserModel,
+                    updateCallback: () => safeSetState(() {}),
+                    child: AppBarUserWidget(),
+                  ),
                 ),
-              ),
-              actions: [],
-              flexibleSpace: FlexibleSpaceBar(
-                background: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        FlutterFlowTheme.of(context).accent1,
-                        FlutterFlowTheme.of(context).secondary
-                      ],
-                      stops: [0.0, 0.8],
-                      begin: AlignmentDirectional(0.0, -1.0),
-                      end: AlignmentDirectional(0, 1.0),
+                actions: [],
+                flexibleSpace: FlexibleSpaceBar(
+                  background: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          FlutterFlowTheme.of(context).accent1,
+                          FlutterFlowTheme.of(context).secondary
+                        ],
+                        stops: [0.0, 0.8],
+                        begin: AlignmentDirectional(0.0, -1.0),
+                        end: AlignmentDirectional(0, 1.0),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              centerTitle: false,
-              toolbarHeight: 70.0,
-              elevation: 0.0,
-            )
+                centerTitle: false,
+                toolbarHeight: 70.0,
+                elevation: 0.0,
+              )
           ],
           body: Builder(
             builder: (context) {
@@ -130,6 +133,11 @@ class _MainPageWidgetState extends State<MainPageWidget> {
                             children: [],
                           );
                         } else if (_model.viewpage == 'ฉุกเฉิน') {
+                          // ทางเข้าโมดูล ER ใหม่ = หน้าเข้าสู่ระบบ ER ในแท็บนี้ แถบเมนูล่างเดิมยังอยู่
+                          // (ผู้ใช้ 2026-12-15 "มันต้องเป็นหน้า login er ใหม่" + "ต้องยังมี nav เดิมด้วย")
+                          // เลือกเจ้าหน้าที่ = เข้าโมดูล ER เต็มจอ
+                          return const ErLoginWidget(navReserve: 88.0);
+                        } else if (_model.viewpage == 'ฉุกเฉินเดิม') {
                           return ListView(
                             padding: EdgeInsets.fromLTRB(
                               0,
@@ -335,7 +343,11 @@ class _MainPageWidgetState extends State<MainPageWidget> {
                       child: Container(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
-                            colors: [Color(0x00FFFFFF), Color(0xB3FFFFFF)],
+                            // แท็บฉุกเฉิน (หน้าเปิด ER): ไม่ฟุ้งขาวหลังแถบเมนู ให้ภาพแพทย์ชัดถึงขอบล่าง
+                            // (ผู้ใช้ 2026-12-15 "ล่างไม่ต้องฟุ้ง")
+                            colors: _model.viewpage == 'ฉุกเฉิน'
+                                ? [Color(0x00FFFFFF), Color(0x00FFFFFF)]
+                                : [Color(0x00FFFFFF), Color(0xB3FFFFFF)],
                             stops: [0.0, 1.0],
                             begin: AlignmentDirectional(0.0, -1.0),
                             end: AlignmentDirectional(0, 1.0),

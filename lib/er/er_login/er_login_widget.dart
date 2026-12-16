@@ -4,7 +4,10 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,6 +18,8 @@ import '../er_shared/er_session.dart';
 
 const Color _panel = Color(0xFFFFFFFF);
 const Color _ink = Color(0xFF202124);
+// ข้อความรอง (ค่าเดียวกับ _ink2 ใน core/theme.dart ของ ER)
+const Color _ink2 = Color(0xFF474C52);
 const Color _ink3 = Color(0xFF6B7178);
 const Color _blue = Color(0xFF001B7C);
 
@@ -29,7 +34,10 @@ TextStyle _t(double size,
         height: 1.3);
 
 class ErLoginWidget extends StatefulWidget {
-  const ErLoginWidget({super.key});
+  const ErLoginWidget({super.key, this.navReserve = 0.0});
+
+  /// อยู่ในแท็บฉุกเฉินของหน้าหลัก HOSxP: เว้นท้ายเนื้อหาพ้นแถบเมนูล่างที่ลอยทับ
+  final double navReserve;
 
   static const String routeName = 'Er_Login';
   static const String routePath = 'erLogin';
@@ -40,8 +48,6 @@ class ErLoginWidget extends StatefulWidget {
 
 class _ErLoginWidgetState extends State<ErLoginWidget> {
   ErRole _role = ErRole.doctor;
-
-  // DEV ONLY — เครื่องมือแตะ sim ของ Claude (ลบก่อน commit): เริ่มตั้งแต่หน้า login
 
   bool _entering = false;
 
@@ -288,28 +294,47 @@ class _ErLoginWidgetState extends State<ErLoginWidget> {
   /// (ผู้ใช้ 2026-12-03 "mobile responsive": แพทย์เคยทับหัวข้อ การ์ดล้นขวา)
   Widget _phone(Size size, List<ErUser> people) {
     const k = erLoginPhoneK;
-    final heroH = erLoginPhoneHeroH(size);
     final boxH = erLoginPhoneBoxH(size);
     final pad = MediaQuery.paddingOf(context);
+    // landing: หัวข้อ + ปุ่มอยู่ใต้ป้าย ภาพแพทย์เต็มช่วงล่าง รอยตัดของภาพซ่อนหลังแถบเมนูล่าง
+    // (เดิมซ่อนใต้ปุ่ม ผู้ใช้ 2026-12-15 "เอาปุ่มไปบังตรงตัวขาด" · ปุ่มย้ายขึ้นไปใต้หัวข้อแล้ว)
+    // ภาพยาวถึงขอบล่างจอ ไม่จางท้าย (ผู้ใช้ 2026-12-15 "ล่างไม่ต้องฟุ้ง")
+    final artH = size.height;
     return Scaffold(
       backgroundColor: _panel,
       body: Stack(children: [
         // ดาว + แพทย์ + จุด halftone: กรอบเสมือนขนาด จอ/k ชิดขวาล่าง แล้วย่อรอบมุมขวาล่าง
+        // landing: ภาพชิดล่าง ชายภาพเลยขอบจอ (แถบเมนูล่างลอยทับ) ไม่จางท้าย
+        // (ตำแหน่งภาพเดิม ไม่ขยับขึ้นไปทับป้าย)
         Positioned(
           left: 0.0,
           top: 0.0,
           width: size.width,
-          height: boxH,
-          child: Transform.scale(
-            scale: k,
-            alignment: Alignment.bottomRight,
+          height: artH,
+          child: ClipRect(
             child: OverflowBox(
-              alignment: Alignment.bottomRight,
-              minWidth: size.width / k,
-              maxWidth: size.width / k,
-              minHeight: boxH / k,
-              maxHeight: boxH / k,
-              child: const ErLoginShowcase(key: ValueKey('er-login-showcase')),
+              alignment: Alignment.topLeft,
+              minHeight: boxH,
+              maxHeight: boxH,
+              child: SizedBox(
+                width: size.width,
+                height: boxH,
+                child: Transform.scale(
+                  scale: k,
+                  alignment: Alignment.bottomRight,
+                  child: OverflowBox(
+                    alignment: Alignment.bottomRight,
+                    minWidth: size.width / k,
+                    maxWidth: size.width / k,
+                    minHeight: boxH / k,
+                    maxHeight: boxH / k,
+                    child: const ErLoginShowcase(
+                        key: ValueKey('er-login-showcase'),
+                        introDelay: 1700,
+                        doctorAt: 0.15),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -318,65 +343,121 @@ class _ErLoginWidgetState extends State<ErLoginWidget> {
           top: pad.top + 8.0,
           child: _Rise(
             index: 0,
+            delayMs: 1850,
             child: Image.asset('assets/images/app_launcher_icon.png',
                 width: 40.0, height: 40.0, filterQuality: FilterQuality.medium),
           ),
         ),
-        // ป้ายแขวนจากขอบบน (ใต้แถบสถานะ)
-        Positioned(
-          left: 20.0,
-          top: pad.top - 8.0,
-          child: const ErLoginSign(
-              key: ValueKey('er-login-sign'), cable: 36.0, rowH: 50.0),
+        // เรื่องเปิดหน้า + หัวข้อ + ปุ่ม (ผู้ใช้ 2026-12-15 "ป้ายห้อยลงมาแบบยังไม่ skew แล้วค่อย skew
+        // แล้ว slide ขึ้นไปด้านบนโดย reveal headline ใต้ป้าย" · "headline เป็น title อันเดียว" · "ปุ่มอยู่ใต้ title")
+        Positioned.fill(
+          child: _SignStory(
+            left: 20.0,
+            top: pad.top - 8.0,
+            belowTop: pad.top + 104.0,
+            sign: (tilt) => ErLoginSign(
+                key: const ValueKey('er-login-sign'),
+                cable: 36.0,
+                rowH: 50.0,
+                tilt: 0.75 * tilt,
+                poleReach: 180.0,
+                hangIn: false),
+            below: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // สั้นบรรทัดเดียว (ผู้ใช้ 2026-12-15 "มันยาวไป") · เลือกข้อ 2 จากภาพเทียบ 4 แบบบน sim
+                  Text('พร้อมดูแลทุกเคสฉุกเฉิน',
+                      style: _t(30.0, weight: FontWeight.w700)
+                          .copyWith(height: 1.25)),
+                  // คำรอง (ผู้ใช้ 2026-12-15 "เพิ่ม sub title"): ลอยขึ้นหลังป้ายเปิดหัวข้อเสร็จ
+                  _Rise(
+                    index: 2,
+                    delayMs: 1750,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 8.0),
+                      child: Text(
+                          // ขอบเขตงานจริงของโมดูล: รับผู้ป่วย/คัดกรอง → ตรวจรักษา → ส่งต่อหรือจำหน่าย (F9)
+                          'บันทึกและติดตามการดูแลผู้ป่วยฉุกเฉิน\nตั้งแต่คัดกรองจนจำหน่าย',
+                          style: _t(15.0, color: _ink2, weight: FontWeight.w500)
+                              .copyWith(height: 1.45)),
+                    ),
+                  ),
+                  const SizedBox(height: 24.0),
+                  _Rise(index: 3, delayMs: 1900, child: _enterCard()),
+                  const SizedBox(height: 10.0),
+                  _Rise(
+                    index: 4,
+                    delayMs: 2050,
+                    child: Text(
+                        'หน้าจำลองสำหรับออกแบบ ไม่ใช้ Provider ID หรือ PIN จริง',
+                        textAlign: TextAlign.center,
+                        style: _t(11.0, color: _ink3, weight: FontWeight.w500)),
+                  ),
+                ]),
+          ),
         ),
-        // แผ่นเนื้อหา: มุมบนโค้ง 28 · เงาบางขึ้นด้านบน แยกจากภาพ
-        Positioned(
-          left: 0.0,
-          right: 0.0,
-          top: heroH,
-          bottom: 0.0,
-          child: Container(
-            decoration: const BoxDecoration(
-              color: _panel,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(28.0)),
-              boxShadow: [
-                BoxShadow(
-                    color: Color(0x1A0B1B3F),
-                    blurRadius: 24.0,
-                    offset: Offset(0.0, -6.0)),
-              ],
+      ]),
+    );
+  }
+
+  /// ปุ่มเข้าใช้งาน + nested footer บอกบัญชีที่จะใช้เข้า (ผู้ใช้ 2026-12-15 "ตรงปุ่มเข้าใช้งานทำ nested footer card
+  /// ว่าจะเข้าสู่ระบบด้วยบัญชี current" · ลองแบบอื่นแล้ว ผู้ใช้เลือก "ย้อนเป็น nested แบบแรก")
+  /// บัญชี = คนที่ใช้อยู่ในเครื่อง ยังไม่มี = แพทย์คนแรกของกะ (เปลี่ยนคนได้ในแผ่นบัญชีของเมนู ER)
+  /// มุมโค้งซ้อนกัน: การ์ดนอก 34 − ขอบใน 8 = ปุ่ม/แถบล่าง 26
+  Widget _enterCard() {
+    final u =
+        ErSession.instance.user ?? erStaff.firstWhere((s) => s.role == _role);
+    return Container(
+      padding: const EdgeInsets.all(8.0),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEFF4F8),
+        borderRadius: BorderRadius.circular(34.0),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(
+          height: 52.0,
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: _blue,
+              shape: const StadiumBorder(),
             ),
-            child: SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(20.0, 24.0, 20.0, 16.0 + pad.bottom),
+            onPressed: () => _enter(u),
+            // ผู้ใช้ 2026-12-15 "เข้าสู่ระบบ → เข้าใช้งาน"
+            child: Text('เข้าใช้งาน',
+                style: _t(16.0, color: Colors.white, weight: FontWeight.w600)),
+          ),
+        ),
+        const SizedBox(height: 8.0),
+        Container(
+          padding: const EdgeInsets.fromLTRB(8.0, 8.0, 16.0, 8.0),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(26.0),
+            border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+          ),
+          child: Row(children: [
+            CircleAvatar(
+                radius: 18.0,
+                backgroundColor: const Color(0xFFE2EAF8),
+                backgroundImage: AssetImage(u.face)),
+            const SizedBox(width: 10.0),
+            Expanded(
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    _Rise(
-                        index: 0,
-                        child: Text('เข้าสู่ระบบ',
-                            style: _t(26.0, weight: FontWeight.w700))),
-                    const SizedBox(height: 2.0),
-                    _Rise(
-                        index: 1,
-                        child: Text(
-                            'เลือกบทบาทและเจ้าหน้าที่เพื่อเริ่มงานในเวร',
-                            style: _t(13.5,
-                                color: _ink3, weight: FontWeight.w500))),
-                    const SizedBox(height: 18.0),
-                    _Rise(index: 2, child: _roles(wrap: false)),
-                    const SizedBox(height: 14.0),
-                    _staffCard(people, phone: true),
-                    const SizedBox(height: 16.0),
-                    _Rise(
-                      index: 7,
-                      child: Text(
-                          'หน้าจำลองสำหรับออกแบบ ไม่ใช้ Provider ID หรือ PIN จริง',
-                          style:
-                              _t(11.0, color: _ink3, weight: FontWeight.w500)),
-                    ),
+                    Text('เข้าสู่ระบบด้วยบัญชี',
+                        style: _t(12.0, color: _ink3, weight: FontWeight.w500)),
+                    Text(u.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _t(15.0, color: _ink, weight: FontWeight.w500)),
                   ]),
             ),
-          ),
+            const SizedBox(width: 8.0),
+            Text(u.roleLabel,
+                style: _t(13.0, color: _ink3, weight: FontWeight.w500)),
+          ]),
         ),
       ]),
     );
@@ -424,12 +505,170 @@ class _ErLoginWidgetState extends State<ErLoginWidget> {
   }
 }
 
-/// appear ของชิ้นในหน้า login: ลอยขึ้น 16 + จางเข้า ไล่ทีละชิ้นตาม [index] (หลังป้ายหย่อนลง)
+/// เรื่องเปิดหน้า login มือถือ (ผู้ใช้ 2026-12-15 "ป้ายห้อยลงมาแบบยังไม่ skew แล้วค่อย skew
+/// แล้วก็ slide ขึ้นไปด้านบนโดย reveal headline ใต้ป้าย")
+/// 1. ป้ายแขวนตัวใหญ่ (เกือบเต็มกว้างจอ) หน้าตรง หย่อนลงจากเพดาน มาค้างตรงที่หัวข้อจะอยู่
+/// 2. แผ่นป้ายเอียงเข้ามุมมองแบบป้ายบอกทาง
+/// 3. ป้ายเลื่อนขึ้นพร้อมย่อเข้าที่มุมซ้ายบน ขอบล่างแผ่นป้ายเปิดหัวข้อที่ซ่อนอยู่ใต้ป้ายตามขึ้นไป
+/// ระบบลดการเคลื่อนไหว = แสดงท่าจบทันที
+class _SignStory extends StatefulWidget {
+  const _SignStory({
+    required this.left,
+    required this.top,
+    required this.belowTop,
+    required this.sign,
+    required this.below,
+  });
+
+  /// มุมซ้ายบนของป้ายเมื่อเข้าที่
+  final double left;
+  final double top;
+
+  /// ขอบบนของหัวข้อใต้ป้าย (หัวข้อกว้างเต็มจอ เว้นขอบ [left] สองข้าง)
+  final double belowTop;
+
+  /// ป้ายตามมุมเอียง 0 (หน้าตรง) ถึง 1 (เอียงเต็ม)
+  final Widget Function(double tilt) sign;
+  final Widget below;
+
+  @override
+  State<_SignStory> createState() => _SignStoryState();
+}
+
+class _SignStoryState extends State<_SignStory>
+    with SingleTickerProviderStateMixin {
+  // ผู้ใช้ 2026-12-15 "ปรับปรุง motion transition แต่ละ beat ให้ smooth": ทุกช่วงเริ่มจากนิ่งและจบแบบนิ่ง
+  // (ไม่มีความเร็วกระโดด) ช่วงต่อกันซ้อนเหลื่อม ไม่มีจังหวะหยุดตาย และไม่มีช่วงไหนวูบเร็ว (รวม 1.92 วิ)
+  // หย่อนลง 0–760 ms = สปริงหน่วงเริ่มจากนิ่ง (เกินราว 4% แล้วนิ่ง) + แกว่งรอบจุดแขวน ค่อย ๆ หายถึง 1250
+  // หมุนเข้ามุมมองป้ายบอกทาง 620–1180 = ค่อยออกตัว เกินนิดแล้วเข้าที่ (เริ่มขณะการหย่อนกำลังนิ่ง)
+  // ยกขึ้นเข้าที่ 1060–1920 = ค่อยออกตัว ความเร็วสูงสุดไม่กระชาก เบรกยาว (เริ่มขณะการหมุนกำลังนิ่ง)
+  static const _total = 1920.0;
+  static const _turnCurve = Cubic(0.45, 0.0, 0.25, 1.08);
+  static const _riseCurve = Cubic(0.4, 0.0, 0.3, 1.0);
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1920));
+  late final Timer _go = Timer(const Duration(milliseconds: 120), () {
+    if (mounted) _c.forward();
+  });
+
+  // ป้ายใน ErLoginSign (สลิง 36 · แผ่นสูง 50): กว้าง 300 · ขอบล่างแผ่น 87 · กล่องสูง 98
+  static const _w = 300.0, _plateBottom = 87.0, _boxH = 98.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _go;
+  }
+
+  @override
+  void dispose() {
+    _go.cancel();
+    _c.dispose();
+    super.dispose();
+  }
+
+  /// สปริงหน่วงแบบ step response: เริ่มที่ 0 ความเร็ว 0 · จบที่ 1 แทบนิ่ง (t 0–1)
+  /// [zeta] = ความหน่วง (น้อย = เด้งเกินมาก) · [w] = ความถี่ต่อช่วงเวลา
+  static double _spring(double t, double zeta, double w) {
+    if (t <= 0.0) return 0.0;
+    if (t >= 1.0) return 1.0;
+    final wd = w * math.sqrt(1.0 - zeta * zeta);
+    return 1.0 -
+        math.exp(-zeta * w * t) *
+            (math.cos(wd * t) + zeta * w / wd * math.sin(wd * t));
+  }
+
+  double _seg(double ms, double from, double len) =>
+      ((ms - from) / len).clamp(0.0, 1.0);
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.of(context).disableAnimations;
+    final w = MediaQuery.sizeOf(context).width;
+    final top = widget.top, left = widget.left;
+    // ตัวใหญ่ = กว้างเกือบเต็มจอ (ขอบ 16) กึ่งกลาง · ค้างต่ำพอให้ขอบล่างแผ่นเลยหัวข้อ 2 บรรทัด (หัวข้อซ่อนมิด)
+    final big = ((w - 32.0) / _w).clamp(1.0, 2.0);
+    final bigDx = (w - _w * big) / 2 - left;
+    final bigDy = widget.belowTop + 84.0 - top - _plateBottom * big;
+    final fromDy = -(top + _boxH * big + 24.0);
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (context, _) {
+        final ms = (still ? 1.0 : _c.value) * _total;
+        final drop = _spring(_seg(ms, 0.0, 760.0), 0.7, 8.0);
+        // แกว่งรอบจุดแขวน: เริ่มจาก 0 ค่อย ๆ หายจนนิ่งสนิท (ความชันเป็น 0 ตอนจบ)
+        final sw = _seg(ms, 180.0, 1070.0);
+        final swing = 0.022 *
+            math.sin(2.0 * math.pi * 2.0 * sw) *
+            (1.0 - sw) *
+            (1.0 - sw);
+        final tilt = _turnCurve.transform(_seg(ms, 620.0, 560.0));
+        final m = _riseCurve.transform(_seg(ms, 1060.0, 860.0));
+        final scale = big + (1.0 - big) * m;
+        final dx = bigDx * (1.0 - m);
+        final dy = (fromDy + (bigDy - fromDy) * drop) * (1.0 - m);
+        // ขอบล่างแผ่นป้ายบนจอ = เส้นเปิดหัวข้อ (ก่อนยก = ซ่อนทั้งหมด)
+        final edge = top + dy + _plateBottom * scale;
+        final cut = m <= 0.0 ? double.infinity : edge - widget.belowTop;
+        return Stack(children: [
+          Positioned(
+            left: left,
+            right: left,
+            top: widget.belowTop,
+            child: ClipRect(
+              clipper: _TopCut(cut),
+              // หัวข้อขยับขึ้นตามป้ายนิดหนึ่ง เหมือนถูกดึงออกมาจากใต้ป้าย
+              child: Transform.translate(
+                  offset: Offset(0.0, 14.0 * (1.0 - m)), child: widget.below),
+            ),
+          ),
+          Positioned(
+            left: left,
+            top: top,
+            child: Opacity(
+              opacity: ms > 0.0 ? 1.0 : 0.0,
+              child: Transform(
+                alignment: Alignment.topLeft,
+                transform: Matrix4.translationValues(dx, dy, 0.0)
+                  ..scaleByDouble(scale, scale, 1.0, 1.0)
+                  ..translateByDouble(_w / 2, 0.0, 0.0, 1.0)
+                  ..rotateZ(swing)
+                  ..translateByDouble(-_w / 2, 0.0, 0.0, 1.0),
+                child: widget.sign(tilt),
+              ),
+            ),
+          ),
+        ]);
+      },
+    );
+  }
+}
+
+/// ตัดส่วนบนของหัวข้อที่ยังอยู่ใต้ป้าย (เหลือเฉพาะใต้เส้น [top])
+class _TopCut extends CustomClipper<Rect> {
+  const _TopCut(this.top);
+  final double top;
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(
+      -200.0,
+      top.clamp(-200.0, size.height + 200.0),
+      size.width + 200.0,
+      size.height + 200.0);
+
+  @override
+  bool shouldReclip(_TopCut old) => old.top != top;
+}
+
 class _Rise extends StatefulWidget {
-  const _Rise({super.key, required this.index, required this.child});
+  const _Rise(
+      {super.key, required this.index, required this.child, this.delayMs});
 
   final int index;
   final Widget child;
+
+  /// เริ่มหลังเปิดหน้ากี่ ms (null = ตามลำดับ index แบบเดิม)
+  final int? delayMs;
 
   @override
   State<_Rise> createState() => _RiseState();
@@ -438,8 +677,8 @@ class _Rise extends StatefulWidget {
 class _RiseState extends State<_Rise> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 520));
-  late final Timer _go =
-      Timer(Duration(milliseconds: 260 + 70 * widget.index), () {
+  late final Timer _go = Timer(
+      Duration(milliseconds: widget.delayMs ?? 260 + 70 * widget.index), () {
     if (mounted) _c.forward();
   });
 
@@ -766,6 +1005,3 @@ class _StarEcho extends CustomPainter {
   @override
   bool shouldRepaint(_StarEcho old) => old.x != x || old.a != a;
 }
-
-// DEV ONLY — เครื่องมือแตะ sim ของ Claude (ลบก่อน commit)
-
