@@ -2016,7 +2016,7 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
     );
     if (ErSession.instance.isNurse) {
       _soKeyedBy['$hn|${round.no}'] = ErSession.instance.user?.name ?? 'พยาบาล';
-      _soOrderBy.remove(hn);
+      // แพทย์ผู้สั่งคงไว้ใช้ต่อทั้งเมนูของแพทย์ (เลือกครั้งเดียวตอนเข้าเมนู) · เวลาที่สั่งใช้ครั้งเดียว
       _soOrderAt.remove(hn);
       _soOrderMiss = false;
     }
@@ -24757,6 +24757,15 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
           if (!_soDone.contains(x.id)) x.id
       ];
 
+  /// พยาบาลเข้าเมนูของแพทย์: เลือกแพทย์ผู้สั่ง + เวลาที่สั่งครั้งเดียวตอนเข้าเมนู (เลือกไว้แล้ว = ผ่านเลย)
+  /// ขั้นในเมนูของแพทย์ (HPI สั่งการรักษา หัตถการ วินิจฉัย) ทำงานเหมือนบทบาทแพทย์ทุกอย่าง
+  /// โดยลงชื่อแพทย์คนนี้เป็นผู้สั่ง/ผู้วินิจฉัย (ผู้ใช้ 2026-12-16 "เมนูของแพทย์มันก็ต้องทำงานเหมือนกับ role แพทย์ทุกประการ")
+  Future<bool> _drMenuEnsureDoctor() async {
+    if (!ErSession.instance.isNurse) return true;
+    if (_soOrderBy[_caseP().hn] != null) return true;
+    return _soNurseStart();
+  }
+
   /// พยาบาลเริ่มกรอกขั้นสั่งการรักษา: เลือกแพทย์ผู้สั่ง แล้วเวลาที่สั่ง (sheet ชุดเดิมของแอป)
   /// ยกเลิกแพทย์ = ไม่เริ่ม · ข้ามเวลา = ใช้เวลาตอนนี้ · คืน true = ไปหน้าถัดไปได้
   Future<bool> _soNurseStart() async {
@@ -24887,16 +24896,11 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
   /// bottom sheet คำแนะนำก่อนพยาบาลรับคำสั่งแพทย์: ภาพประกอบ · ลำดับสิ่งที่ต้องกรอก
   /// (วงเลข + เส้นเชื่อม ชุดเดียวกับหน้าแนะนำแบบฟอร์ม) · ยกเลิก | เริ่มรับคำสั่ง
   Future<bool?> _soNurseIntro() {
+    // ขึ้นตอนพยาบาลเข้าเมนูของแพทย์ (ครั้งเดียว) = คำครอบคลุมทุกเมนูของแพทย์ ไม่เฉพาะสั่งการรักษา
     const items = [
-      (
-        'เลือกแพทย์ผู้สั่ง',
-        'แพทย์ที่สั่งการรักษานี้ ระบบลงชื่อแพทย์เป็นผู้สั่ง'
-      ),
+      ('เลือกแพทย์ผู้สั่ง', 'ระบบลงชื่อแพทย์คนนี้เป็นผู้สั่งในทุกเมนูของแพทย์'),
       ('ระบุวันเวลาที่สั่ง', 'เวลาที่แพทย์สั่งจริง ไม่ใช่เวลาที่กรอก'),
-      (
-        'เลือกรายการตามที่แพทย์สั่ง',
-        'ชุดคำสั่ง หรือสั่งเอง แล้วกรอกรายละเอียดใน One Day และ Continuation'
-      ),
+      ('บันทึกตามที่แพทย์สั่ง', 'ประวัติ HPI สั่งการรักษา หัตถการ และวินิจฉัย'),
       ('ตรวจทานแล้วบันทึก', 'ระบบเก็บชื่อคุณไว้ว่าเป็นผู้รับคำสั่ง'),
     ];
     return _placedSheet<bool>(
@@ -24931,8 +24935,7 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
                             style: _t(18.0,
                                 color: _inkTitle, weight: FontWeight.w700)),
                         const SizedBox(height: 4.0),
-                        Text(
-                            'คุณกำลังกรอกคำสั่งการรักษาแทนแพทย์ กรอกตามลำดับนี้',
+                        Text('คุณกำลังบันทึกแทนแพทย์ กรอกตามลำดับนี้',
                             style: _t(14.0,
                                 color: _ink2, weight: FontWeight.w500)),
                         const SizedBox(height: 10.0),
@@ -25267,7 +25270,10 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // พยาบาลสั่งแทน: รับคำสั่งจากแพทย์ (บังคับ) แบบเดียวกับวินิจฉัยที่พยาบาลคีย์แทน
-                  if (ErSession.instance.isNurse) _soOrderByField(),
+                  // เลือกแพทย์ไว้แล้วตอนเข้าเมนูของแพทย์ = ไม่มีช่องนี้ (หน้าตาเดียวกับแพทย์)
+                  if (ErSession.instance.isNurse &&
+                      _soOrderBy[_caseP().hn] == null)
+                    _soOrderByField(),
                   for (final sec in const [
                     'Progress Note',
                     'One Day',
@@ -30825,7 +30831,9 @@ class _FtPageState extends State<_FtPage> with TickerProviderStateMixin {
     );
   }
 
-  bool get _ph => MediaQuery.sizeOf(context).width < 600.0;
+  // มือถือ = จอแคบ หรืออยู่ในโครงหน้ามือถือ (iPad แนวตั้ง) · ดู _PtPhoneShell
+  bool get _ph =>
+      MediaQuery.sizeOf(context).width < 600.0 || _PtPhoneShell.of(context);
 
   /// มือถือ: ช่องข้อความ = กล่อง _panelSoft มุม 16 (แบบ _ptQuickField) แตะ = แผ่นพิมพ์ติดคีย์บอร์ด
   /// สูงราว 1 ใน 3 ของจอ ใช้พื้นที่ให้คุ้ม (ผู้ใช้ 2026-12-15 "ช่องพิมพ์เล็ก/พื้นที่ว่างเยอะ")
@@ -31873,8 +31881,9 @@ class _VerbalOrderArt extends StatefulWidget {
 
 class _VerbalOrderArtState extends State<_VerbalOrderArt>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 3600));
+  // สร้างตั้งแต่ initState: เดิม late สร้างตอนใช้ครั้งแรก ชั้นพื้นหลัง (people: false) ไม่เคยใช้
+  // = สร้างครั้งแรกใน dispose → error "deactivated widget's ancestor" ทุกครั้งที่ปิดแผ่น
+  late final AnimationController _c;
 
   // จุดหมุนในภาพจัตุรัส (สัดส่วน) จากพิกัดชิ้นใน Figma
   static const _elbow = Offset(0.4453, 0.4336); // ข้อศอกแพทย์
@@ -31889,6 +31898,8 @@ class _VerbalOrderArtState extends State<_VerbalOrderArt>
   @override
   void initState() {
     super.initState();
+    _c = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 3600));
     if (!widget.people) return;
     // รอ sheet เลื่อนขึ้นจนนิ่งก่อน (คนไม่ขยับระหว่างแผ่นยังเคลื่อน)
     Future.delayed(const Duration(milliseconds: 420), () {

@@ -641,8 +641,11 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
     return GestureDetector(
       // กดได้ทั้งช่อง (วง + ป้ายชื่อ) ไม่ต้องเล็งให้โดนวง
       behavior: HitTestBehavior.opaque,
-      onTap: () {
+      onTap: () async {
         ErFeedback.tap();
+        // เมนูของแพทย์ (พยาบาล): เลือกแพทย์ผู้สั่งก่อนเข้า (ครั้งเดียว) แล้วทุกขั้นทำงานแบบแพทย์
+        if (drParent && !await _drMenuEnsureDoctor()) return;
+        if (!mounted) return;
         // ไปขั้นอื่น = ออกจาก template (sub menu ผูกกับขั้น Order Set)
         if (i != _speechStep) _tplOpen = null;
         _accPaneDrop();
@@ -4157,31 +4160,36 @@ class _SaveBurstState extends State<_SaveBurst> with TickerProviderStateMixin {
                 opacity: label,
                 child: Transform.translate(
                   offset: Offset(0.0, 8.0 * (1 - label)),
-                  child: Column(children: [
-                    // ชื่ออังกฤษ (เช่นชื่อคำสั่งยา) เว้นวรรคจากคำไทยสองข้าง (ผู้ใช้ 2026-12-16 เห็น "บันทึกCef3 …ODเรียบร้อย")
-                    Text(
-                        'บันทึก${RegExp(r'^[A-Za-z0-9]').hasMatch(widget.step) ? ' ' : ''}'
-                        '${widget.step}'
-                        '${RegExp(r'[A-Za-z0-9.)%]$').hasMatch(widget.step) ? ' ' : ''}เรียบร้อย',
-                        textAlign: TextAlign.center,
-                        style: widget.base.copyWith(
-                            fontSize: 22.0,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                            // อ่านออกแม้มี confetti ผ่านหลัง
-                            shadows: const [
-                              Shadow(color: Color(0x661E8E3E), blurRadius: 8.0),
-                            ],
-                            decoration: TextDecoration.none)),
-                    const SizedBox(height: 6.0),
-                    Text(
-                        '${ErSession.instance.user?.name ?? 'คุณ'}  เวลา ${_savedAt.hour.toString().padLeft(2, '0')}:${_savedAt.minute.toString().padLeft(2, '0')} น.',
-                        style: widget.base.copyWith(
-                            fontSize: 14.0,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white.withValues(alpha: 0.92),
-                            decoration: TextDecoration.none)),
-                  ]),
+                  // ขอบซ้ายขวา 24: ชื่อยาว (เช่น Record SOS score) ตัดขึ้นบรรทัดใหม่ ไม่ชิดขอบแผง (iPad 2026-12-16)
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24.0),
+                    child: Column(children: [
+                      // ชื่ออังกฤษ (เช่นชื่อคำสั่งยา) เว้นวรรคจากคำไทยสองข้าง (ผู้ใช้ 2026-12-16 เห็น "บันทึกCef3 …ODเรียบร้อย")
+                      Text(
+                          'บันทึก${RegExp(r'^[A-Za-z0-9]').hasMatch(widget.step) ? ' ' : ''}'
+                          '${widget.step}'
+                          '${RegExp(r'[A-Za-z0-9.)%]$').hasMatch(widget.step) ? ' ' : ''}เรียบร้อย',
+                          textAlign: TextAlign.center,
+                          style: widget.base.copyWith(
+                              fontSize: 22.0,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                              // อ่านออกแม้มี confetti ผ่านหลัง
+                              shadows: const [
+                                Shadow(
+                                    color: Color(0x661E8E3E), blurRadius: 8.0),
+                              ],
+                              decoration: TextDecoration.none)),
+                      const SizedBox(height: 6.0),
+                      Text(
+                          '${ErSession.instance.user?.name ?? 'คุณ'}  เวลา ${_savedAt.hour.toString().padLeft(2, '0')}:${_savedAt.minute.toString().padLeft(2, '0')} น.',
+                          style: widget.base.copyWith(
+                              fontSize: 14.0,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white.withValues(alpha: 0.92),
+                              decoration: TextDecoration.none)),
+                    ]),
+                  ),
                 ),
               ),
             ),

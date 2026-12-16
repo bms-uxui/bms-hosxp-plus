@@ -489,13 +489,22 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                           child: AnimatedOpacity(
                             duration: const Duration(milliseconds: 200),
                             opacity: mini ? 1.0 : 0.0,
-                            child: _ptWfCapsule(),
+                            // จอกว้าง (iPad แนวตั้ง) กว้างไม่เกิน 560 กลางจอ เท่าแถบเมนูล่าง (ผู้ใช้ 2026-12-16 "จำกัด max width")
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 560.0),
+                                child: _ptWfCapsule(),
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ]),
-                  child: _ptWorkflowPage(top, inset),
+                  // บอกฟอร์มข้างในว่าอยู่ในโครงหน้ามือถือ (iPad แนวตั้งใช้โครงมือถือ แต่จอกว้างเกิน 600)
+                  child: _PtPhoneShell(
+                      on: _ptPhone, child: _ptWorkflowPage(top, inset)),
                 );
               }),
             ),
@@ -524,8 +533,10 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
             ),
           ),
           // บันทึกส่งต่อ (F9): แท็บเล็ตแนวตั้ง = แผงกว้าง 440 ย่อให้พอดีจอ
-          // มือถือ = bottom sheet เต็มกว้าง ขนาดจริง (ไม่ย่อ) เลื่อนขึ้นจากล่าง ห่างแถบสถานะ 8 (ผู้ใช้ 2026-12-15)
-          if (_f9Open)
+          // มือถือ = หน้าเต็มจอแบบหน้ากรอกของ workflow (hero กรมท่าคลุมแถบสถานะ) เลื่อนขึ้นจากล่าง
+          // (เดิม bottom sheet ห่างแถบสถานะ 8 ผู้ใช้ 2026-12-15 · 2026-12-16 "flow บันทึกส่งต่อยังไม่ mobile")
+          // มือถือ = เปิดเป็นหน้าใหม่ (ไม่มีพื้นมืด แตะข้างนอกไม่มี) · แท็บเล็ต = ลิ้นชัก แตะพื้นหลังเพื่อปิด
+          if (_f9Open && !_ptPhone)
             Positioned.fill(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -534,17 +545,18 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
               ),
             ),
           Positioned(
-            top: _ptPhone ? top + 8.0 : top,
+            top: _ptPhone ? 0.0 : top,
             bottom: 0.0,
             left: 0.0,
             right: 0.0,
             child: IgnorePointer(
               ignoring: !_f9Open,
               child: AnimatedSlide(
+                // มือถือ: เลื่อนเข้าจากขวาเต็มจอแบบเปิดหน้าใหม่ (ผู้ใช้ 2026-12-16 "page structure as a new page")
                 offset: _f9Open
                     ? Offset.zero
                     : _ptPhone
-                        ? const Offset(0.0, 1.1)
+                        ? const Offset(1.0, 0.0)
                         : const Offset(1.25, 0.0),
                 duration: const Duration(milliseconds: 300),
                 curve: Curves.easeInOutCubic,
@@ -2611,8 +2623,10 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
           AnimatedPositioned(
             duration: const Duration(milliseconds: 420),
             curve: Curves.easeOutCubic,
-            left: 0.0,
-            right: 0.0,
+            // พยาบาล (แผ่นเลือกเมนู) บนจอกว้าง (iPad แนวตั้ง): กว้างไม่เกิน 560 กลางจอ
+            // เท่าแถบเมนูล่าง/แคปซูล (ผู้ใช้ 2026-12-16 "tablet ตั้ง ก็ตั้ง maxWidth ด้วยสิ")
+            left: nurse ? math.max(0.0, (box.maxWidth - 560.0) / 2) : 0.0,
+            right: nurse ? math.max(0.0, (box.maxWidth - 560.0) / 2) : 0.0,
             // การ์ดชิดล่างจอ (Figma 1625-2) · ปุ่มลอยหลบไปตอนกาง ปิดด้วยแตะพื้นหลัง
             // พยาบาล = bottom sheet จริง: เต็มกว้าง ชิดขอบล่างจอ (ผู้ใช้ 2026-12-11 "ยังไม่เลิศ" รอบการ์ดลอย)
             bottom: nurse ? 0.0 : bottom - 6.0,
@@ -2704,8 +2718,13 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                                   nurseSteps,
                                   drSteps,
                                   isDone,
-                                  (k) {
+                                  (k) async {
                                     HapticFeedback.selectionClick();
+                                    // เมนูแพทย์ (พยาบาล): เลือกแพทย์ผู้สั่ง + เวลาครั้งเดียวก่อนเข้า แล้วทุกขั้นทำงานแบบแพทย์
+                                    if (k == 1 &&
+                                        !await _drMenuEnsureDoctor()) {
+                                      return;
+                                    }
                                     _ptAddKind.value = k;
                                   },
                                   go,
@@ -3965,11 +3984,45 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
     if (shown.length < 2) return const SizedBox.shrink();
     final cur = _pageAt(seq);
     final now = math.max(0, shown.indexWhere((x) => x.$1 == cur));
-    // ตามภาพอ้างอิง: แคปซูลกรมท่ายืดจากหน้าแรกถึงหน้าที่อยู่ (ปลายแคปซูล = หน้าที่อยู่ จุดขาวกลาง)
     // สถานะในแคปซูล (ผู้ใช้ 2026-12-10): กรอกครบ = จุดขาว · ยังขาด = จุดส้ม · กำลังกรอก = จุดขาวที่ปลาย
-    // หน้าที่ยังไม่ถึง = จุดเทานอกแคปซูล · แตะจุด = ไปหน้านั้น
+    // แคปซูลสีเดียวทั้งแท่ง สีบอกสถานะรวมของหน้าที่ผ่านมา (ผู้ใช้ 2026-12-10):
+    // มีหน้าที่ผ่านแล้วยังขาด = ส้ม · ทุกหน้าถึงตอนนี้กรอกครบ = เขียว · กำลังกรอก = กรมท่า
+    return _ptDots(
+      n: shown.length,
+      now: now,
+      fill: (here) =>
+          [for (var k = 0; k < here; k++) shown[k].$2.$2].contains(false)
+              ? const Color(0xFFF29900)
+              : [for (var k = 0; k <= here; k++) shown[k].$2.$2].every((x) => x)
+                  ? _green
+                  : _blue,
+      miss: (k) => !shown[k].$2.$2,
+      tip: (k, here) => k == here
+          ? 'กำลังกรอก'
+          : shown[k].$2.$2
+              ? 'กรอกครบ'
+              : k < here
+                  ? 'ยังขาด'
+                  : 'ยังไม่ได้กรอก',
+      onTap: (k) {
+        HapticFeedback.selectionClick();
+        _pageGo(seq, shown[k].$1);
+      },
+    );
+  }
+
+  /// จุดบอกหน้าแบบ onboarding dots (มือถือ ผู้ใช้ 2026-12-10 ภาพอ้างอิง): แคปซูลยืดจากหน้าแรกถึงหน้าที่อยู่
+  /// (ปลายแคปซูล = หน้าที่อยู่ จุดขาวกลาง) · หน้าที่ยังไม่ถึง = จุดเทานอกแคปซูล · แตะจุด = ไปหน้านั้น
+  /// [miss] = หน้าที่ผ่านแล้วยังขาด (จุดใหญ่ขึ้น) · ใช้ร่วม: stepper ของ workflow · flow บันทึกส่งต่อ (F9)
+  Widget _ptDots({
+    required int n,
+    required int now,
+    required Color Function(int here) fill,
+    required String Function(int k, int here) tip,
+    required void Function(int k) onTap,
+    bool Function(int k)? miss,
+  }) {
     const gap = 20.0, h = 20.0;
-    final n = shown.length;
     // เปลี่ยนหน้า = เฟรมหนัก (ตัวเลื่อนสร้างใหม่ทั้งหน้า) ถ้าเริ่มยืดในเฟรมนั้น แคปซูลกระโดดถึงปลายเลย
     // จึงเลื่อนค่าหน้าที่อยู่ไปเฟรมถัดไป ให้ยืดครบทั้ง 260ms (ผู้ใช้ 2026-12-16 "ไม่มี motion smooth expand แล้ว")
     return _PtNextFrame(
@@ -3978,8 +4031,6 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
               width: (n - 1) * gap + h,
               height: 28.0,
               child: Stack(alignment: Alignment.centerLeft, children: [
-                // แคปซูลสีเดียวทั้งแท่งแบบภาพอ้างอิง สีบอกสถานะรวมของหน้าที่ผ่านมา (ผู้ใช้ 2026-12-10):
-                // มีหน้าที่ผ่านแล้วยังขาด = ส้ม · ทุกหน้าถึงตอนนี้กรอกครบ = เขียว · กำลังกรอก = กรมท่า
                 AnimatedContainer(
                   duration: const Duration(milliseconds: 260),
                   curve: Curves.easeOutCubic,
@@ -3987,13 +4038,7 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                   height: h,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(100.0),
-                    color: [for (var k = 0; k < here; k++) shown[k].$2.$2]
-                            .contains(false)
-                        ? const Color(0xFFF29900)
-                        : [for (var k = 0; k <= here; k++) shown[k].$2.$2]
-                                .every((x) => x)
-                            ? _green
-                            : _blue,
+                    color: fill(here),
                   ),
                 ),
                 for (var k = 0; k < n; k++)
@@ -4003,28 +4048,23 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                     width: 28.0,
                     height: 28.0,
                     child: Tooltip(
-                      message: k == here
-                          ? 'กำลังกรอก'
-                          : shown[k].$2.$2
-                              ? 'กรอกครบ'
-                              : k < here
-                                  ? 'ยังขาด'
-                                  : 'ยังไม่ได้กรอก',
+                      message: tip(k, here),
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          _pageGo(seq, shown[k].$1);
-                        },
+                        onTap: () => onTap(k),
                         child: Center(
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 260),
                             width: k > here
                                 ? 7.0
-                                : (k < here && !shown[k].$2.$2 ? 7.0 : 5.5),
+                                : (k < here && (miss?.call(k) ?? false)
+                                    ? 7.0
+                                    : 5.5),
                             height: k > here
                                 ? 7.0
-                                : (k < here && !shown[k].$2.$2 ? 7.0 : 5.5),
+                                : (k < here && (miss?.call(k) ?? false)
+                                    ? 7.0
+                                    : 5.5),
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: k > here
@@ -10988,6 +11028,18 @@ Widget _ptHeroGlass(Widget child) => DecoratedBox(
         child: child,
       ),
     );
+
+/// หน้ากรอก workflow อยู่ในโครงหน้ามือถือ ([on]) · iPad แนวตั้งหน้าผู้ป่วยใช้โครงมือถือด้วย (จอกว้าง 744)
+/// ฟอร์มที่เลือกแบบด้วยความกว้างจอ (< 600) อ่านค่านี้เพิ่ม ไม่งั้นได้ฟอร์มแท็บเล็ตในโครงมือถือ
+/// (ผู้ใช้ 2026-12-16 เจอ bug หน้า "เพิ่ม Diagnosis Text" บน iPad แนวตั้ง ช่องพิมพ์หุบเหลือแถบเทา)
+class _PtPhoneShell extends InheritedWidget {
+  const _PtPhoneShell({required this.on, required super.child});
+  final bool on;
+  static bool of(BuildContext c) =>
+      c.getInheritedWidgetOfExactType<_PtPhoneShell>()?.on ?? false;
+  @override
+  bool updateShouldNotify(_PtPhoneShell old) => old.on != on;
+}
 
 class _PtSubHeroScope extends InheritedWidget {
   const _PtSubHeroScope({required super.child});

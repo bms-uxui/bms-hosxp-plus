@@ -243,11 +243,8 @@ final Set<String> _icd9ProcDismissed = {};
 /// เพิ่มทุกครั้งที่กลับจากข้อเสนอ AI มาหน้าพิมพ์ = เล่น appear ใหม่
 int _dxAppearTick = 0;
 
-/// พยาบาลคีย์ Diagnosis Text แทนแพทย์: แพทย์ผู้สั่ง (บังคับเลือกก่อนบันทึก)
+/// พยาบาลคีย์ Diagnosis Text แทนแพทย์: แพทย์ผู้สั่ง (ตั้งจากรับคำสั่งจากแพทย์ตอนเข้าเมนูของแพทย์)
 String? _dxOrderBy;
-
-/// กดบันทึกโดยยังไม่เลือกแพทย์ผู้สั่ง: แสดงเตือนใต้ช่อง
-bool _dxOrderMiss = false;
 
 /// ประวัติการบันทึก HPI ต่อ HN: (เวลา HH:MM, แพทย์, ข้อความ) เก่า → ใหม่
 final Map<String, List<(String, String, String)>> _hpiLog = {};
@@ -990,10 +987,18 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
     // พยาบาลคีย์แทน: ต้องระบุแพทย์ผู้สั่งก่อนบันทึก (ลบรายการไม่ต้อง)
     final nurse = ErSession.instance.isNurse;
     if (nurse && text.isNotEmpty && _dxOrderBy == null) {
-      HapticFeedback.heavyImpact();
-      setState(() => _dxOrderMiss = true);
-      _wfToast('เลือกแพทย์ผู้สั่งก่อนบันทึก', error: true);
-      return;
+      _dxOrderBy = _soOrderBy[_caseP().hn];
+      // ยังไม่ได้เลือกแพทย์ (เข้าวินิจฉัยตรงโดยไม่ผ่านรับคำสั่งจากแพทย์) = ถามครั้งเดียว เก็บไว้ใช้ทั้งเมนูของแพทย์
+      if (_dxOrderBy == null) {
+        () async {
+          final d = await _soDoctorSheet(null);
+          if (d == null || !mounted) return;
+          _soOrderBy[_caseP().hn] = d;
+          _dxOrderBy = d;
+          _dxEditSave();
+        }();
+        return;
+      }
     }
     if (i < 0) {
       if (text.isNotEmpty) _setMulti(_dxTextLabel, [...items, text]);
@@ -1019,7 +1024,6 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
     }
     setState(() {
       _dxEdit = null;
-      _dxOrderMiss = false;
     });
   }
 
@@ -1285,112 +1289,40 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
           )
         else
           const SizedBox(height: 4.0),
-        Padding(
-          padding: const EdgeInsets.only(left: 4.0),
-          child: _FtTapBox(
-            style: _t(15.0,
-                color: _inkTitle, weight: FontWeight.w500, height: 1.45),
-            hintStyle:
-                _t(15.0, color: _ink3, weight: FontWeight.w500, height: 1.45),
-            title: 'การวินิจฉัย',
-            value: _dxDraft,
-            hint: 'เช่น Hemorrhagic shock from femur fracture',
-            maxLines: 12,
-            onSaved: (v) => setState(() => _dxDraft = v),
-          ),
-        ),
-        // พยาบาลคีย์แทน: แพทย์ผู้สั่ง (บังคับ) · ช่องเลือกแถวเดียว กะทัดรัด
-        if (ErSession.instance.isNurse) ...[
-          const SizedBox(height: 16.0),
+        // มือถือ / iPad แนวตั้ง (โครงมือถือ): หัวช่อง + กล่องขาวมีตัวอย่าง แตะ = แผ่นพิมพ์ติดคีย์บอร์ด
+        // (กล่องแท็บเล็ตไม่มีหัว/ตัวอย่าง พึ่ง breadcrumb · บนมือถือเลยเห็นแถบเทาว่างมีแต่ดินสอ
+        // ผู้ใช้ 2026-12-16 "เจอ bug")
+        if (_ptPhone) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(8.0, 0.0, 0.0, 6.0),
-            child: Text.rich(TextSpan(children: [
-              TextSpan(
-                  text: 'รับคำสั่งจากแพทย์',
-                  style: _t(13.0, color: _ink2, weight: FontWeight.w600)),
-              TextSpan(
-                  text: ' *',
-                  style: _t(13.0, color: _red, weight: FontWeight.w700)),
-            ])),
+            child: Text('การวินิจฉัย',
+                style: _t(13.0, color: _ink2, weight: FontWeight.w600)),
           ),
           Padding(
             padding: const EdgeInsets.only(left: 4.0),
-            child: LayoutBuilder(
-              builder: (context, box) => PopupMenuButton<String>(
-                tooltip: 'รับคำสั่งจากแพทย์',
-                position: PopupMenuPosition.under,
-                // เมนูกว้างเท่าช่อง ชิดซ้ายตรงกับช่อง
-                constraints: BoxConstraints(
-                    minWidth: box.maxWidth, maxWidth: box.maxWidth),
-                color: _panel,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12.0)),
-                onSelected: (d) => setState(() {
-                  _dxOrderBy = d;
-                  _dxOrderMiss = false;
-                }),
-                itemBuilder: (context) => [
-                  for (final d in _dxDoctors)
-                    PopupMenuItem<String>(
-                      value: d,
-                      height: 52.0,
-                      child: Row(children: [
-                        _docAvatar(d, 32.0),
-                        const SizedBox(width: 12.0),
-                        Expanded(child: _docName(d)),
-                        if (_dxOrderBy == d)
-                          const Icon(Icons.check_rounded,
-                              size: 18.0, color: _blue),
-                      ]),
-                    ),
-                ],
-                // ช่องเลือกแบบช่องกรอกฟอร์ม: พื้นขาว ขอบเทา มุม 12 · วงชื่อย่อแพทย์ + ชื่อ + ลูกศร
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  height: 56.0,
-                  padding: const EdgeInsets.fromLTRB(10.0, 0.0, 12.0, 0.0),
-                  decoration: BoxDecoration(
-                    color: _panel,
-                    borderRadius: BorderRadius.circular(12.0),
-                    border: Border.all(
-                        color: _dxOrderMiss && _dxOrderBy == null
-                            ? _red
-                            : const Color(0xFFDADCE0),
-                        width: _dxOrderMiss && _dxOrderBy == null ? 1.5 : 1.0),
-                  ),
-                  child: Row(children: [
-                    _dxOrderBy == null
-                        ? Container(
-                            width: 36.0,
-                            height: 36.0,
-                            decoration: const BoxDecoration(
-                                shape: BoxShape.circle, color: _panelSoft),
-                            child: const Icon(Icons.person_outline_rounded,
-                                size: 20.0, color: _ink3),
-                          )
-                        : _docAvatar(_dxOrderBy!, 36.0),
-                    const SizedBox(width: 12.0),
-                    Expanded(
-                      child: _dxOrderBy == null
-                          ? Text('เลือกแพทย์ผู้สั่ง',
-                              style: _t(15.0,
-                                  color: _ink3, weight: FontWeight.w500))
-                          : _docName(_dxOrderBy!, size: 15.0, bold: true),
-                    ),
-                    const Icon(Icons.unfold_more_rounded,
-                        size: 20.0, color: _ink3),
-                  ]),
-                ),
-              ),
+            child: _ptQuickField(
+                _dxDraft,
+                'เช่น Hemorrhagic shock from femur fracture',
+                'เช่น Hemorrhagic shock from femur fracture',
+                (v) => setState(() => _dxDraft = v)),
+          ),
+        ] else
+          Padding(
+            padding: const EdgeInsets.only(left: 4.0),
+            child: _FtTapBox(
+              style: _t(15.0,
+                  color: _inkTitle, weight: FontWeight.w500, height: 1.45),
+              hintStyle:
+                  _t(15.0, color: _ink3, weight: FontWeight.w500, height: 1.45),
+              title: 'การวินิจฉัย',
+              value: _dxDraft,
+              hint: 'เช่น Hemorrhagic shock from femur fracture',
+              maxLines: 12,
+              onSaved: (v) => setState(() => _dxDraft = v),
             ),
           ),
-          if (_dxOrderMiss && _dxOrderBy == null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8.0, 6.0, 0.0, 0.0),
-              child: Text('ต้องเลือกแพทย์ผู้สั่งก่อนบันทึก',
-                  style: _t(12.5, color: _red, weight: FontWeight.w600)),
-            ),
-        ],
+        // พยาบาลคีย์แทน: ไม่มีช่องเลือกแพทย์ผู้สั่งในหน้านี้ = ใช้แพทย์ที่เลือกตอนเข้าเมนูของแพทย์
+        // (รับคำสั่งจากแพทย์ _soOrderBy · ผู้ใช้ 2026-12-16 "มันให้เลือกตั้งแต่หน้าเลือกเมนูแพทย์แล้ว")
         // แก้รายการเดิม: ปุ่มลบใต้ช่อง (ปุ่มรอง สีแดง ไม่แย่งปุ่มบันทึก)
         if (i >= 0)
           Padding(
@@ -3149,7 +3081,19 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
     // ขั้นวินิจฉัย: เปิดเป็นหน้าย่อยในแผง (ไม่ใช่หน้าต่างลอย)
     // แพทย์: เข้าหน้าพิมพ์ใน workflow ทันที (แบบ HPI) ไม่ผ่านหน้าย่อยที่มีกล่องให้แตะอีกชั้น
     // พยาบาลคีย์แทน: ยังใช้หน้าย่อย (ต้องเลือกแพทย์ผู้สั่ง)
-    if (_isDxStep(_speechStep) && !ErSession.instance.isNurse) {
+    // พยาบาลในเมนูของแพทย์ = หน้าพิมพ์เดียวกับแพทย์ (ผู้ใช้ 2026-12-16 "ทำงานเหมือนกับ role แพทย์ทุกประการ")
+    // ผู้วินิจฉัย = แพทย์ที่เลือกตอนเข้าเมนู · แก้รายการเดิมที่คีย์แทน = แพทย์คนเดิมของรายการนั้น
+    if (_isDxStep(_speechStep) && ErSession.instance.isNurse) {
+      final keyed =
+          i != null && _keyedByMap(_dxTextLabel).containsKey(items[i]);
+      _dxOrderBy =
+          keyed ? _byMap(_dxTextLabel)[items[i]] : _soOrderBy[_caseP().hn];
+      if (_dxOrderBy == null) {
+        if (!await _drMenuEnsureDoctor() || !mounted) return;
+        _dxOrderBy = _soOrderBy[_caseP().hn];
+      }
+    }
+    if (_isDxStep(_speechStep)) {
       // รหัสที่ผูกกับรายการนี้อยู่แล้ว = ค่าเริ่มของแถวเลือกรหัส
       final src0 = _icdSrcMap();
       _dxDraftCodes = i == null
@@ -3241,19 +3185,6 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
           ...now.skip(at),
         ]);
       }
-      return;
-    }
-    if (_isDxStep(_speechStep)) {
-      setState(() {
-        _dxEdit = i ?? -1;
-        _dxDraft = i == null ? '' : items[i];
-        _dxOrderMiss = false;
-        // แก้รายการเดิมที่พยาบาลคีย์แทน: ใช้แพทย์ผู้สั่งเดิม
-        _dxOrderBy =
-            i != null && _keyedByMap(_dxTextLabel).containsKey(items[i])
-                ? _byMap(_dxTextLabel)[items[i]]
-                : null;
-      });
       return;
     }
     final v = await _voiceTextDialog(

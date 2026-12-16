@@ -818,6 +818,7 @@ extension _FeaturesPatientPatientPagePart on _ErFlowHomeWidgetState {
 
   /// ล้างสถานะการเปิดของแผง workflow (ไม่แตะข้อมูลที่กรอก)
   void _wfResetOpen() {
+    _drMenuForget();
     if (_wfText != null) _wfTextClose(null);
     // แผงส่งต่อ (F9) ค้างจากคนก่อน/รอบก่อน = ปิด (ไม่งั้นกดปุ่มบันทึกส่งต่อแล้วไปยืนยันทันที)
     _f9Open = false;
@@ -880,7 +881,15 @@ extension _FeaturesPatientPatientPagePart on _ErFlowHomeWidgetState {
     _agentChoices = null;
   }
 
+  /// พยาบาลเมนูของแพทย์: ลืมแพทย์ผู้สั่ง/เวลาที่เลือกไว้เมื่อออกจากเคส
+  /// (เข้าเคสใดก็ตาม = ออกจากเคสก่อนหน้า · เข้าใหม่ = เลือกแพทย์ใหม่ ผู้ใช้ 2026-12-16 "ลืมเมื่อออกจากเคสนั้น")
+  void _drMenuForget() {
+    _soOrderBy.clear();
+    _soOrderAt.clear();
+  }
+
   void _openPatient(_P p) {
+    _drMenuForget();
     if (_speechOpen) _closeSpeech();
     _vsPick.clear();
     // เคสที่ยังไม่เคยสั่ง Order Set (mock): เปิดเคสแล้วเริ่มจากใบเปล่า

@@ -3059,10 +3059,10 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
           _ptDetGo(3);
           return;
         }
-        // พยาบาลสั่งการรักษาแทน: ระบุแพทย์ผู้สั่งและเวลาที่สั่งก่อนเริ่ม
+        // พยาบาลสั่งการรักษาแทน: เลือกแพทย์ไว้แล้วตอนเข้าเมนูของแพทย์ = เริ่มเลย (แบบแพทย์)
+        // ยังไม่เลือก (เข้าทางอื่น) = ระบุแพทย์ผู้สั่งและเวลาที่สั่งก่อนเริ่ม
         if (_steps[_speechStep].$2 == 'สั่งการรักษา' &&
-            ErSession.instance.isNurse &&
-            !await _soNurseStart()) return;
+            !await _drMenuEnsureDoctor()) return;
         if (mounted) _pageGo(seq, 1);
       }, trailing: true);
     }

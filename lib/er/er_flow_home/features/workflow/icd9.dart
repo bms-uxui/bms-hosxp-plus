@@ -289,6 +289,11 @@ extension _FeaturesWorkflowProcPart on _ErFlowHomeWidgetState {
     }
     final me = ErSession.instance.user;
     if (f.containsKey(_procByLabel) || me == null) return;
+    // พยาบาลในเมนูของแพทย์: ผู้สั่งเริ่มต้น = แพทย์ที่เลือกตอนเข้าเมนู (แบบแพทย์ที่ได้ชื่อตัวเอง)
+    if (ErSession.instance.isNurse) {
+      if (_soOrderBy[_caseP().hn] case final d?) f[_procByLabel] = d;
+      return;
+    }
     if (ErSession.instance.role != ErRole.doctor) return;
     // ใช้ชื่อตาม master er_doctor (จับคู่ด้วยชื่อต้น) ให้ตรงกับรายการในตัวเลือก
     final p = me.name.split(' ');
@@ -458,7 +463,8 @@ extension _FeaturesWorkflowProcPart on _ErFlowHomeWidgetState {
       for (final it in _procMaster('er_icd9cm')) it.code: it.name
     };
     final me = ErSession.instance.user;
-    String? by;
+    // พยาบาลในเมนูของแพทย์: ผู้สั่ง = แพทย์ที่เลือกตอนเข้าเมนู
+    String? by = ErSession.instance.isNurse ? _soOrderBy[_caseP().hn] : null;
     if (me != null && ErSession.instance.role == ErRole.doctor) {
       final p = me.name.split(' ');
       final first = p.length > 1 ? p[1] : me.name;
