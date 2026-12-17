@@ -3083,15 +3083,10 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
     // พยาบาลคีย์แทน: ยังใช้หน้าย่อย (ต้องเลือกแพทย์ผู้สั่ง)
     // พยาบาลในเมนูของแพทย์ = หน้าพิมพ์เดียวกับแพทย์ (ผู้ใช้ 2026-12-16 "ทำงานเหมือนกับ role แพทย์ทุกประการ")
     // ผู้วินิจฉัย = แพทย์ที่เลือกตอนเข้าเมนู · แก้รายการเดิมที่คีย์แทน = แพทย์คนเดิมของรายการนั้น
+    // พยาบาล: ไม่เด้งรับคำสั่งซ้ำในหน้า Diagnosis Text (ยืนยันแพทย์ไปแล้วตอนเข้าเมนูวินิจฉัย
+    // ผู้ใช้ 2026-12-16 "ทำไมมันขึ้นทุกหน้าเลยทั้ง ๆ ที่เลือกไปแล้ว") · ผู้วินิจฉัย = แพทย์ที่ยืนยันตอนเข้าเมนู
     if (_isDxStep(_speechStep) && ErSession.instance.isNurse) {
-      final keyed =
-          i != null && _keyedByMap(_dxTextLabel).containsKey(items[i]);
-      _dxOrderBy =
-          keyed ? _byMap(_dxTextLabel)[items[i]] : _soOrderBy[_caseP().hn];
-      if (_dxOrderBy == null) {
-        if (!await _drMenuEnsureDoctor() || !mounted) return;
-        _dxOrderBy = _soOrderBy[_caseP().hn];
-      }
+      _dxOrderBy = null;
     }
     if (_isDxStep(_speechStep)) {
       // รหัสที่ผูกกับรายการนี้อยู่แล้ว = ค่าเริ่มของแถวเลือกรหัส

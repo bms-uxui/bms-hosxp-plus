@@ -641,11 +641,9 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
     return GestureDetector(
       // กดได้ทั้งช่อง (วง + ป้ายชื่อ) ไม่ต้องเล็งให้โดนวง
       behavior: HitTestBehavior.opaque,
-      onTap: () async {
+      onTap: () {
         ErFeedback.tap();
-        // เมนูของแพทย์ (พยาบาล): เลือกแพทย์ผู้สั่งก่อนเข้า (ครั้งเดียว) แล้วทุกขั้นทำงานแบบแพทย์
-        if (drParent && !await _drMenuEnsureDoctor()) return;
-        if (!mounted) return;
+        // เมนูของแพทย์ (พยาบาล): รับคำสั่งจากแพทย์เด้งหลังเปิดขั้น (_openSpeech)
         // ไปขั้นอื่น = ออกจาก template (sub menu ผูกกับขั้น Order Set)
         if (i != _speechStep) _tplOpen = null;
         _accPaneDrop();
