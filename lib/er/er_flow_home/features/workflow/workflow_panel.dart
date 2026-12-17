@@ -1701,6 +1701,67 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
                   if (cats.isEmpty) ...[
                     if (opts.length > 10) searchBox(),
                     listArea(),
+                  ] else if (MediaQuery.sizeOf(ctx).width < 600.0) ...[
+                    // มือถือ (ผู้ใช้ 2026-12-17): จอแคบแบ่ง 2 คอลัมน์ไม่พอ = คอลัมน์เดียว
+                    // ค้นหา → ชิปหมวดเลื่อนแนวนอน (ทั้งหมด + หมวด พร้อมจำนวน) → รายการเต็มกว้าง
+                    searchBox(),
+                    SizedBox(
+                      height: 52.0,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        padding:
+                            const EdgeInsets.fromLTRB(16.0, 4.0, 16.0, 8.0),
+                        children: [
+                          for (final (i, (name, n)) in [
+                            ('ทั้งหมด', opts.length),
+                            for (final c in cats)
+                              (c.$1, opts.where(c.$2).length),
+                          ].indexed)
+                            Padding(
+                              padding:
+                                  EdgeInsets.only(left: i == 0 ? 0.0 : 8.0),
+                              child: Builder(builder: (_) {
+                                final on = name == 'ทั้งหมด'
+                                    ? cat == null
+                                    : cat == name;
+                                return _Press(
+                                  radius: 100.0,
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      HapticFeedback.selectionClick();
+                                      set(() => cat =
+                                          name == 'ทั้งหมด' ? null : name);
+                                    },
+                                    child: AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 180),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 14.0),
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: on ? _blue : _panel,
+                                        borderRadius:
+                                            BorderRadius.circular(100.0),
+                                        border: Border.all(
+                                            color: on
+                                                ? _blue
+                                                : const Color(0xFFDADCE0),
+                                            width: 0.5),
+                                      ),
+                                      child: Text('$name $n',
+                                          style: _t(14.0,
+                                              color: on
+                                                  ? Colors.white
+                                                  : _inkTitle)),
+                                    ),
+                                  ),
+                                );
+                              }),
+                            ),
+                        ],
+                      ),
+                    ),
+                    listArea(),
                   ] else
                     Expanded(
                       child: Row(

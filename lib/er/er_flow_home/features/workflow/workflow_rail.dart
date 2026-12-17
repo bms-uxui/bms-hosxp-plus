@@ -11,6 +11,9 @@ int _hxPage = 0;
 /// (0 อาการสำคัญ 1 ระดับความรู้สึกตัว 2 ความเร่งด่วน)
 int _admPage = 0;
 
+/// มือถือ ซักประวัติ: (ชื่อหน้า, กรอกครบ) ของแต่ละหน้าจากรอบ build ล่าสุด · hero/จุดบอกหน้าอ่าน
+List<(String, bool)> _hxPhoneMeta = const [];
+
 /// เปิดซักประวัติจากปุ่ม "วัดซ้ำ": หน้าที่ต้องการ (1 = สัญญาณชีพ) ใช้ตอนเริ่มรอบใหม่ของเคส
 int? _hxJumpTo;
 
@@ -1142,7 +1145,118 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
       }
     }
 
+    // มือถือ: แถวแบบฟอร์มมือถือชุดเดียวกับหน้าสัญญาณชีพ (ชื่อซ้าย ค่าขวา เส้นคั่นเต็มกว้าง ไม่มีไอคอน/ลูกศร)
+    // (ผู้ใช้ 2026-12-17 · หน้าแพ้ยา บุหรี่ สุรา ให้เข้าชุดกับหน้าสัญญาณชีพ)
+    final ph = _ptPhone;
+    Widget row(String name, String? value,
+            {bool req = false,
+            bool missing = false,
+            required VoidCallback onTap}) =>
+        !ph
+            ? _wfSettingRow(name, value,
+                req: req, missing: missing, onTap: onTap)
+            : InkWell(
+                onTap: onTap,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48.0),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12.0),
+                    child: Row(children: [
+                      Text.rich(TextSpan(children: [
+                        TextSpan(
+                            text: _wfNoun(name), style: _t(14.0, color: _ink2)),
+                        if (req)
+                          TextSpan(text: ' *', style: _t(14.0, color: _red)),
+                      ])),
+                      const SizedBox(width: 12.0),
+                      Expanded(
+                        child: Text(
+                            value ?? (missing ? 'ต้องเลือก' : 'ยังไม่เลือก'),
+                            textAlign: TextAlign.right,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _t(14.0,
+                                color: value != null
+                                    ? _inkTitle
+                                    : missing
+                                        ? _red
+                                        : _ink3)),
+                      ),
+                    ]),
+                  ),
+                ),
+              );
+    // ข้อ 2 ตัวเลือก: ปุ่มวงกลมคู่ท้ายแถว สื่อด้วยไอคอน + สี ไม่ใช้ตัวหนังสือ (ผู้ใช้ 2026-12-17 "use color and icon")
+    // ✕ = ไม่มี (เลือกแล้ว = กรมท่า) · ✓ = มี (เลือกแล้ว = แดง เพราะเป็นภาวะที่ต้องระวัง) · ยังไม่ตอบ = กรอบเทาทั้งคู่
+    // แตะปุ่มที่เลือกอยู่ซ้ำ = ยกเลิก กลับเป็นยังไม่ตอบ (ผู้ใช้ 2026-12-17 "allow unselect")
+    Widget toggleRow(String name, bool? yes, ValueChanged<bool?> set) {
+      Widget opt(IconData ic, bool v, String tip) {
+        final on = yes == v;
+        final c = v ? _red : _blue;
+        return Padding(
+          padding: const EdgeInsets.only(left: 8.0),
+          child: Semantics(
+            button: true,
+            selected: on,
+            label: tip,
+            child: _Press(
+              radius: 100.0,
+              child: GestureDetector(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  set(on ? null : v);
+                },
+                // ไอคอน + คำสั้น (ผู้ใช้ 2026-12-17 "also add text")
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  height: 36.0,
+                  padding: const EdgeInsets.fromLTRB(10.0, 0.0, 14.0, 0.0),
+                  decoration: BoxDecoration(
+                    color: on ? c : _panel,
+                    borderRadius: BorderRadius.circular(100.0),
+                    border: Border.all(
+                        color: on ? c : const Color(0xFFDADCE0), width: 1.0),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    AnimatedScale(
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOutBack,
+                      scale: on ? 1.0 : 0.85,
+                      child: Icon(ic,
+                          size: 18.0,
+                          color: on ? Colors.white : const Color(0xFFB0B5BD)),
+                    ),
+                    const SizedBox(width: 4.0),
+                    Text(tip,
+                        style: _t(13.0, color: on ? Colors.white : _ink2)),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      return ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 52.0),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12.0, 8.0, 12.0, 8.0),
+          child: Row(children: [
+            Expanded(child: Text(_wfNoun(name), style: _t(14.0, color: _ink2))),
+            opt(Icons.close_rounded, false, 'ไม่'),
+            opt(Icons.check_rounded, true, 'ใช่'),
+          ]),
+        ),
+      );
+    }
+
+    Widget divider() => ph
+        ? const Divider(height: 0.5, thickness: 0.5, color: _line)
+        : const Divider(height: 1.0, thickness: 1.0, color: Color(0xFFE8EAED));
+
     // หลายช่องย่อยเก็บเป็น "a · b · c" ตามลำดับกลุ่ม (กลุ่มที่ยังไม่เลือก = "-")
+    int firstShown(List<(String, List<String>)> gs, Set<String> skip) =>
+        gs.indexWhere((g) => !skip.contains(g.$1));
     List<Widget> groups(String label,
         {Set<String> skip = const {}, bool req = false}) {
       final gs = _localGroups[label]!;
@@ -1165,27 +1279,81 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
         for (final (i, (name, _)) in gs.indexed)
           if (!skip.contains(name)) ...[
             // คั่นแถวด้วยเส้นบาง ยกเว้นแถวแรกของการ์ด
-            if (!(req && i == 0))
-              const Divider(
-                  height: 1.0, thickness: 1.0, color: Color(0xFFE8EAED)),
-            _wfSettingRow(
-              name,
-              at(i),
-              req: req,
-              missing: req && _wfVsReqShow && at(i) == null,
-              // กลุ่มบังคับ (แพ้ยา บุหรี่ สุรา): เลือกเสร็จไปข้อถัดไปที่ยังว่างใน sheet เดิม
-              onTap: () => _wheelPickSeq([
-                for (final j in [
-                  i,
-                  if (req)
-                    for (var n = i + 1; n < gs.length; n++)
-                      if (at(n) == null && !skip.contains(gs[n].$1)) n,
-                ])
-                  (_wfNoun(gs[j].$1), gs[j].$2, at(j), (o) => put(j, o)),
-              ]),
-            ),
+            // มือถือ: แถวแรกของการ์ดแต่ละใบไม่มีเส้นบน
+            if (!(req && i == 0) && !(ph && i == firstShown(gs, skip)))
+              divider(),
+            // มือถือ: ข้อที่มี 2 ตัวเลือก (ไม่ X / X) = สวิตช์ในแถว ไม่ต้องเปิดวงล้อ
+            // (ผู้ใช้ 2026-12-17 "เอาเป็น toggle ให้เลือกไปเลย ไม่ต้องกดเข้ามาเลือก")
+            if (ph && !req && gs[i].$2.length == 2)
+              toggleRow(
+                  name,
+                  at(i) == null ? null : at(i) == gs[i].$2[1],
+                  (v) => put(
+                      i,
+                      v == null
+                          ? '-'
+                          : v
+                              ? gs[i].$2[1]
+                              : gs[i].$2[0]))
+            else
+              row(
+                name,
+                at(i),
+                req: req,
+                missing: req && _wfVsReqShow && at(i) == null,
+                // กลุ่มบังคับ (แพ้ยา บุหรี่ สุรา): เลือกเสร็จไปข้อถัดไปที่ยังว่างใน sheet เดิม
+                onTap: () => _wheelPickSeq([
+                  for (final j in [
+                    i,
+                    if (req)
+                      for (var n = i + 1; n < gs.length; n++)
+                        if (at(n) == null && !skip.contains(gs[n].$1)) n,
+                  ])
+                    (_wfNoun(gs[j].$1), gs[j].$2, at(j), (o) => put(j, o)),
+                ]),
+              ),
           ],
       ];
+    }
+
+    if (ph) {
+      Widget head(String t, {Widget? trail}) => Padding(
+            padding: const EdgeInsets.only(bottom: 8.0),
+            child: Row(children: [
+              Expanded(child: Text(t, style: _t(14.0, color: _ink))),
+              if (trail != null) trail,
+            ]),
+          );
+      Widget card(List<Widget> rows) => Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.circular(16.0),
+            ),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch, children: rows),
+          );
+      final others = [
+        ...groups('ตั้งครรภ์ / ให้นมบุตร / G6PD',
+            skip: female ? const {} : const {'ตั้งครรภ์', 'ให้นมบุตร'}),
+        if (female) ...[
+          divider(),
+          row(
+            'FP',
+            hx['FP'],
+            onTap: () => _wheelPick(_wfNoun('FP'), _localGroups['FP']!.first.$2,
+                hx['FP'], (o) => setState(() => hx['FP'] = o)),
+          ),
+        ],
+      ];
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // หัวข้อบนพื้นหน้า + การ์ดขาวต่อส่วน (mobile principle) · ปุ่มปฏิเสธทั้งหมดชิดขวาหัวข้อ
+        head('จำเป็น', trail: _wfNoneAll(hx)),
+        card(groups(_wfVsReqLabel, req: true)),
+        const SizedBox(height: 16.0),
+        head('ข้อมูลอื่น (ถ้ามี)'),
+        card(others),
+      ]);
     }
 
     return _qCard(
@@ -1358,6 +1526,110 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
               ),
           ]),
         );
+    Widget hxFoot() => Padding(
+          padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 16.0),
+          child: Row(children: [
+            _wfFootBack(() => setState(() => _uiIdx = 1)),
+            Expanded(
+              child: KeyedSubtree(
+                key: _wfSaveBtnKey,
+                child: _navBtn('บันทึก', Icons.check_rounded, () {
+                  // แอนิเมชันบันทึกสำเร็จแบบเดียวกับทุกขั้น แล้วหุบ workflow
+                  // พาไปหน้ากิจกรรมพยาบาล tab ซักประวัติ
+                  _wfSaveBurst('ซักประวัติ', atFull: () {
+                    _hxSaved.add(hn);
+                    (_hxRecs[hn] ??= []).add(r);
+                    _triVsCommit(hn);
+                    setState(() => _speechDone.add(_speechStep));
+                  }, onClose: () {
+                    setState(() {
+                      _wfVsFor = null;
+                      _uiIdx = 1;
+                      _detailTab = _nurseTab;
+                      _actKind = 'ซักประวัติ';
+                    });
+                    _closeSpeech();
+                  });
+                }),
+              ),
+            ),
+          ]),
+        );
+
+    // มือถือ (ผู้ใช้ 2026-12-17): หัวข้อส่วนบนพื้นหน้า + การ์ดขาวมุม 16 แถวคั่นเส้น
+    // ค่ายาว (เช่นอาการสำคัญ) = ชื่อบน ค่าล่างเต็มกว้าง ไม่บีบเป็นคอลัมน์แคบชิดขวา · ค่าสั้น = ชื่อซ้าย ค่าขวา
+    // ไม่มีหัว "สรุปก่อนบันทึก" ซ้ำ (hero บอกแล้ว)
+    Widget phoneRow((String, String, bool) row) {
+      final (k, v, bad) = row;
+      final ref = v == '-' ? null : _vsRefOf(k);
+      final col = v == '-'
+          ? _ink3
+          : bad
+              ? _red
+              : _inkTitle;
+      final long = v.length > 22;
+      final value = Text(v,
+          textAlign: long ? TextAlign.left : TextAlign.right,
+          style: _t(14.0, color: col).copyWith(height: 1.45));
+      final refT = ref == null
+          ? null
+          : Text('ค่าปกติ $ref',
+              textAlign: TextAlign.right,
+              style: _num(12.0, color: bad ? _red : _ink3));
+      return Padding(
+        padding: const EdgeInsets.all(12.0),
+        child: long
+            ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(k, style: _t(12.5, color: _ink3)),
+                const SizedBox(height: 4.0),
+                value,
+              ])
+            : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(k, style: _t(14.0, color: _ink2)),
+                const SizedBox(width: 12.0),
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [value, if (refT != null) refT]),
+                ),
+              ]),
+      );
+    }
+
+    if (_ptPhone) {
+      return _wfFadePage(
+        ListView(
+          padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 96.0),
+          children: [
+            for (final (i, (name, rows)) in secs.indexed) ...[
+              if (i > 0) const SizedBox(height: 16.0),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8.0),
+                child: Text(name, style: _t(14.0, color: _ink)),
+              ),
+              Container(
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: _panel,
+                  borderRadius: BorderRadius.circular(16.0),
+                ),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (j, row) in rows.indexed) ...[
+                        if (j > 0)
+                          const Divider(
+                              height: 0.5, thickness: 0.5, color: _line),
+                        phoneRow(row),
+                      ],
+                    ]),
+              ),
+            ],
+          ],
+        ),
+        hxFoot(),
+      );
+    }
     return _wfFadePage(
       ListView(
         // เผื่อที่ใต้ปุ่มลอย
@@ -1372,35 +1644,7 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
           for (final (name, rows) in secs) card(name, rows),
         ],
       ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 16.0),
-        child: Row(children: [
-          _wfFootBack(() => setState(() => _uiIdx = 1)),
-          Expanded(
-            child: KeyedSubtree(
-              key: _wfSaveBtnKey,
-              child: _navBtn('บันทึก', Icons.check_rounded, () {
-                // แอนิเมชันบันทึกสำเร็จแบบเดียวกับทุกขั้น แล้วหุบ workflow
-                // พาไปหน้ากิจกรรมพยาบาล tab ซักประวัติ
-                _wfSaveBurst('ซักประวัติ', atFull: () {
-                  _hxSaved.add(hn);
-                  (_hxRecs[hn] ??= []).add(r);
-                  _triVsCommit(hn);
-                  setState(() => _speechDone.add(_speechStep));
-                }, onClose: () {
-                  setState(() {
-                    _wfVsFor = null;
-                    _uiIdx = 1;
-                    _detailTab = _nurseTab;
-                    _actKind = 'ซักประวัติ';
-                  });
-                  _closeSpeech();
-                });
-              }),
-            ),
-          ),
-        ]),
-      ),
+      hxFoot(),
     );
   }
 
@@ -1411,13 +1655,28 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
     if (_wfVsFor != hn) {
       // เปิดขั้นนี้ครั้งแรกของเคส: ล้างค่าที่ค้างจากหน้าคัดกรอง เริ่มรอบวัดใหม่
       _wfVsFor = hn;
-      for (final k in const ['sbp', 'dbp', 'hr', 'rr', 'bt', 'spo2', 'dtx']) {
+      // รอบเอว/เส้นรอบศีรษะด้วย (เคยค้างจากเคสก่อน ผู้ใช้ 2026-12-17)
+      for (final k in const [
+        'sbp',
+        'dbp',
+        'hr',
+        'rr',
+        'bt',
+        'spo2',
+        'dtx',
+        'waist',
+        'head'
+      ]) {
         _triCtl(k).text = '';
       }
       _triVsAt = null;
       // อาการสำคัญ: เริ่มว่าง พยาบาลซักใหม่ โดยดูอาการจากจุดส่งตรวจประกอบ (knowledge ข้อ 52)
       _qCc.clear();
       _regCtl('cc').text = '';
+      // เคสใหม่ = วิเคราะห์อาการจากคำเล่าใหม่ · ลืมอาการที่เคยเอาออก/ระบบเคยเลือกของเคสก่อน
+      _qCcHxSrc = '';
+      _qCcNo.clear();
+      _qCcAuto.clear();
       _hxPage = _hxJumpTo ?? 0;
       _hxJumpTo = null;
     }
@@ -1437,11 +1696,21 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
     _qCardNarrow = true;
     _triVsExtra = full;
     // อาการสำคัญ: แผง workflow ใช้การ์ดแบบเดิม (ชิปอาการ + พิมพ์เพิ่ม) · hero ใหม่อยู่หน้าคัดกรองส่งตรวจ
+    // มือถือ: hero = หัวหน้า (ชื่อ + คำบรรยายของหน้า) ไม่มีหัวการ์ดซ้ำใต้ hero (mobile principle)
+    final flat0 = _qFlat;
+    if (_ptPhone && full) _qFlat = true;
     final cc =
         full ? _qCcCardClassic(fromTriage: erCaseOf(hn).cc.trim()) : null;
+    // มือถือ: แถวสัญญาณชีพแบบฟอร์มมือถือ (ชื่อซ้าย ค่าขวา เส้นคั่นเต็มกว้าง ไม่มีไอคอนปนสองแบบ/ปกติ -)
+    // ชุดเดียวกับหน้ากิจกรรมสังเกตอาการ (ผู้ใช้ 2026-12-17)
+    final plain0 = _qVsPlain;
+    if (_ptPhone && full) _qVsPlain = _qVsPlainBody = true;
     final card = _triAssessCards().first;
+    _qVsPlain = plain0;
+    _qVsPlainBody = false;
     _triVsExtra = false;
     final more = full ? _wfVsMoreCard() : null;
+    _qFlat = flat0;
     _qCardNarrow = false;
     // ซักประวัติ: แยกหัวข้อเป็น stepper หน้าละหัวข้อ (ตรงกับหน้าแนะนำ 3 ข้อ)
     final reqV = (_filled[7][_wfVsReqLabel] ?? '').split(' · ');
@@ -1452,6 +1721,7 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
               'อาการสำคัญ',
               // ครบเมื่อกรอกอย่างน้อย 1 อย่าง: พิมพ์อาการ หรือเลือกชิป (ไม่บังคับทั้งคู่)
               _qCc.isNotEmpty || _regCtl('cc').text.trim().isNotEmpty,
+              // มือถือ: _qCcCardClassic วางเป็นหัวข้อบนพื้น + การ์ดขาวต่อส่วนเอง
               [cc!]
             ),
             (
@@ -1464,6 +1734,7 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
           ]
         : null;
     final pg = pages == null ? 0 : _hxPage.clamp(0, pages.length - 1);
+    if (pages != null) _hxPhoneMeta = [for (final p in pages) (p.$1, p.$2)];
     final last = pages == null || pg == pages.length - 1;
     void submit() {
       // แพ้ยา สูบบุหรี่ ดื่มสุรา ต้องเลือกครบก่อนบันทึก
@@ -1493,7 +1764,8 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
     }
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (pages != null)
+      // มือถือ: ไม่มี stepper บน · หน้าบอกด้วยจุดเหนือปุ่มล่าง (_hxPhoneDots)
+      if (pages != null && !_ptPhone)
         _hxStepper([for (final p in pages) (p.$1, p.$2)], pg,
             // กระดาษ = ไปหน้าสรุป (ผ่านการเช็กแพ้ยา บุหรี่ สุรา แบบปุ่มถัดไป)
             onPaper: submit)
@@ -1512,8 +1784,11 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                 return LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
+                  // มือถือ: ขอบบนจางเข้าใต้ hero 16 (เนื้อหาไม่ถูกตัดแข็งที่ขอบ hero ผู้ใช้ 2026-12-17)
                   colors: [
-                    Colors.white,
+                    _ptPhone
+                        ? Colors.white.withValues(alpha: 0.0)
+                        : Colors.white,
                     Colors.white,
                     Colors.white,
                     Colors.white.withValues(alpha: 0.6),
@@ -1521,7 +1796,7 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                   ],
                   stops: [
                     0.0,
-                    (8.0 / h).clamp(0.0, 1.0),
+                    ((_ptPhone ? 16.0 : 8.0) / h).clamp(0.0, 1.0),
                     at(110.0),
                     at(70.0),
                     1.0,
@@ -1533,9 +1808,13 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                 // (design rule) · ในหน้าเดียวกัน rebuild แล้วตำแหน่งเลื่อนยังอยู่
                 key: ValueKey(full ? 'wf-hx-list-$pg' : 'wf-vs-list'),
                 // ไม่เก็บ/คืนตำแหน่งจาก PageStorage (ทุกหน้าใช้ที่เก็บร่วมกัน)
-                controller: _hxScroll,
+                // มือถือ: ใช้ตัวเลื่อนหลักของหน้า (NestedScrollView) ให้ hero หุบตามการเลื่อน
+                // แบบหน้ากรอกอื่น (ผู้ใช้ 2026-12-17 "header didnt even collapse")
+                controller: _ptPhone ? null : _hxScroll,
                 // เผื่อที่ใต้ปุ่มลอย: เลื่อนเนื้อหาสุดท้ายขึ้นพ้นปุ่มได้
-                padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 96.0),
+                // มือถือ: hero → เนื้อหา 16 (mobile principle)
+                padding: EdgeInsets.fromLTRB(
+                    16.0, _ptPhone ? 16.0 : 8.0, 16.0, 96.0),
                 // เปลี่ยนหน้า stepper: เนื้อหาค่อย ๆ ลอยขึ้นปรากฏ (key ตามหน้า = เล่นใหม่ทุกครั้ง)
                 children: pages != null
                     ? [
@@ -2220,9 +2499,20 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
   void _recvViewSaved(String name) {
     final hn = _caseP().hn;
     final rounds = _soRoundsOf(hn);
-    final ri = rounds.indexWhere((x) => x.items.any((o) => o.$1 == name));
-    final one =
+    var ri = rounds.indexWhere((x) => x.items.any((o) => o.$1 == name));
+    bool? one =
         ri < 0 ? null : rounds[ri].items.firstWhere((o) => o.$1 == name).$4;
+    // รายการที่มาจากชุดคำสั่ง (ไม่อยู่ใน items ของครั้งนั้นตรง ๆ) เช่น คำสั่งทำเป็นรอบ
+    // = หาในรายการของชุด (_soSetItems) · เปิดจากการ์ดงานวันนี้ (ผู้ใช้ 2026-12-17)
+    for (var i = 0; ri < 0 && i < rounds.length; i++) {
+      final o = _soSetItems(hn, rounds[i], rounds)
+          .where((x) => x.$1 == name)
+          .firstOrNull;
+      if (o != null) {
+        ri = i;
+        one = o.$4;
+      }
+    }
     if (_speechOpen) _closeSpeech();
     setState(() {
       if (ri >= 0) _soSel[hn] = ri;
@@ -6360,6 +6650,14 @@ extension _WfTextCrumbPart on _ErFlowHomeWidgetState {
               })
         );
       }
+    }
+    // สังเกตอาการ (พยาบาล) มือถือ: หน้ากิจกรรม / หน้าข้อวินิจฉัย = หน้าย่อยซ้อน
+    // (หน้าพิมพ์ข้อความที่เปิดทับอยู่ = ชื่อหน้าพิมพ์ก่อน)
+    if (_obsPhoneNest case final n?) {
+      if (_wfText case final r? when !_wfTextSheet) {
+        return (r.title, () => _wfTextClose(null));
+      }
+      return n;
     }
     if (_pageCount(seq) <= 1 || _pageAt(seq) <= 0) return null;
     if (_wfText case final r? when !_wfTextSheet) {

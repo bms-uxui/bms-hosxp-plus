@@ -256,7 +256,9 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
     // แผ่นสีเทาอ่อนรูปช่องค้นหาขยายเต็มจอพร้อมเปลี่ยนเป็นขาว แล้วเนื้อหาหน้าค้นหาค่อยจางขึ้น · ปิด = หดกลับเข้าช่องเดิม
     Rect? src = _ptPhone ? from : null;
     if (_ptPhone && src == null) {
-      final box = _ptSearchKey.currentContext?.findRenderObject() as RenderBox?;
+      final c = _ptSearchCtx;
+      final box =
+          c != null && c.mounted ? c.findRenderObject() as RenderBox? : null;
       if (box != null && box.hasSize && box.attached) {
         src = box.localToGlobal(Offset.zero) & box.size;
       }

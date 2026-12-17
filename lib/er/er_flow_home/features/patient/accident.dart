@@ -479,7 +479,9 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
 
     // แผงซ้ายแสดงข้อมูลที่กำลังบันทึก (แบบขั้นอื่นที่ซ้ายเปิดหน้าข้อมูลของขั้นนั้น)
     _accLive[p.hn] = v;
-    if (embedded) _detailTab = _accTab;
+    // มือถือ: ฟอร์มเต็มจอ ไม่มีแผงซ้ายให้ดูคู่ = ไม่เปลี่ยนหน้าข้างหลัง ปิดแล้วกลับหน้าที่เปิดมา
+    // (ผู้ใช้ 2026-12-17 "กดออกมาแล้วยังอยู่ในหน้านี้ตลอด")
+    if (embedded && !_ptPhone) _detailTab = _accTab;
 
     var extracting = false;
     var sourceRevision = 0;
@@ -559,6 +561,10 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
     final form = StatefulBuilder(builder: (ctx, set) {
       _accRecalc(v, age: erCaseOf(p.hn).age, story: narrative.text);
       WidgetsBinding.instance.addPostFrameCallback((_) => _accLiveTick.value++);
+      // มือถือ (mobile principle ผู้ใช้ 2026-12-17): ข้ามหน้าแนะนำของขั้นย่อย เข้าหน้ากรอกเลย
+      // (ชุดเดียวกับหน้าแนะนำของขั้นบนมือถือ _ptSkipIntro) · hero = หัวหน้า · จุดบอกหน้าแทน stepper บน
+      final ph = _ptPhone;
+      if (ph && page == 0) page = _accRailSubs[introGroup].$2;
 
       final schema = _accSchema();
 
@@ -1604,6 +1610,79 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
           : _dxArtFade(Image.asset(asset,
               fit: BoxFit.cover, filterQuality: FilterQuality.medium));
 
+      // มือถือ: ชื่อหัวข้อบนพื้นหน้า (14) ห่างการ์ด 8 · การ์ดขาวมุม 16 ไม่มีขอบ ไม่มีภาพ/คำอธิบายซ้ำกับ hero
+      Widget phHead(String t, {Widget? trail}) => Padding(
+            padding: const EdgeInsets.only(bottom: 8.0),
+            child: SizedBox(
+              height: 28.0,
+              child: Row(children: [
+                Expanded(child: Text(t, style: _t(14.0, color: _ink))),
+                if (trail != null) trail,
+              ]),
+            ),
+          );
+      Widget phCard(Widget body) => Container(
+            clipBehavior: Clip.antiAlias,
+            padding: const EdgeInsets.all(8.0),
+            decoration: BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.circular(16.0),
+            ),
+            child: body,
+          );
+      // การ์ดหมวด: แท็บเล็ต = _dxCard · มือถือ = หัวข้อบนพื้น (เฉพาะหน้าที่มีหลายการ์ด) + การ์ดขาว
+      Widget pcard(String title, String sub, Widget art, Widget body,
+              {String? head, Widget? trail, bool bare = false}) =>
+          !ph
+              ? _dxCard(title, sub, art, body, trail: trail)
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                      if (head != null) phHead(head, trail: trail),
+                      // bare = เนื้อหาเป็นการ์ดขาวเองอยู่แล้ว ไม่ห่อซ้ำ (ไม่ซ้อนการ์ด)
+                      bare ? body : phCard(body),
+                    ]);
+      // มือถือ: แถวข้อความยาว (เล่าเหตุการณ์ หมายเหตุ) แบบแถวอาการเพิ่มเติมของซักประวัติ · แตะ = แผ่นพิมพ์
+      Widget phTextRow(
+              String text, String hint, String sub, VoidCallback onTap) =>
+          _Press(
+            radius: 12.0,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.all(8.0),
+                child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(text.isEmpty ? hint : text,
+                                  maxLines: 4,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _t(14.0,
+                                          color:
+                                              text.isEmpty ? _ink3 : _inkTitle)
+                                      .copyWith(height: 1.45)),
+                              if (sub.isNotEmpty) ...[
+                                const SizedBox(height: 4.0),
+                                Text(sub, style: _t(12.5, color: _ink3)),
+                              ],
+                            ]),
+                      ),
+                      const SizedBox(width: 8.0),
+                      const Padding(
+                        padding: EdgeInsets.only(top: 2.0),
+                        child:
+                            Icon(Icons.edit_outlined, size: 18.0, color: _ink3),
+                      ),
+                    ]),
+              ),
+            ),
+          );
+
       // แถวค่าที่ลงแล้ว แตะ = แก้ช่องนั้น
       // แถวที่เพิ่งได้ค่าจาก "เพิ่มอัตโนมัติ": พื้นกรมท่าอ่อนจางหายใน 1.4 วิ (ครั้งเดียวต่อการลง)
       Widget landFx(String l, Widget row) {
@@ -1715,32 +1794,36 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
       Widget catCard(String title, String sub, String? asset,
           List<(String, String)> fields,
           {List<(IconData, String, VoidCallback?)> tiles = const [],
+          String? phHeadOf,
           List<Widget> after = const [],
           bool withWhen = false,
           List<String> sugExtra = const []}) {
         final empty = fields.indexWhere((f) => !hasValue(f.$1));
         final all = empty < 0;
         return Padding(
-          padding: const EdgeInsets.only(bottom: 12.0),
-          child: _dxCard(
+          padding: EdgeInsets.only(bottom: ph ? 16.0 : 12.0),
+          child: pcard(
             title,
             sub,
             art(asset),
+            head: phHeadOf,
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              _dxTiles([
-                all
-                    ? (
-                        Icons.edit_outlined,
-                        'แก้ไข',
-                        () => pickFlow(fields, 0, withWhen: withWhen)
-                      )
-                    : (
-                        Icons.add_rounded,
-                        'เพิ่ม',
-                        () => pickFlow(fields, empty, withWhen: withWhen)
-                      ),
-                ...tiles,
-              ]),
+              // มือถือ: ไม่มีแผ่นปุ่มลัด แตะแถวหัวข้อ = เลือกต่อเนื่องจากแถวนั้น
+              if (!ph)
+                _dxTiles([
+                  all
+                      ? (
+                          Icons.edit_outlined,
+                          'แก้ไข',
+                          () => pickFlow(fields, 0, withWhen: withWhen)
+                        )
+                      : (
+                          Icons.add_rounded,
+                          'เพิ่ม',
+                          () => pickFlow(fields, empty, withWhen: withWhen)
+                        ),
+                  ...tiles,
+                ]),
               autoCard([
                 for (final (l, _) in fields) l,
                 if (withWhen) _accWhen,
@@ -1834,83 +1917,145 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
             if (f.$2.isNotEmpty) f
         ];
         final story = narrative.text.trim();
+        void fromTriage() {
+          HapticFeedback.selectionClick();
+          // ผู้บันทึก = พยาบาลคัดกรอง เวลาคัดกรอง (แถว "พยาบาลคัดกรอง / เวลา")
+          final tri = erTableFor(p.hn, ErTab.triage)
+              .rows
+              .where((r) => r[1] == 'พยาบาลคัดกรอง / เวลา')
+              .map((r) => r[2].split(' · '))
+              .firstOrNull;
+          _accNarrBy[p.hn] = (
+            tri?.first.trim() ?? 'พยาบาลคัดกรอง',
+            // เวลาในตารางมี "น." อยู่แล้ว · เก็บแค่ hh:mm แล้วให้ _clock เติม
+            tri != null && tri.length > 1
+                ? tri[1].replaceAll('น.', '').trim()
+                : ''
+          );
+          setNarrative(c.cc);
+        }
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // โครงแบบหน้าการวินิจฉัย (Diagnosis Text): การ์ดเดียวต่อหัวข้อ ชื่อ คำอธิบาย ภาพ
             // ปุ่มทำงานเป็นแถว (เล่า / จากจุดคัดกรอง / ให้ AI จัดข้อมูล) · ข้อความที่เล่าแล้ว = แถวใต้ปุ่ม แตะแก้
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12.0),
-              child: _dxCard(
-                _accNarrTitle,
-                // บอกว่าการ์ดนี้คืออะไร สั้นแบบการ์ด Diagnosis Text / Doctor Note
-                'สิ่งที่เกิดขึ้นตามคำบอกเล่าของผู้ป่วยหรือผู้นำส่ง',
-                // ภาพไอคอนสี่เหลี่ยม: วางพอดีมุมขวา (contain + เว้นขอบ) ไม่ขยายเต็มช่อง 150×110
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(56.0, 14.0, 14.0, 22.0),
-                  child: Image.asset('assets/images/er_os_note_add.png',
-                      fit: BoxFit.contain,
-                      alignment: Alignment.topRight,
-                      filterQuality: FilterQuality.medium),
-                ),
-                Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _dxTiles([
-                        (
-                          story.isEmpty
-                              ? Icons.add_rounded
-                              : Icons.edit_outlined,
-                          story.isEmpty ? 'เล่าเหตุการณ์' : 'แก้ไข',
-                          () => editStory(),
-                        ),
-                        if (c.cc.isNotEmpty)
-                          (
-                            Icons.content_paste_rounded,
-                            // สั้นพอให้ช่องกว้าง ~100 ไม่ตัดบรรทัด (ปุ่มช่องปรับตามความกว้างแผง)
-                            'จากคัดกรอง',
-                            () {
-                              HapticFeedback.selectionClick();
-                              // ผู้บันทึก = พยาบาลคัดกรอง เวลาคัดกรอง (แถว "พยาบาลคัดกรอง / เวลา")
-                              final tri = erTableFor(p.hn, ErTab.triage)
-                                  .rows
-                                  .where((r) => r[1] == 'พยาบาลคัดกรอง / เวลา')
-                                  .map((r) => r[2].split(' · '))
-                                  .firstOrNull;
-                              _accNarrBy[p.hn] = (
-                                tri?.first.trim() ?? 'พยาบาลคัดกรอง',
-                                // เวลาในตารางมี "น." อยู่แล้ว · เก็บแค่ hh:mm แล้วให้ _clock เติม
-                                tri != null && tri.length > 1
-                                    ? tri[1].replaceAll('น.', '').trim()
-                                    : ''
-                              );
-                              setNarrative(c.cc);
-                            },
+            if (ph)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16.0),
+                child: pcard(
+                  _accNarrTitle,
+                  '',
+                  const SizedBox.shrink(),
+                  head: _accNarrTitle,
+                  // ดึงคำเล่าจากจุดคัดกรอง = ปุ่มข้อความท้ายหัวข้อ (แบบ "ดูการส่งตรวจ" ของซักประวัติ)
+                  trail: c.cc.isEmpty
+                      ? null
+                      : // ปุ่มจริง (ผู้ใช้ 2026-12-17 "its a button"): แคปซูลขาวขอบบาง ไอคอน + ข้อความ แบบปุ่ม "ย่อ"/คัดลอกของซักประวัติ
+                      _Press(
+                          radius: 100.0,
+                          child: GestureDetector(
+                            onTap: fromTriage,
+                            child: Container(
+                              height: 28.0,
+                              padding: const EdgeInsets.fromLTRB(
+                                  8.0, 0.0, 12.0, 0.0),
+                              decoration: BoxDecoration(
+                                color: _panel,
+                                borderRadius: BorderRadius.circular(100.0),
+                                border: Border.all(
+                                    color: const Color(0xFFDADCE0), width: 0.5),
+                              ),
+                              child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.content_paste_rounded,
+                                        size: 16.0, color: _blue),
+                                    const SizedBox(width: 4.0),
+                                    Text('ใช้จากคัดกรอง',
+                                        style: _t(12.5, color: _blue)),
+                                  ]),
+                            ),
                           ),
-                      ]),
-                      if (story.isNotEmpty)
-                        _gListRow(
-                          first: true,
-                          inset: 8.0,
-                          title: story,
-                          // ยาวเกิน 2 บรรทัด = ตัด … (แตะดูเต็มในหน้าแก้ไข)
-                          titleLines: 2,
-                          // บอกที่มา: บันทึกโดยใคร เมื่อไร (ไม่รู้ = ไม่มีบรรทัดรอง)
-                          sub: switch (_accNarrBy[p.hn]) {
+                        ),
+                  Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        phTextRow(
+                          story,
+                          'เกิดอะไรขึ้น ที่ไหน เมื่อไร',
+                          switch (_accNarrBy[p.hn]) {
                             (final who, final at) when at.isNotEmpty =>
                               'บันทึกโดย $who เมื่อ ${_clock(at)}',
-                            (final who, _) => 'บันทึกโดย $who',
-                            null => '',
+                            (final who, _) when story.isNotEmpty =>
+                              'บันทึกโดย $who',
+                            _ => '',
                           },
-                          onTap: () => editStory(),
+                          () => editStory(),
                         ),
-                      aiResults,
-                    ]),
+                        aiResults,
+                      ]),
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12.0),
+                child: _dxCard(
+                  _accNarrTitle,
+                  // บอกว่าการ์ดนี้คืออะไร สั้นแบบการ์ด Diagnosis Text / Doctor Note
+                  'สิ่งที่เกิดขึ้นตามคำบอกเล่าของผู้ป่วยหรือผู้นำส่ง',
+                  // ภาพไอคอนสี่เหลี่ยม: วางพอดีมุมขวา (contain + เว้นขอบ) ไม่ขยายเต็มช่อง 150×110
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(56.0, 14.0, 14.0, 22.0),
+                    child: Image.asset('assets/images/er_os_note_add.png',
+                        fit: BoxFit.contain,
+                        alignment: Alignment.topRight,
+                        filterQuality: FilterQuality.medium),
+                  ),
+                  Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _dxTiles([
+                          (
+                            story.isEmpty
+                                ? Icons.add_rounded
+                                : Icons.edit_outlined,
+                            story.isEmpty ? 'เล่าเหตุการณ์' : 'แก้ไข',
+                            () => editStory(),
+                          ),
+                          if (c.cc.isNotEmpty)
+                            (
+                              Icons.content_paste_rounded,
+                              // สั้นพอให้ช่องกว้าง ~100 ไม่ตัดบรรทัด (ปุ่มช่องปรับตามความกว้างแผง)
+                              'จากคัดกรอง',
+                              fromTriage,
+                            ),
+                        ]),
+                        if (story.isNotEmpty)
+                          _gListRow(
+                            first: true,
+                            inset: 8.0,
+                            title: story,
+                            // ยาวเกิน 2 บรรทัด = ตัด … (แตะดูเต็มในหน้าแก้ไข)
+                            titleLines: 2,
+                            // บอกที่มา: บันทึกโดยใคร เมื่อไร (ไม่รู้ = ไม่มีบรรทัดรอง)
+                            sub: switch (_accNarrBy[p.hn]) {
+                              (final who, final at) when at.isNotEmpty =>
+                                'บันทึกโดย $who เมื่อ ${_clock(at)}',
+                              (final who, _) => 'บันทึกโดย $who',
+                              null => '',
+                            },
+                            onTap: () => editStory(),
+                          ),
+                        aiResults,
+                      ]),
+                ),
               ),
-            ),
             catCard(
               'เหตุการณ์',
               'วันเวลา สถานที่ ประเภทอุบัติเหตุ ยานพาหนะ',
+              // มือถือ: หน้านี้มี 2 การ์ด = มีชื่อหัวข้อ (ไม่ซ้ำชื่อหน้าบน hero)
+              phHeadOf: 'รายละเอียดเหตุการณ์',
               // ไม่มีภาพอุบัติเหตุในชุด: ใช้ภาพเจ้าหน้าที่เข็นเปลรับผู้บาดเจ็บ
               'assets/images/er_ov_emergent_fig.png',
               evSelect,
@@ -2174,95 +2319,216 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
         return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4.0, 0.0, 4.0, 12.0),
-                // หัวกริด + ปุ่มรองชิดขวา (เช่น เลือกทั้งหมด)
-                child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                            Text(title,
-                                style: _t(17.0,
-                                    color: _inkTitle, weight: FontWeight.w700)),
-                            const SizedBox(height: 2.0),
-                            Text(sub,
-                                style: _t(12.5,
-                                    color: _ink3, weight: FontWeight.w500)),
-                          ])),
-                      if (trail != null) trail,
-                    ]),
-              ),
+              // มือถือ: ชื่อ/คำอธิบายอยู่บน hero แล้ว · ปุ่มรอง (เลือกทั้งหมด) อยู่ท้ายหัวข้อเหนือรายการ (ล่างการ์ด AI)
+              if (ph)
+                const SizedBox.shrink()
+              else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4.0, 0.0, 4.0, 12.0),
+                  // หัวกริด + ปุ่มรองชิดขวา (เช่น เลือกทั้งหมด)
+                  child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                              Text(title,
+                                  style: _t(17.0,
+                                      color: _inkTitle,
+                                      weight: FontWeight.w700)),
+                              const SizedBox(height: 2.0),
+                              Text(sub,
+                                  style: _t(12.5,
+                                      color: _ink3, weight: FontWeight.w500)),
+                            ])),
+                        if (trail != null) trail,
+                      ]),
+                ),
               // ข้อเสนอ AI ของทั้งกริด: การ์ดซ้อน "เพิ่มอัตโนมัติ" เหนือกริด
-              Padding(
-                padding: const EdgeInsets.only(bottom: 2.0),
-                child: autoCard([for (final (l, _) in fs) l]),
-              ),
-              // วางกริดเอง (แบบหน้าตรวจร่างกาย/AIS): กางแล้วทุกการ์ดเลื่อนตำแหน่งไปพร้อมกัน
-              LayoutBuilder(builder: (context, box) {
-                const gap = 10.0;
-                final full = box.maxWidth;
-                final half = (full - gap) / 2;
-                const dur = Duration(milliseconds: 380);
-                const crv = Curves.easeInOutCubic;
-                double hOf(String l) => riskOpen == l ? 150.0 + 82.0 : 150.0;
-                final rects = <String, Rect>{};
-                var y = 0.0, col = 0;
-                var rowH = 0.0;
-                for (final (l, _) in fs) {
-                  final h = hOf(l);
-                  if (riskOpen == l) {
-                    if (col == 1) {
-                      y += rowH + gap;
-                      col = 0;
-                      rowH = 0.0;
-                    }
-                    rects[l] = Rect.fromLTWH(0.0, y, full, h);
-                    y += h + gap;
-                  } else {
-                    rects[l] =
-                        Rect.fromLTWH(col == 0 ? 0.0 : half + gap, y, half, h);
-                    rowH = math.max(rowH, h);
-                    if (col == 1) {
-                      y += rowH + gap;
-                      col = 0;
-                      rowH = 0.0;
+              // มือถือ: อยู่ในการ์ดขาว ไม่ลอยบนพื้นหน้า (mobile principle)
+              if (ph)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12.0),
+                  child: phCard(autoCard([for (final (l, _) in fs) l])),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 2.0),
+                  child: autoCard([for (final (l, _) in fs) l]),
+                ),
+              // มือถือ: แถวยาวต่อรายการในการ์ดขาวใบเดียว (ผู้ใช้ 2026-12-17 "เอาเป็นแถวยาวต่อรายการ")
+              // ภาพซ้าย · ชื่อ + ค่าที่เลือก · เหรียญสถานะขวา · แตะ = กางร่องเลือกใต้แถว
+              // หัวข้อเหนือรายการ + ปุ่มเลือกทั้งหมดท้ายหัวข้อ (ผู้ใช้ 2026-12-17 "ปุ่มเลือกทั้งหมดวางผิดที่")
+              if (ph && trail != null)
+                phHead('ทั้งหมด ${fs.length} หัวข้อ', trail: trail),
+              if (ph)
+                phCard(Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (i, (l, table)) in fs.indexed) ...[
+                        if (i > 0)
+                          const Divider(
+                              height: 0.5,
+                              thickness: 0.5,
+                              color: _line,
+                              indent: 8.0,
+                              endIndent: 8.0),
+                        Builder(builder: (_) {
+                          final opts = _accOptions(table);
+                          if (order != null) {
+                            int at(String o) {
+                              final j = order.indexOf(sh(o));
+                              return j < 0 ? order.length : j;
+                            }
+
+                            opts.sort((a, b) => at(a).compareTo(at(b)));
+                          }
+                          final cur = v[l];
+                          final has = cur != null && cur.trim().isNotEmpty;
+                          final open = riskOpen == l;
+                          return AnimatedSize(
+                            duration: const Duration(milliseconds: 280),
+                            curve: Curves.easeOutCubic,
+                            alignment: Alignment.topCenter,
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _Press(
+                                    radius: 12.0,
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () {
+                                        HapticFeedback.selectionClick();
+                                        set(() => riskOpen = open ? null : l);
+                                      },
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(8.0),
+                                        child: Row(children: [
+                                          SizedBox.square(
+                                              dimension: 44.0, child: artOf(l)),
+                                          const SizedBox(width: 12.0),
+                                          Expanded(
+                                            child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(l,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: _t(15.0,
+                                                          color: _inkTitle)),
+                                                  Text(
+                                                      has
+                                                          ? sh(cur)
+                                                          : 'ยังไม่เลือก',
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: _t(12.5,
+                                                          color: _ink3)),
+                                                ]),
+                                          ),
+                                          const SizedBox(width: 8.0),
+                                          if (has)
+                                            KeyedSubtree(
+                                              key: ValueKey('risk-st-$l-$cur'),
+                                              child: _PeStatusPop(
+                                                  delay: Duration.zero,
+                                                  child: _PeBadge25D(
+                                                      kind: kindOf(cur),
+                                                      size: 26.0)),
+                                            )
+                                          else
+                                            AnimatedRotation(
+                                              turns: open ? 0.25 : 0.0,
+                                              duration: const Duration(
+                                                  milliseconds: 200),
+                                              child: const Icon(
+                                                  Icons.chevron_right_rounded,
+                                                  size: 20.0,
+                                                  color: _ink3),
+                                            ),
+                                        ]),
+                                      ),
+                                    ),
+                                  ),
+                                  if (open)
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          8.0, 0.0, 8.0, 10.0),
+                                      child: track(l, opts),
+                                    ),
+                                ]),
+                          );
+                        }),
+                      ],
+                    ]))
+              else
+                // วางกริดเอง (แบบหน้าตรวจร่างกาย/AIS): กางแล้วทุกการ์ดเลื่อนตำแหน่งไปพร้อมกัน
+                LayoutBuilder(builder: (context, box) {
+                  const gap = 10.0;
+                  final full = box.maxWidth;
+                  final half = (full - gap) / 2;
+                  const dur = Duration(milliseconds: 380);
+                  const crv = Curves.easeInOutCubic;
+                  double hOf(String l) => riskOpen == l ? 150.0 + 82.0 : 150.0;
+                  final rects = <String, Rect>{};
+                  var y = 0.0, col = 0;
+                  var rowH = 0.0;
+                  for (final (l, _) in fs) {
+                    final h = hOf(l);
+                    if (riskOpen == l) {
+                      if (col == 1) {
+                        y += rowH + gap;
+                        col = 0;
+                        rowH = 0.0;
+                      }
+                      rects[l] = Rect.fromLTWH(0.0, y, full, h);
+                      y += h + gap;
                     } else {
-                      col = 1;
+                      rects[l] = Rect.fromLTWH(
+                          col == 0 ? 0.0 : half + gap, y, half, h);
+                      rowH = math.max(rowH, h);
+                      if (col == 1) {
+                        y += rowH + gap;
+                        col = 0;
+                        rowH = 0.0;
+                      } else {
+                        col = 1;
+                      }
                     }
                   }
-                }
-                final total = col == 1 ? y + rowH : math.max(0.0, y - gap);
-                return AnimatedContainer(
-                  duration: dur,
-                  curve: crv,
-                  height: total,
-                  child: Stack(clipBehavior: Clip.none, children: [
-                    for (final (l, table) in fs)
-                      AnimatedPositioned(
-                        key: ValueKey('risk-card-$l'),
-                        duration: dur,
-                        curve: crv,
-                        left: rects[l]!.left,
-                        top: rects[l]!.top,
-                        width: rects[l]!.width,
-                        height: rects[l]!.height,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(18.0),
-                          child: OverflowBox(
-                            alignment: Alignment.topLeft,
-                            minHeight: 0.0,
-                            maxHeight: double.infinity,
-                            child:
-                                card(l, table, riskOpen == l, rects[l]!.height),
+                  final total = col == 1 ? y + rowH : math.max(0.0, y - gap);
+                  return AnimatedContainer(
+                    duration: dur,
+                    curve: crv,
+                    height: total,
+                    child: Stack(clipBehavior: Clip.none, children: [
+                      for (final (l, table) in fs)
+                        AnimatedPositioned(
+                          key: ValueKey('risk-card-$l'),
+                          duration: dur,
+                          curve: crv,
+                          left: rects[l]!.left,
+                          top: rects[l]!.top,
+                          width: rects[l]!.width,
+                          height: rects[l]!.height,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(18.0),
+                            child: OverflowBox(
+                              alignment: Alignment.topLeft,
+                              minHeight: 0.0,
+                              maxHeight: double.infinity,
+                              child: card(
+                                  l, table, riskOpen == l, rects[l]!.height),
+                            ),
                           ),
                         ),
-                      ),
-                  ]),
-                );
-              }),
+                    ]),
+                  );
+                }),
             ]);
       }
 
@@ -2381,9 +2647,15 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
                                 child: SizedBox.square(
                                   dimension: trackH,
                                   child: Center(
+                                    // เผื่อขอบ 6 รอบเหรียญ: เลเยอร์ Opacity ตัดภาพตามกรอบลูก
+                                    // เหรียญ 3D เอียงล้นกรอบ 28 = โดนตัด (ผู้ใช้ 2026-12-17 "เหรียญมันโดนตัด")
                                     child: Opacity(
                                       opacity: sel == k + 1 ? 0.0 : 0.45,
-                                      child: _AisCoin(level: k + 1, size: 28.0),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(6.0),
+                                        child:
+                                            _AisCoin(level: k + 1, size: 28.0),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -2565,7 +2837,7 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
             });
           }
 
-          return _dxCard(
+          return pcard(
             'AIS Score',
             'เลือกระดับความรุนแรง AIS ของแต่ละส่วนของร่างกาย',
             art('assets/images/er_ais_thorax.png'),
@@ -3016,8 +3288,12 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
               color: bad ? _vsHot : _panel,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16.0),
-                side: BorderSide(
-                    color: bad ? _vsHot : const Color(0xFFDADCE0), width: 0.5),
+                // มือถือ: การ์ดขาวบนพื้นหน้า ไม่มีขอบ (ไม่ซ้อนในการ์ดอื่น)
+                side: ph
+                    ? BorderSide.none
+                    : BorderSide(
+                        color: bad ? _vsHot : const Color(0xFFDADCE0),
+                        width: 0.5),
               ),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
@@ -3092,24 +3368,29 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // คะแนน ISS / RTS แสดงที่การ์ด Body Region (AIS) ที่เดียว (ไม่ซ้ำบนหน้านี้)
-              _dxCard(
+              pcard(
                 'Trauma Score',
                 'ค่าตั้งต้นจากสัญญาณชีพล่าสุด แตะเพื่อแก้',
                 art(null),
+                // มือถือ: การ์ด GCS / แถวค่า วางบนพื้นหน้าเอง · หัวข้อ + ปุ่ม ⓘ เหนือการ์ด
+                bare: true,
+                head: 'ค่าตั้งต้นจากสัญญาณชีพล่าสุด',
                 // การ์ดซ้อน (หลัก nested card): ขาว ขอบ 0.5 · ระยะใน 8 จากขอบการ์ดนอก (_dxCard) < หัวข้อ 16
                 Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       gcsTile(),
-                      const SizedBox(height: 4.0),
+                      SizedBox(height: ph ? 12.0 : 4.0),
                       Container(
                         margin: const EdgeInsets.only(bottom: 8.0),
                         padding: const EdgeInsets.symmetric(horizontal: 12.0),
                         decoration: BoxDecoration(
                           color: _panel,
                           borderRadius: BorderRadius.circular(16.0),
-                          border: Border.all(
-                              color: const Color(0xFFDADCE0), width: 0.5),
+                          border: ph
+                              ? null
+                              : Border.all(
+                                  color: const Color(0xFFDADCE0), width: 0.5),
                         ),
                         child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3171,6 +3452,19 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
             {Widget? artW}) {
           final has = hasValue(l);
           Future<void> open() => editText(l, title);
+          if (ph) {
+            // ยังว่าง = หน้าว่างแบบขั้นอื่น (_ptEmptyStep) ไม่ใช่แถวที่ซ้ำคำบรรยายบน hero
+            // (ผู้ใช้ 2026-12-17 "มีเพื่อ")
+            if (!has) {
+              return _ptEmptyStep(
+                icon: Icons.car_crash_outlined,
+                title: 'ยังไม่มี$title',
+                sub: 'ไม่บังคับ ไม่มีก็ไปหน้าสรุปได้เลย',
+                primary: (Icons.add_rounded, 'เพิ่ม$title', open),
+              );
+            }
+            return phCard(phTextRow(v[l]!, sub, '', open));
+          }
           return Padding(
             padding: const EdgeInsets.only(bottom: 12.0),
             child: _dxCard(
@@ -3497,6 +3791,95 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
                   ]),
             );
 
+        // มือถือ: ชื่อ "สรุปก่อนบันทึก" อยู่บน hero · หัวข้อบนพื้นหน้า + การ์ดขาวแถวคั่นเส้น (mobile principle)
+        if (ph) {
+          Widget prow(String k, String? val, int to) {
+            final ok = (val ?? '').trim().isNotEmpty;
+            final must = _accRequired.contains(k);
+            final value = ok
+                ? Text(val!.trim().replaceAll('\n', ' '),
+                    maxLines: k.isEmpty ? 4 : 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: _t(14.0, color: _inkTitle).copyWith(height: 1.4))
+                : Text('ยังไม่ได้กรอก',
+                    style: _t(14.0, color: must ? _red : _ink3));
+            // ค่ายาว = ขึ้นบรรทัดใต้ชื่อช่อง · สั้น = ชิดขวาบรรทัดเดียวกับชื่อ
+            final long = ok && val!.trim().length > 18;
+            return _Press(
+              radius: 12.0,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => go(to),
+                child: Padding(
+                  padding: const EdgeInsets.all(8.0),
+                  child: k.isEmpty
+                      ? value
+                      : long
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                  Text(rowLabel(k),
+                                      style: _t(14.0, color: _ink2)),
+                                  const SizedBox(height: 2.0),
+                                  value,
+                                ])
+                          : Row(children: [
+                              Expanded(
+                                  child: Text(rowLabel(k),
+                                      style: _t(14.0, color: _ink2))),
+                              const SizedBox(width: 12.0),
+                              value,
+                            ]),
+                ),
+              ),
+            );
+          }
+
+          Widget sec(String name, List<Widget> rows) => Padding(
+                padding: const EdgeInsets.only(bottom: 16.0),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      phHead(name),
+                      phCard(Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final (i, r) in rows.indexed) ...[
+                              if (i > 0)
+                                const Divider(
+                                    height: 0.5,
+                                    thickness: 0.5,
+                                    color: _line,
+                                    indent: 8.0,
+                                    endIndent: 8.0),
+                              r,
+                            ],
+                          ])),
+                    ]),
+              );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (grp == 0 && narrative.text.trim().isNotEmpty)
+                sec(_accNarrTitle, [prow('', narrative.text, grpA)]),
+              for (final k in grpSteps.toList()..sort())
+                sec(steps[k].$1, [
+                  for (final l in steps[k].$4) prow(l, v[l], pageOf(l)),
+                ]),
+              // คะแนนที่ยังไม่อยู่ในหมวดข้างบน (RTS ISS PS อยู่ในหมวด Trauma แล้ว = ไม่ซ้ำ)
+              if (grp == 1)
+                if ([
+                  for (final l in const ['RTS', 'ISS', 'PS'])
+                    if (!grpSteps.any((k) => steps[k].$4.contains(l))) l
+                ]
+                    case final rest when rest.isNotEmpty)
+                  sec('คะแนน', [
+                    for (final l in rest) prow(l, v[l], scorePage),
+                  ]),
+            ],
+          );
+        }
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -3540,7 +3923,8 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
               setState(() => _accStore[p.hn] = out);
             },
             onClose: () {
-              setState(() => _detailTab = _accTab);
+              // มือถือ: ปิดแล้วกลับหน้าที่เปิดมา (ดูข้อมูลได้จากปุ่ม "ดูข้อมูลที่บันทึก")
+              if (!_ptPhone) setState(() => _detailTab = _accTab);
               _accPaneDrop();
               _closeSpeech();
             },
@@ -3654,8 +4038,10 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
                   color: _ink2),
             ),
           ),
-        // stepper แบบเดียวกับขั้นอื่น (ไม่แสดงบนหน้าแนะนำ)
-        if (page > 0)
+        // stepper แบบเดียวกับขั้นอื่น (ไม่แสดงบนหน้าแนะนำ) · มือถือ = จุดเหนือปุ่มล่างแทน
+        if (ph)
+          const SizedBox.shrink()
+        else if (page > 0)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12.0),
             // แถบขั้นเฉพาะหน้าในขั้นย่อยปัจจุบัน (แบบเมนูซักประวัติ: แต่ละขั้นย่อยมีแถบของตัวเอง)
@@ -3723,62 +4109,131 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
                   child: ListView(
                     key: ValueKey('acc-page-$page-$introGroup-$reviewing'),
                     // ล่างเว้น 96 ให้แถวสุดท้ายพ้นปุ่มลอย
-                    padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 96.0),
+                    // มือถือ: hero → เนื้อหา 16 (เท่าหน้าขั้นอื่น) · ล่างเว้นปุ่มลอย + จุดบอกหน้า
+                    padding: EdgeInsets.fromLTRB(
+                        16.0, ph ? 16.0 : 8.0, 16.0, ph ? 120.0 : 96.0),
                     children: [content],
                   ),
                 )),
             Padding(
               padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 16.0),
-              child: Row(children: [
-                // ย้อน: หน้าแรกของขั้นย่อย → หน้าแนะนำของขั้นย่อยนั้น
-                // · หน้าแนะนำ → หน้าสุดท้ายของขั้นย่อยก่อนหน้า
-                _wfFootBack(page > 0
-                    ? () {
-                        // หน้าสรุปขั้นย่อย = กลับหน้าสุดท้ายของขั้นย่อย
-                        if (reviewing) {
-                          HapticFeedback.selectionClick();
-                          set(() {
-                            fwd = false;
-                            reviewing = false;
-                          });
-                          return;
-                        }
-                        // กริดเลือกส่วน AIS = ย้อนกลับไปการ์ดสรุปก่อน
-                        if (aisPicking) {
-                          HapticFeedback.selectionClick();
-                          set(() {
-                            aisPicking = false;
-                            aisOpen = null;
-                          });
-                          return;
-                        }
-                        final g = groupStarting(page);
-                        if (g >= 0) {
-                          toIntro(g, forward: false);
-                        } else {
-                          go(page - 1);
-                        }
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                // มือถือ: จุดบอกหน้าของขั้นย่อยนี้ + สรุป เหนือปุ่มล่าง (แทน stepper บน · ชุดเดียวกับขั้นอื่น)
+                if (ph && page > 0 && page < lastPage)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10.0),
+                    child: _ptStepDots([
+                      for (var pg = grpA; pg <= grpB; pg++)
+                        (pageNames[pg - 1], pageDone[pg - 1]),
+                      ('สรุป', grpMissing.isEmpty),
+                    ], reviewing ? grpB - grpA + 1 : page - grpA, (i) {
+                      if (i == grpB - grpA + 1) {
+                        if (reviewing) return;
+                        set(() {
+                          fwd = true;
+                          reviewing = true;
+                        });
+                      } else {
+                        go(grpA + i);
                       }
-                    : introGroup > 0
-                        ? () => go(_accRailSubs[introGroup - 1].$3)
-                        : null),
-                Expanded(child: main),
-                _wfFootSide(
-                    show: page >= 1 && !reviewing,
-                    left: false,
-                    child: _wfIconBtn(
-                        Icons.fact_check_outlined,
-                        'ไปหน้าสรุป',
-                        () => set(() {
-                              fwd = true;
-                              reviewing = true;
-                            }))),
+                    }),
+                  ),
+                Row(children: [
+                  // ย้อน: หน้าแรกของขั้นย่อย → หน้าแนะนำของขั้นย่อยนั้น
+                  // · หน้าแนะนำ → หน้าสุดท้ายของขั้นย่อยก่อนหน้า
+                  // มือถือ หน้าแรกของขั้นย่อย (ไม่มีหน้าแนะนำ · ขั้นย่อยเปิดแยกจากเมนูพยาบาล) = ไม่มี ←
+                  // ปิดด้วย ✕ บน hero (ผู้ใช้ 2026-12-17 "มันไม่ควรมีปุ่มย้อนกลับ") · ไม่ย้อนข้ามไปขั้นย่อยก่อนหน้า
+                  _wfFootBack(ph &&
+                          page > 0 &&
+                          !reviewing &&
+                          !aisPicking &&
+                          groupStarting(page) >= 0
+                      ? null
+                      : page > 0
+                          ? () {
+                              // หน้าสรุปขั้นย่อย = กลับหน้าสุดท้ายของขั้นย่อย
+                              if (reviewing) {
+                                HapticFeedback.selectionClick();
+                                set(() {
+                                  fwd = false;
+                                  reviewing = false;
+                                });
+                                return;
+                              }
+                              // กริดเลือกส่วน AIS = ย้อนกลับไปการ์ดสรุปก่อน
+                              if (aisPicking) {
+                                HapticFeedback.selectionClick();
+                                set(() {
+                                  aisPicking = false;
+                                  aisOpen = null;
+                                });
+                                return;
+                              }
+                              final g = groupStarting(page);
+                              // มือถือไม่มีหน้าแนะนำ: หน้าแรกของขั้นย่อย = กลับหน้าสุดท้ายของขั้นย่อยก่อนหน้า
+                              if (ph && g > 0) {
+                                go(_accRailSubs[g - 1].$3);
+                              } else if (g >= 0) {
+                                toIntro(g, forward: false);
+                              } else {
+                                go(page - 1);
+                              }
+                            }
+                          : introGroup > 0
+                              ? () => go(_accRailSubs[introGroup - 1].$3)
+                              : null),
+                  Expanded(child: main),
+                  _wfFootSide(
+                      show: page >= 1 && !reviewing,
+                      left: false,
+                      child: _wfIconBtn(
+                          Icons.fact_check_outlined,
+                          'ไปหน้าสรุป',
+                          () => set(() {
+                                fwd = true;
+                                reviewing = true;
+                              }))),
+                ]),
               ]),
             ),
           )),
         ),
       ]);
       if (embedded) {
+        // มือถือ: hero ของแผง = ชื่อหน้าที่อยู่ + คำบรรยาย + ภาพของหน้า (หัวการ์ดเอาออก ไม่ซ้ำใต้ hero)
+        if (ph) {
+          const fill = 'กรุณากรอกข้อมูลให้ครบถ้วนถูกต้อง';
+          final name = page >= 1 && page < lastPage ? pageNames[page - 1] : '';
+          final hero = reviewing || page >= lastPage
+              ? (
+                  'สรุปก่อนบันทึก',
+                  // บรรทัดเดียว (ยาวกว่านี้ตัดสองบรรทัดเพราะภาพประกอบ)
+                  grpMissing.isEmpty
+                      ? 'แตะรายการเพื่อแก้'
+                      : 'ยังขาด ${grpMissing.length} ช่อง แตะเพื่อกรอก',
+                  'assets/images/er_mci_card_fig.png'
+                )
+              : (
+                  name,
+                  // บรรทัดเดียว (headline สั้น · ผู้ใช้ 2026-12-17) คำย่อจากหัวข้อหน้าแนะนำของขั้นย่อย
+                  switch (name) {
+                    'เหตุการณ์' => 'วันเวลา สถานที่ ประเภทอุบัติเหตุ',
+                    'ข้อมูลการมา' => 'ประเภทการมาและผู้นำส่ง',
+                    'ปัจจัยเสี่ยง' => 'แอลกอฮอล์ สารเสพติด อุปกรณ์นิรภัย',
+                    'AIS' => 'ความรุนแรงแต่ละส่วนของร่างกาย',
+                    'Trauma Score' => 'RTS และ ISS คำนวณให้อัตโนมัติ',
+                    'การดูแลก่อนมาถึง' => 'การดูแลระหว่างนำส่ง ไม่บังคับ',
+                    'หมายเหตุ' => 'ข้อมูลอื่นที่ต้องบันทึกเพิ่ม',
+                    _ => fill,
+                  },
+                  // ภาพเดียวทุกหน้า: ผู้บาดเจ็บแขนคล้องผ้า ขาเข้าเฝือก (ภาพเต็มตัวไม่ถูกตัดขอบข้าง)
+                  // ภาพเข็นเปลเดิมถูกตัดขอบขวาในไฟล์ (ผู้ใช้ 2026-12-17 "รูปไม่เนียบ")
+                  'assets/images/er_mci_card_fig.png',
+                );
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (_accPhoneHero.value != hero) _accPhoneHero.value = hero;
+          });
+        }
         // รางขวา: ขั้นย่อยของอุบัติเหตุไฮไลต์ตามหน้าปัจจุบัน · แตะขั้นย่อย = ขอไปหน้านั้น
         WidgetsBinding.instance.addPostFrameCallback((_) {
           // หน้าแนะนำ = ค่าติดลบบอกขั้นย่อย (-1 = ขั้นย่อยแรก)
@@ -3953,6 +4408,10 @@ class _AisCoin extends StatelessWidget {
 
 /// หน้าปัจจุบันของฟอร์มอุบัติเหตุในแผง workflow (ให้รางขวาไฮไลต์ขั้นย่อย)
 final ValueNotifier<int> _accRailPage = ValueNotifier(0);
+
+/// มือถือ: hero ของฟอร์มอุบัติเหตุ (ชื่อหน้า, คำบรรยาย, ภาพ) · ฟอร์มตั้งทุกครั้งที่สร้าง แผงมือถืออ่านไปวาด hero
+final ValueNotifier<(String, String, String)?> _accPhoneHero =
+    ValueNotifier(null);
 
 /// ขอให้ฟอร์มอุบัติเหตุไปหน้าแนะนำของขั้นย่อยนี้ (แตะขั้นย่อยในรางขวา) · รับแล้วล้างเป็น null
 final ValueNotifier<int?> _accRailGo = ValueNotifier(null);

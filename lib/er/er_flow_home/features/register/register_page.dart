@@ -2943,6 +2943,27 @@ class _QAiBubblePainter extends CustomPainter {
   bool shouldRepaint(covariant _QAiBubblePainter old) => false;
 }
 
+/// ซักประวัติ (มือถือ): ข้อความที่วิเคราะห์หาอาการไปแล้ว (จากจุดส่งตรวจ + อาการเพิ่มเติม) · เปลี่ยน = วิเคราะห์ใหม่
+String _qCcHxSrc = '';
+
+/// มือถือ: ไอคอนอาการสำคัญ Solar Linear ชุดเดียว (ชื่อใน _solarIcons) · ผู้ใช้ 2026-12-17 "icon ไม่เลิศ"
+const Map<String, String> _qCcSolar = {
+  'หมดสติ': 'sol-cc-sleeping',
+  'เจ็บหน้าอก': 'sol-cc-heart-pulse',
+  'หายใจไม่ออก': 'sol-cc-wind',
+  'แขนขาอ่อนแรง': 'sol-cc-accessibility',
+  'ชัก': 'sol-cc-bolt',
+  'เลือดออกมาก': 'sol-cc-waterdrop',
+  'อุบัติเหตุรุนแรง': 'sol-cc-car',
+  'สัตว์มีพิษกัด': 'sol-cc-bug',
+  'ไข้': 'sol-cc-thermometer',
+  'ปวดท้อง': 'sol-cc-sad-circle',
+  'เวียนศีรษะ': 'sol-cc-tornado',
+  'แผล/บาดเจ็บ': 'sol-cc-medical-kit',
+  'ปวดศีรษะ': 'sol-cc-confounded-circle',
+  'แพ้ยา/แพ้อาหาร': 'sol-cc-pill',
+};
+
 /// ไอคอนอาการสำคัญ (แผ่นสติกเกอร์อาการในโน้ต)
 const Map<String, IconData> _qCcIcons = {
   'หมดสติ': Icons.airline_seat_flat_rounded,
@@ -10356,7 +10377,12 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     final showTitle = !_qFlat || keepTitle;
     count ??= _qCardSub[title];
     return Container(
-      margin: const EdgeInsets.only(bottom: 16.0),
+      // มือถือ: แถวแตะ (InkWell) ไม่ล้นมุมโค้ง
+      clipBehavior: _ptPhone ? Clip.antiAlias : Clip.none,
+      // มือถือ กิจกรรมสังเกตอาการ: การ์ดยืมวางในการ์ดขาวของหน้า ไม่เว้นท้าย
+      margin: _qVsPlain && _ptPhone
+          ? EdgeInsets.zero
+          : const EdgeInsets.only(bottom: 16.0),
       // แผงแคบ: ไม่มีขอบและไม่มีระยะในการ์ด ระยะข้างมาจากรายการของแผง
       padding: _qCardNarrow
           ? EdgeInsets.zero
@@ -10367,7 +10393,8 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
         color: _panel,
         // ไล่สีจางจากขอบบน (เช่นการ์ด Fast track = แดงอ่อน)
         gradient: gradient,
-        borderRadius: BorderRadius.circular(8.0),
+        // มือถือ: มุม 16 เท่าการ์ดอื่นของหน้ามือถือ (ผู้ใช้ 2026-12-17 "rounded")
+        borderRadius: BorderRadius.circular(_ptPhone ? 16.0 : 8.0),
         // แผงแคบ (workflow): ไม่มีเส้นขอบ วางบนแผงขาวตรง ๆ ไม่เป็นกรอบซ้อนกรอบ
         border: _qCardNarrow
             ? null
@@ -10432,6 +10459,11 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                 ]),
           // ระยะใต้หัวการ์ด: ไม่มีหัว (ซ่อนชื่อในแผงแคบ) = ไม่เว้น
           if (showTitle || trailing != null) const SizedBox(height: 16.0),
+          // มือถือ ไม่มีหัวการ์ด (hero เป็นหัวหน้า): ปุ่มของการ์ดยังอยู่ ชิดขวาบน
+          if (!showTitle && trailing == null && action != null && _ptPhone) ...[
+            Align(alignment: Alignment.centerRight, child: action),
+            const SizedBox(height: 12.0),
+          ],
           child,
         ],
       ),
@@ -10780,6 +10812,418 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       );
     }
 
+    void openTriage() {
+      HapticFeedback.selectionClick();
+      final i = _detailTabs.indexOf('การส่งตรวจ');
+      // มือถือ: ขั้นตอนเต็มจอบังหน้าผู้ป่วย = พับเป็นแคปซูล (compact) แล้วไปหน้าการส่งตรวจ
+      // (ผู้ใช้ 2026-12-17 "ต้องกดดูการส่งตรวจได้ และให้ compact this page" · แบบปุ่ม Re-Diag)
+      if (_ptPhone) {
+        _ptWfMini.value = true;
+        _ptDetGo(i);
+        setState(() {});
+        return;
+      }
+      setState(() {
+        FocusManager.instance.primaryFocus?.unfocus();
+        _tabDir = _tabOrder(i) >= _tabOrder(_detailTab) ? 1 : -1;
+        _detailTab = i;
+        _markSeen(_caseP().hn, i);
+      });
+    }
+
+    // อุบัติเหตุ: ถามต่อว่าเป็นอุบัติเหตุหมู่ไหม (MCI ใช้ขั้นตอนต่างออกไป)
+    Widget mci() => Container(
+          padding: const EdgeInsets.fromLTRB(12.0, 10.0, 10.0, 10.0),
+          margin: const EdgeInsets.only(bottom: 10.0),
+          decoration: BoxDecoration(
+            color: _qMci == true ? _red.withValues(alpha: 0.06) : _panelSoft,
+            borderRadius: BorderRadius.circular(12.0),
+            border: Border.all(
+                color: _qMci == true
+                    ? _red.withValues(alpha: 0.4)
+                    : _red.withValues(alpha: 0.0)),
+          ),
+          child: Row(children: [
+            Icon(Icons.groups_rounded,
+                size: 18.0, color: _qMci == true ? _red : _ink2),
+            const SizedBox(width: 8.0),
+            Expanded(
+              child: Text('เป็นอุบัติเหตุหมู่ (MCI) ไหม',
+                  style: _t(12.5, color: _inkTitle, weight: FontWeight.w600)),
+            ),
+            for (final (l, v) in const [('ไม่ใช่', false), ('ใช่', true)])
+              Padding(
+                padding: const EdgeInsets.only(left: 6.0),
+                child: _Press(
+                    radius: 100.0,
+                    child: GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _qMci = v);
+                      },
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14.0, vertical: 6.0),
+                        decoration: BoxDecoration(
+                          color: _qMci == v ? (v ? _red : _blue) : _panel,
+                          borderRadius: BorderRadius.circular(100.0),
+                          border: Border.all(
+                              color: _qMci == v ? (v ? _red : _blue) : _line),
+                        ),
+                        child: Text(l,
+                            style: _t(12.0,
+                                color: _qMci == v ? Colors.white : _ink2,
+                                weight: FontWeight.w600)),
+                      ),
+                    )),
+              ),
+          ]),
+        );
+
+    // มือถือ (hero = หัวหน้า · _qFlat): หัวข้อบนพื้นหน้า + การ์ดขาวใบเดียวต่อส่วน (mobile principle)
+    // (ผู้ใช้ 2026-12-17 "การจัดวางไม่เหมาะกับ mobile เลย")
+    if (_ptPhone && _qFlat) {
+      // อาการที่พบ = หยิบจากคำเล่าเอง (ผู้ใช้ 2026-12-17 "เอาให้แอปฉลาด ... ไปหยิบและวิเคราะห์จากการซักประวัติด้านบน")
+      // กฎคำชุดเดียวกับหน้าคัดกรอง (_qCcRulePicks · knowledge ข้อ 78) เฉพาะอาการ ไม่แตะประเภทผู้ป่วย/สัญญาณชีพ
+      // ที่ระบบเลือก = ✦ · ผู้ใช้เอาออกแล้วไม่เลือกกลับซ้ำ (_qCcNo)
+      // ทุกครั้งที่สร้างหน้า: อาการที่คำเล่าบอกแต่ยังไม่อยู่ในรายการ = เติมให้ (เว้นที่ผู้ใช้เอาออกเอง _qCcNo)
+      // ไม่จำว่าเคยวิเคราะห์ข้อความนี้แล้ว: รายการถูกล้าง (เปิดขั้นใหม่) ก็เติมกลับได้
+      final src = [tri ?? '', typed].join(' ').trim();
+      if (src != _qCcHxSrc) _qCcHxSrc = src;
+      final miss = src.isEmpty
+          ? const <String>[]
+          : [
+              for (final p in _qCcRulePicks(src))
+                if (p.startsWith('cc:') &&
+                    !_qCcNo.contains(p) &&
+                    !_qCc.contains(p.substring(3)))
+                  p
+            ];
+      if (miss.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          setState(() {
+            for (final p in miss) {
+              if (_qCc.add(p.substring(3))) _qCcAuto.add(p);
+            }
+          });
+        });
+      }
+      Widget head(String t, {bool dot = false, Widget? trail}) => Padding(
+            padding: const EdgeInsets.only(bottom: 8.0),
+            child: Row(children: [
+              if (dot) ...[
+                Container(
+                    width: 8.0,
+                    height: 8.0,
+                    decoration:
+                        BoxDecoration(color: _red, shape: BoxShape.circle)),
+                const SizedBox(width: 6.0),
+              ],
+              Expanded(child: Text(t, style: _t(14.0, color: _ink))),
+              if (trail != null) trail,
+            ]),
+          );
+      Widget box(Widget child) => Container(
+            padding: const EdgeInsets.all(16.0),
+            decoration: BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.circular(16.0),
+            ),
+            child: child,
+          );
+      void editTyped() => _ftEditCtl(context, _regCtl('cc'),
+          title: 'อาการเพิ่มเติม',
+          hint: 'พิมพ์อาการที่ไม่มีในรายการ',
+          then: (_) => setState(() {}));
+      // ปุ่มคัดลอกวางทับกลางเส้นคั่น (ภายในการ์ดเดียว)
+      final copyBtn = _Press(
+        radius: 100.0,
+        child: GestureDetector(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => _regCtl('cc').text = tri ?? '');
+          },
+          child: Container(
+            height: 36.0,
+            padding: const EdgeInsets.symmetric(horizontal: 14.0),
+            decoration: BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.circular(100.0),
+              border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.arrow_downward_rounded,
+                  size: 16.0, color: _blue),
+              const SizedBox(width: 6.0),
+              Text('คัดลอกมาแก้ไข', style: _t(13.0, color: _blue)),
+            ]),
+          ),
+        ),
+      );
+      final typedRow = _Press(
+        radius: 12.0,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: editTyped,
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('อาการเพิ่มเติม (ถ้ามี)',
+                        style: _t(12.5, color: _ink3)),
+                    const SizedBox(height: 4.0),
+                    Text(typed.isEmpty ? 'พิมพ์อาการที่ไม่มีในรายการ' : typed,
+                        style:
+                            _t(14.0, color: typed.isEmpty ? _ink3 : _inkTitle)
+                                .copyWith(height: 1.45)),
+                  ]),
+            ),
+            const SizedBox(width: 8.0),
+            const Padding(
+              padding: EdgeInsets.only(top: 18.0),
+              child: Icon(Icons.edit_outlined, size: 18.0, color: _ink3),
+            ),
+          ]),
+        ),
+      );
+      // อาการเป็นแถวในการ์ดขาวใบเดียว คั่นเส้น (ผู้ใช้ 2026-12-17 เลือก "แถวรายการในการ์ดเดียว")
+      // แถว = ไอคอนสองโทน (ชุด _qCcIcons สไตล์เมนูใบรับรองแพทย์) + ชื่อ + ช่องติ๊กขวา
+      // เลือก = ติ๊กทึบ (วิกฤต = แดง เพราะผิดปกติ · ทั่วไป = กรมท่า) · ✦ = ระบบเลือกจากคำเล่า
+      Widget grid(bool crit, [VoidCallback? also]) {
+        final opts = [
+          for (final o in _qCcOpts)
+            if (o.$2 == crit) o.$1
+        ];
+        return Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: _panel,
+            borderRadius: BorderRadius.circular(16.0),
+          ),
+          child: Column(children: [
+            for (final (i, l) in opts.indexed) ...[
+              if (i > 0)
+                const Divider(height: 0.5, thickness: 0.5, color: _line),
+              Builder(builder: (context) {
+                final on = _qCc.contains(l);
+                // เลือกแล้วสีเดียว กรมท่า ไม่แดง (ผู้ใช้ 2026-12-17 "เลือกแล้วไม่ต้องแดง") · วิกฤตบอกที่จุดแดงหัวกลุ่ม
+                final c = _blue;
+                final auto = _qCcAuto.contains('cc:$l');
+                return InkWell(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() {
+                      if (on) {
+                        _qCc.remove(l);
+                        _qCcForget('cc:$l');
+                      } else {
+                        _qCc.add(l);
+                      }
+                    });
+                    also?.call();
+                  },
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 56.0),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16.0, vertical: 8.0),
+                      child: Row(children: [
+                        // ไอคอนเส้นอย่างเดียว ไม่มีวงกลมรอง (ผู้ใช้ 2026-12-17 "ไม่เอาวงกลม") · เลือกแล้ว = สีเดียวกับติ๊ก
+                        SizedBox.square(
+                          dimension: 28.0,
+                          child: _SolarIcon(_qCcSolar[l] ?? 'sol-cc-pill',
+                              size: 26.0, stroke: 1.6, color: on ? c : _blue),
+                        ),
+                        const SizedBox(width: 12.0),
+                        Expanded(
+                          child: Text(l,
+                              style: _t(15.0, color: on ? c : _inkTitle)),
+                        ),
+                        // checkbox มุมมน + micro-interaction (ผู้ใช้ 2026-12-17 "add rounded checkbox more and micro interaction")
+                        _QCheck(on: on, color: c, auto: auto),
+                      ]),
+                    ),
+                  ),
+                );
+              }),
+            ],
+          ]),
+        );
+      }
+
+      // แผ่นล่างเลือกอาการ: หัว "อาการที่พบ" + × · วิกฤต / ทั่วไป เป็นแถวในการ์ดขาว · แตะ = เลือก/เอาออกทันที
+      void pickSheet() {
+        HapticFeedback.selectionClick();
+        _placedSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          cardColor: _phBg,
+          builder: (ctx) => StatefulBuilder(
+            builder: (ctx, setS) => ConstrainedBox(
+              constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.85),
+              child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24.0, 20.0, 12.0, 8.0),
+                      child: Row(children: [
+                        Expanded(
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('อาการที่พบ',
+                                    style: _t(20.0, color: _inkTitle)),
+                                Text('ไม่บังคับ เลือกได้หลายอาการ',
+                                    style: _t(13.0, color: _ink3)),
+                              ]),
+                        ),
+                        IconButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            icon:
+                                const Icon(Icons.close_rounded, color: _ink2)),
+                      ]),
+                    ),
+                    Flexible(
+                      child: ListView(
+                        shrinkWrap: true,
+                        padding:
+                            const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 16.0),
+                        children: [
+                          head('วิกฤต', dot: true),
+                          grid(true, () => setS(() {})),
+                          const SizedBox(height: 16.0),
+                          head('ทั่วไป'),
+                          grid(false, () => setS(() {})),
+                        ],
+                      ),
+                    ),
+                    // ปุ่มหลักท้ายแผ่น (ผู้ใช้ 2026-12-17 "ต้องมี action button ด้านล่าง bottomsheet")
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(16.0, 8.0, 16.0,
+                          16.0 + MediaQuery.paddingOf(ctx).bottom),
+                      child: SizedBox(
+                        height: 52.0,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _blue,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(100.0)),
+                          ),
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            Navigator.pop(ctx);
+                          },
+                          child: Text(
+                              _qCc.isEmpty
+                                  ? 'ไม่มีอาการตามรายการ'
+                                  : 'ยืนยัน ${_qCc.length} อาการ',
+                              style: _t(15.0, color: Colors.white)),
+                        ),
+                      ),
+                    ),
+                  ]),
+            ),
+          ),
+        );
+      }
+
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // จากจุดส่งตรวจ + อาการเพิ่มเติม = การ์ดเดียว คั่นด้วยเส้นที่มีปุ่มคัดลอกกลางเส้น
+        // (ผู้ใช้ 2026-12-17 "merge ให้มันเป็นการ์ดเดียวกันที่คั่นด้วยปุ่มนี้")
+        head(tri != null ? 'จากจุดส่งตรวจ' : 'อาการเพิ่มเติม',
+            trail: tri == null
+                ? null
+                : GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: openTriage,
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Text('ดูการส่งตรวจ', style: _t(13.0, color: _blue)),
+                      const Icon(Icons.chevron_right_rounded,
+                          size: 18.0, color: _blue),
+                    ]),
+                  )),
+        box(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (tri != null) ...[
+            Text(tri, style: _t(14.0, color: _inkTitle).copyWith(height: 1.45)),
+            SizedBox(
+              height: 56.0,
+              child: Stack(alignment: Alignment.center, children: [
+                Container(height: 0.5, color: _line),
+                Container(
+                  color: _panel,
+                  padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                  child: copyBtn,
+                ),
+              ]),
+            ),
+          ],
+          typedRow,
+        ])),
+        const SizedBox(height: 16.0),
+        // อาการที่พบ ไม่บังคับ (ผู้ใช้ 2026-12-17 "ไม่ได้จำเป็นต้องเลือก ... inform ก่อนแล้วกดเพื่อเปิดเมนู"):
+        // แถวเดียวบอกว่าไม่บังคับ + สรุปที่เลือก · แตะ = แผ่นล่างรายการ วิกฤต / ทั่วไป
+        head('อาการที่พบ (ถ้ามี)'),
+        _Press(
+          radius: 16.0,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: pickSheet,
+            child: box(Row(children: [
+              _McGIcon(Icons.checklist_rounded, size: 36.0, navy: true),
+              const SizedBox(width: 12.0),
+              Expanded(
+                child: _qCc.isEmpty
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                            Text('เลือกจากรายการอาการ',
+                                style: _t(15.0, color: _inkTitle)),
+                            const SizedBox(height: 2.0),
+                            Text('ไม่บังคับ เลือกเมื่อมีอาการตรงกับรายการ',
+                                style: _t(12.5, color: _ink3)),
+                          ])
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                            Row(children: [
+                              if (_qCc
+                                  .any((l) => _qCcAuto.contains('cc:$l'))) ...[
+                                const Icon(Icons.auto_awesome_rounded,
+                                    size: 14.0, color: _blue),
+                                const SizedBox(width: 4.0),
+                              ],
+                              Flexible(
+                                child: Text(
+                                    _qCc.any((l) => _qCcAuto.contains('cc:$l'))
+                                        ? 'หยิบจากคำเล่า ${_qCc.length} อาการ แตะเพื่อแก้'
+                                        : 'เลือกแล้ว ${_qCc.length} อาการ',
+                                    style: _t(12.5, color: _ink3)),
+                              ),
+                            ]),
+                            const SizedBox(height: 2.0),
+                            // สรุปที่เลือก สีเดียว ไม่แดง (ผู้ใช้ 2026-12-17 "เลือกแล้วไม่ต้องแดง")
+                            Text(_qCc.join(', '),
+                                style: _t(15.0, color: _inkTitle)
+                                    .copyWith(height: 1.4)),
+                          ]),
+              ),
+              const SizedBox(width: 8.0),
+              const Icon(Icons.chevron_right_rounded, size: 22.0, color: _ink3),
+            ])),
+          ),
+        ),
+        if (_qCc.contains('อุบัติเหตุรุนแรง')) ...[
+          const SizedBox(height: 8.0),
+          mci(),
+        ],
+      ]);
+    }
+
     return _qCard(
       'อาการสำคัญ',
       sum: [..._qCc, typed].where((x) => x.isNotEmpty).join(', '),
@@ -10801,16 +11245,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 padding: const EdgeInsets.symmetric(horizontal: 14.0),
               ),
-              onPressed: () {
-                HapticFeedback.selectionClick();
-                final i = _detailTabs.indexOf('การส่งตรวจ');
-                setState(() {
-                  FocusManager.instance.primaryFocus?.unfocus();
-                  _tabDir = _tabOrder(i) >= _tabOrder(_detailTab) ? 1 : -1;
-                  _detailTab = i;
-                  _markSeen(_caseP().hn, i);
-                });
-              },
+              onPressed: openTriage,
               icon: const Icon(Icons.open_in_new_rounded, size: 16.0),
               label: Text('ดูการส่งตรวจ',
                   style: _t(12.5, color: _blue, weight: FontWeight.w600)),
@@ -10925,59 +11360,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
           ]),
           const SizedBox(height: 12.0),
           // อุบัติเหตุ: ถามต่อว่าเป็นอุบัติเหตุหมู่ไหม (MCI ใช้ขั้นตอนต่างออกไป)
-          if (_qCc.contains('อุบัติเหตุรุนแรง')) ...[
-            Container(
-              padding: const EdgeInsets.fromLTRB(12.0, 10.0, 10.0, 10.0),
-              margin: const EdgeInsets.only(bottom: 10.0),
-              decoration: BoxDecoration(
-                color:
-                    _qMci == true ? _red.withValues(alpha: 0.06) : _panelSoft,
-                borderRadius: BorderRadius.circular(12.0),
-                border: Border.all(
-                    color: _qMci == true
-                        ? _red.withValues(alpha: 0.4)
-                        : _red.withValues(alpha: 0.0)),
-              ),
-              child: Row(children: [
-                Icon(Icons.groups_rounded,
-                    size: 18.0, color: _qMci == true ? _red : _ink2),
-                const SizedBox(width: 8.0),
-                Expanded(
-                  child: Text('เป็นอุบัติเหตุหมู่ (MCI) ไหม',
-                      style:
-                          _t(12.5, color: _inkTitle, weight: FontWeight.w600)),
-                ),
-                for (final (l, v) in const [('ไม่ใช่', false), ('ใช่', true)])
-                  Padding(
-                    padding: const EdgeInsets.only(left: 6.0),
-                    child: _Press(
-                        radius: 100.0,
-                        child: GestureDetector(
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            setState(() => _qMci = v);
-                          },
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 160),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 14.0, vertical: 6.0),
-                            decoration: BoxDecoration(
-                              color: _qMci == v ? (v ? _red : _blue) : _panel,
-                              borderRadius: BorderRadius.circular(100.0),
-                              border: Border.all(
-                                  color:
-                                      _qMci == v ? (v ? _red : _blue) : _line),
-                            ),
-                            child: Text(l,
-                                style: _t(12.0,
-                                    color: _qMci == v ? Colors.white : _ink2,
-                                    weight: FontWeight.w600)),
-                          ),
-                        )),
-                  ),
-              ]),
-            ),
-          ],
+          if (_qCc.contains('อุบัติเหตุรุนแรง')) mci(),
         ],
       ),
     );
@@ -16210,4 +16593,125 @@ class _MciTopOpenClip extends CustomClipper<Path> {
   @override
   bool shouldReclip(_MciTopOpenClip old) =>
       old.top != top || old.radius != radius;
+}
+
+/// checkbox มุมมน (ผู้ใช้ 2026-12-17 "add rounded checkbox more and micro interaction with checked and uncheck")
+/// ติ๊ก = กล่องยุบเล็กน้อยแล้วเด้งขยาย พื้นสีเติมจากกลาง เส้นติ๊กวาดจากซ้ายไปขวา
+/// เอาออก = เส้นติ๊กหดกลับ พื้นจางเป็นกรอบเทา · [auto] = ระบบเลือกจากคำเล่า (✦ แทนติ๊ก)
+class _QCheck extends StatefulWidget {
+  const _QCheck({required this.on, required this.color, this.auto = false});
+  final bool on, auto;
+  final Color color;
+  @override
+  State<_QCheck> createState() => _QCheckState();
+}
+
+class _QCheckState extends State<_QCheck> with TickerProviderStateMixin {
+  late final AnimationController _v = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 240),
+      value: widget.on ? 1.0 : 0.0);
+  late final AnimationController _pop = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 240));
+
+  @override
+  void didUpdateWidget(_QCheck old) {
+    super.didUpdateWidget(old);
+    if (old.on != widget.on) {
+      widget.on ? _v.forward() : _v.reverse();
+      _pop.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _v.dispose();
+    _pop.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: Listenable.merge([_v, _pop]),
+        builder: (context, _) {
+          // นุ่ม (ผู้ใช้ 2026-12-17 "motion checkbox ไม่เลิศ ไม่ smooth"): สีค่อย ๆ เปลี่ยนทั้งกล่อง
+          // ขยายขึ้นนิดเดียวครั้งเดียว (ไม่ยุบ ไม่เด้งซ้ำ) · ติ๊กวาดตามหลังสี
+          final t = Curves.easeInOut.transform(_v.value);
+          final scale = _pop.isAnimating
+              ? 1.0 +
+                  0.08 *
+                      math.sin(math.pi * Curves.easeOut.transform(_pop.value))
+              : 1.0;
+          return Transform.scale(
+            scale: scale,
+            child: SizedBox.square(
+              dimension: 24.0,
+              child: CustomPaint(
+                painter: _QCheckPainter(t, widget.color, widget.auto),
+              ),
+            ),
+          );
+        },
+      );
+}
+
+class _QCheckPainter extends CustomPainter {
+  _QCheckPainter(this.t, this.color, this.auto);
+  final double t;
+  final Color color;
+  final bool auto;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r =
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(8.0));
+    // พื้นจางเข้าทั้งกล่อง + กรอบเปลี่ยนสีพร้อมกัน (ไม่ใช้วงกลมขยายจากกลาง)
+    canvas.drawRRect(r, Paint()..color = color.withValues(alpha: t));
+    canvas.drawRRect(
+        r.deflate(0.75),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..color = Color.lerp(const Color(0xFFC4C7CC), color, t)!);
+    if (t <= 0.35) return;
+    final k = Curves.easeOut.transform(((t - 0.35) / 0.65).clamp(0.0, 1.0));
+    final w = size.width;
+    final ink = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..color = Colors.white;
+    if (auto) {
+      // ✦ ระบบเลือกให้: ดาวสี่แฉกเล็กขยายตาม k
+      final c = size.center(Offset.zero);
+      final s = w * 0.28 * k;
+      final path = Path()
+        ..moveTo(c.dx, c.dy - s)
+        ..quadraticBezierTo(c.dx, c.dy, c.dx + s, c.dy)
+        ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy + s)
+        ..quadraticBezierTo(c.dx, c.dy, c.dx - s, c.dy)
+        ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy - s);
+      canvas.drawPath(path, Paint()..color = Colors.white);
+      return;
+    }
+    // เส้นติ๊กวาดตาม k (ขาสั้นก่อน ขายาวต่อ)
+    final a = Offset(w * 0.27, w * 0.52),
+        b = Offset(w * 0.44, w * 0.68),
+        c2 = Offset(w * 0.74, w * 0.36);
+    final path = Path()..moveTo(a.dx, a.dy);
+    if (k < 0.4) {
+      final q = k / 0.4;
+      path.lineTo(a.dx + (b.dx - a.dx) * q, a.dy + (b.dy - a.dy) * q);
+    } else {
+      final q = (k - 0.4) / 0.6;
+      path
+        ..lineTo(b.dx, b.dy)
+        ..lineTo(b.dx + (c2.dx - b.dx) * q, b.dy + (c2.dy - b.dy) * q);
+    }
+    canvas.drawPath(path, ink);
+  }
+
+  @override
+  bool shouldRepaint(_QCheckPainter old) =>
+      old.t != t || old.color != color || old.auto != auto;
 }
