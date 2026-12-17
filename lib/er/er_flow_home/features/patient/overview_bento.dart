@@ -1467,14 +1467,14 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
             // (ผู้ใช้ 2026-12-11 "เอาเป็นปุ่มข้าง title เมนูทั้งหมด")
             if (favs.isNotEmpty) ...[
               Text('เมนูที่ใช้บ่อย',
-                  key: _ptIdxKeys[2], style: _t(14.0, color: _ink)),
+                  key: _ptIdxKeys[3], style: _t(14.0, color: _ink)),
               const SizedBox(height: 8.0),
               ...favBento,
               const SizedBox(height: 20.0),
             ],
             // ยังไม่เลือกเมนูที่ใช้บ่อย: หัวข้อในสารบัญพามาที่หัวเมนูทั้งหมด (ปุ่มเพิ่มอยู่ตรงนั้น)
-            if (favs.isEmpty) SizedBox(key: _ptIdxKeys[2], height: 0.0),
-            Row(key: _ptIdxKeys[3], children: [
+            if (favs.isEmpty) SizedBox(key: _ptIdxKeys[3], height: 0.0),
+            Row(key: _ptIdxKeys[4], children: [
               Expanded(
                   child: Text('เมนูทั้งหมด', style: _t(14.0, color: _ink))),
               _Press(

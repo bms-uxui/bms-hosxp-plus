@@ -219,6 +219,10 @@ bool _waistInch = false;
 /// การ์ด V/S แสดงรอบเอว เส้นรอบศีรษะ เพิ่ม (ขั้นสัญญาณชีพของพยาบาล ตามแบบ HOSxP)
 bool _triVsExtra = false;
 
+/// แถวเรียบ (_qVsPlain) แต่ยังต้องมีน้ำหนัก ส่วนสูง (+รอบเอว ศีรษะ ตาม _triVsExtra): ซักประวัติบนมือถือ
+/// (กิจกรรมสังเกตอาการไม่ต้องมี = false)
+bool _qVsPlainBody = false;
+
 /// ชื่อหลักของแถวตามใบคัดกรองกระดาษ (ชื่อไทยเป็นป้ายจางต่อท้าย)
 const Map<String, String> _triVsEn = {
   'sbp': 'BP',
@@ -301,6 +305,8 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
     required BuildContext context,
     required WidgetBuilder builder,
     Color? backgroundColor,
+    // สีพื้นการ์ดแผ่น (มือถือ = พื้นหน้า EFF4F8 ให้การ์ดขาวในแผ่นเด่น) · null = ขาว
+    Color? cardColor,
     Color? barrierColor,
     bool isScrollControlled = true,
     BoxConstraints? constraints,
@@ -389,7 +395,7 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
               bottom: full ? MediaQuery.viewPaddingOf(ctx).bottom : 0.0),
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: _panel,
+            color: cardColor ?? _panel,
             borderRadius: full
                 ? const BorderRadius.vertical(top: Radius.circular(20.0))
                 : BorderRadius.circular(20.0),
@@ -3048,6 +3054,8 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
     };
     String fmt(double x) =>
         x == x.roundToDouble() ? x.toInt().toString() : x.toString();
+    // หน้านี้มีรอบเอว/เส้นรอบศีรษะไหม (จำค่าตอนสร้างหน้า _triVsExtra ถูกคืนเป็น false หลังสร้างการ์ด)
+    final extraNow = _triVsExtra;
     openWheel = (String k) {
       if (!_wheelAlignLoaded) {
         _wheelAlignLoaded = true;
@@ -3067,8 +3075,17 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
         'wt' || 'ht' => const ['wt', 'ht'],
         _ => [k],
       };
-      // ลำดับกรอก: น้ำหนัก/ส่วนสูง → BP → HR → RR → BT → SpO₂
-      const order = ['wt', 'sbp', 'hr', 'rr', 'bt', 'spo2'];
+      // ลำดับกรอก: น้ำหนัก/ส่วนสูง → (รอบเอว → เส้นรอบศีรษะ ถ้าหน้านี้มี) → BP → HR → RR → BT → SpO₂
+      // (ผู้ใช้ 2026-12-17 "you forget something": ถัดไปจากรอบเอว/ศีรษะเคยจบที่ "เสร็จ")
+      final order = [
+        'wt',
+        if (extraNow) ...['waist', 'head'],
+        'sbp',
+        'hr',
+        'rr',
+        'bt',
+        'spo2'
+      ];
       final at = order.indexOf(keys.first);
 // ถัดไป = ค่าแรกหลังจากนี้ที่ยังว่าง (กรอกแล้ว/ดึงจาก visit ก่อน = ข้าม) · ไม่เหลือ = เสร็จ
       bool empty(String o) => switch (o) {
@@ -3838,20 +3855,26 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
       // ไอคอน + ชื่อ + ค่า (แดง = ผิดปกติ) แตะแล้วเลือกค่าด้วยวงล้อ
       // แถวเรียบแบบรายการวันเวลา (_procRow): ชื่อซ้าย ค่าขวา (แดง = ผิดปกติ) › · แตะ = วงล้อเดิม
       if (_qVsPlain) {
+        // มือถือ: แถวแบบฟอร์มมือถือ (_phFieldBox) เส้นคั่นเต็มกว้าง ระยะ 12 ไม่มีลูกศร
+        final ph = _ptPhone;
         return Column(mainAxisSize: MainAxisSize.min, children: [
           if (k != 'sbp')
-            const Divider(
-                height: 1.0, indent: 8.0, endIndent: 8.0, color: _line),
+            ph
+                ? const Divider(height: 0.5, thickness: 0.5, color: _line)
+                : const Divider(
+                    height: 1.0, indent: 8.0, endIndent: 8.0, color: _line),
           InkWell(
             key: _qNoKeys
                 ? null
                 : _qFieldKeys.putIfAbsent('vs:$k', GlobalKey.new),
             onTap: () => openWheel(k),
-            borderRadius: BorderRadius.circular(12.0),
+            borderRadius: BorderRadius.circular(ph ? 0.0 : 12.0),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 56.0),
+              constraints: BoxConstraints(minHeight: ph ? 48.0 : 56.0),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(8.0, 10.0, 4.0, 10.0),
+                padding: ph
+                    ? const EdgeInsets.all(12.0)
+                    : const EdgeInsets.fromLTRB(8.0, 10.0, 4.0, 10.0),
                 child: Row(children: [
                   Text(th[k]!,
                       style: _t(14.0, color: _ink2, weight: FontWeight.w500)),
@@ -3872,9 +3895,11 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
                                     : _inkTitle,
                             weight: has ? FontWeight.w600 : FontWeight.w500)),
                   ),
-                  const SizedBox(width: 4.0),
-                  const Icon(Icons.chevron_right_rounded,
-                      size: 22.0, color: _ink3),
+                  if (!ph) ...[
+                    const SizedBox(width: 4.0),
+                    const Icon(Icons.chevron_right_rounded,
+                        size: 22.0, color: _ink3),
+                  ],
                 ]),
               ),
             ),
@@ -4155,7 +4180,10 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
         _QAiGlow(
           // AI เพิ่งเติมสัญญาณชีพจากคำเล่า = การ์ดเรืองแสงแวบหนึ่ง
           at: _qGlowOf(const ['vs:']),
-          inset: const EdgeInsets.only(bottom: 16.0),
+          // มือถือ กิจกรรมสังเกตอาการ: แถวอยู่ในการ์ดขาวของหน้า ไม่เว้นท้ายการ์ด
+          inset: _qVsPlain && _ptPhone
+              ? EdgeInsets.zero
+              : const EdgeInsets.only(bottom: 16.0),
           child: _qCard(
             'สัญญาณชีพ',
             sum: _triVsSum(),
@@ -4184,8 +4212,11 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
               grid(_qCardNarrow ? 1 : 3, gap: _qCardNarrow ? 0.0 : 10.0, [
                 // น้ำหนัก ส่วนสูง บนสุด (ไม่มี DTX)
                 for (final k in [
-                  if (!_qVsPlain) ...['wt', 'ht'],
-                  if (_triVsExtra && !_qVsPlain) ...['waist', 'head'],
+                  if (!_qVsPlain || _qVsPlainBody) ...['wt', 'ht'],
+                  if (_triVsExtra && (!_qVsPlain || _qVsPlainBody)) ...[
+                    'waist',
+                    'head'
+                  ],
                   'sbp',
                   'hr',
                   'rr',

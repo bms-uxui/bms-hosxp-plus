@@ -308,6 +308,22 @@ const _obsSubIntro = <List<(String, String)>>[
 /// แตะเมนูย่อยในราง: ขอให้ฟอร์มไปเมนูย่อยนี้ · รับแล้วล้างเป็น null
 final ValueNotifier<int?> _obsRailGo = ValueNotifier(null);
 
+/// มือถือ: ตัวควบคุมที่อยู่นอก flow สังเกตอาการ (จุดบอกหน้า แถบหน้าย่อยซ้อน ปุ่มค้างบน ของ portrait_shell)
+/// ตั้งใหม่ทุกครั้งที่ _obsFlow build (ใช้ฟังก์ชันเปลี่ยนหน้าชุดเดียวกับ stepper/footer ของ flow)
+void Function(int)? _obsDotGo;
+VoidCallback? _obsNestBack;
+VoidCallback? _obsAddNew;
+
+/// มือถือ: หน้ากิจกรรมเปิดจากปุ่ม "บันทึกรอบถัดไป" ในการ์ดหน้า Observe ของผู้ป่วย
+/// บันทึกเสร็จ / กดกลับ = ปิด workflow กลับหน้าที่กดมา (ผู้ใช้ 2026-12-17 "บันทึกรอบแล้วเสร็จออกมาเจอหน้านี้ งงๆ")
+bool _obsFromCard = false;
+
+/// มือถือ: ปุ่มเพิ่มข้อวินิจฉัยใหม่ค้างบน (ตั้งใหม่ทุกครั้งที่ _ndxSection build)
+VoidCallback? _ndxAddNew;
+
+/// มือถือ: กดเพิ่มข้อวินิจฉัยจากแท็บวินิจฉัยหน้า Observe = เปิดแผ่นเลือกข้อทันทีเมื่อเมนูย่อยเปิด
+bool _ndxPickReq = false;
+
 extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
   /// บันทึกกิจกรรมพยาบาลของผู้ป่วย (ใหม่ → เก่า) ถ้าไม่มีบันทึกใช้เหตุการณ์ของพยาบาล
   /// บันทึกสังเกตอาการของเคส (ถ้ามี) ขึ้นก่อน
@@ -484,6 +500,18 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
     String? customLabel,
     VoidCallback? onCustom,
   }) {
+    // มือถือ: แผ่นแบบมือถือของตัวเอง (ไม่มีพรีวิว แตะแถว = เลือกทันที)
+    if (_ptPhone) {
+      return _obsPickSheetPhone(
+          title: title,
+          sub: sub,
+          groups: groups,
+          onPick: onPick,
+          current: current,
+          taken: taken,
+          customLabel: customLabel,
+          onCustom: onCustom);
+    }
     final all = [for (final g in groups) ...g.$2];
     var sel = initial ??
         all.where((x) => !taken.contains(x.$1)).firstOrNull?.$1 ??
@@ -551,6 +579,22 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
           );
         }
 
+        Widget list() => ListView(
+                padding: const EdgeInsets.fromLTRB(12.0, 0.0, 4.0, 12.0),
+                children: [
+                  for (final (gi, (g, xs)) in groups.indexed) ...[
+                    if (g != null)
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                            12.0, gi == 0 ? 0.0 : 12.0, 0.0, 4.0),
+                        child: Text(g,
+                            style: _t(13.0,
+                                color: _ink3, weight: FontWeight.w600)),
+                      ),
+                    for (final x in xs) item(x),
+                  ],
+                ]);
+
         return Container(
           clipBehavior: Clip.antiAlias,
           decoration: const BoxDecoration(
@@ -589,27 +633,8 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
                     child: Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          SizedBox(
-                            width: 260.0,
-                            child: ListView(
-                                padding: const EdgeInsets.fromLTRB(
-                                    12.0, 0.0, 4.0, 12.0),
-                                children: [
-                                  for (final (gi, (g, xs))
-                                      in groups.indexed) ...[
-                                    if (g != null)
-                                      Padding(
-                                        padding: EdgeInsets.fromLTRB(12.0,
-                                            gi == 0 ? 0.0 : 12.0, 0.0, 4.0),
-                                        child: Text(g,
-                                            style: _t(13.0,
-                                                color: _ink3,
-                                                weight: FontWeight.w600)),
-                                      ),
-                                    for (final x in xs) item(x),
-                                  ],
-                                ]),
-                          ),
+                          SizedBox(width: 260.0, child: list()),
+
                           // พรีวิว: เล่าเรื่องแบบตัวสร้างฟอร์ม Standing order (_SoIntro + _soCameraIn)
                           // จอจำลอง → พยาบาลแตะ → แผงเปิด → กล้องซูมเข้าหน้าบันทึก · แตะ = ข้ามไปท้าย · เปลี่ยนรายการ = เล่าใหม่
                           Expanded(
@@ -724,313 +749,833 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
     );
   }
 
-  /// สถานะของกิจกรรม: บันทึกล่าสุด • ต้องติดตามอีก N ครั้ง
+  /// มือถือ: แผ่นเลือกกิจกรรม / แบบฟอร์ม (mobile principle ผู้ใช้ 2026-12-17 "ไม่เลิศ")
+  /// พื้นแผ่น EFF4F8 · หมวด = หัวข้อบนพื้นแผ่น + การ์ดขาวใบเดียว คั่นเส้นบาง (_phGroup)
+  /// แตะแถว = เลือกทันที (ไม่มีพรีวิว ไม่ต้องกดยืนยันซ้ำ) · เลือกไปแล้ว = จาง แตะไม่ได้ · ใช้อยู่ = เครื่องหมายถูก
+  /// เพิ่มเอง = ปุ่มขาวเต็มกว้างท้ายแผ่น
+  Future<void> _obsPickSheetPhone({
+    required String title,
+    required String sub,
+    required List<(String?, List<(String, String, String)>)> groups,
+    required void Function(String) onPick,
+    String? current,
+    Set<String> taken = const {},
+    String? customLabel,
+    VoidCallback? onCustom,
+  }) =>
+      _placedSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        // พื้นแผ่น = พื้นหน้ามือถือ ให้การ์ดขาวของแต่ละหมวดเด่น (ผู้ใช้ 2026-12-15 "EFF4F8 as bg")
+        cardColor: _phBg,
+        builder: (ctx) {
+          // แผ่นเว้นแถบโฮมให้แล้ว (_placedSheet)
+          const bottom = 0.0;
+          Widget row((String, String, String) x) {
+            final (v, l, f) = x;
+            final used = taken.contains(v);
+            final on = v == current;
+            return Opacity(
+              opacity: used ? 0.45 : 1.0,
+              child: Material(
+                color: _panel,
+                child: InkWell(
+                  onTap: used
+                      ? null
+                      : () {
+                          HapticFeedback.selectionClick();
+                          Navigator.pop(ctx);
+                          onPick(v);
+                        },
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 56.0),
+                    child: Padding(
+                      padding:
+                          const EdgeInsets.fromLTRB(16.0, 10.0, 12.0, 10.0),
+                      child: Row(children: [
+                        Expanded(
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(l,
+                                    style: _t(15.0,
+                                        color: on ? _blue : _inkTitle)),
+                                // บรรทัดรอง = แบบฟอร์มที่ใช้บันทึกผล (ชื่อต่างจากรายการ)
+                                if (f.isNotEmpty && f != l)
+                                  Text(f, style: _t(12.5, color: _ink3)),
+                              ]),
+                        ),
+                        const SizedBox(width: 8.0),
+                        if (used)
+                          Text('เลือกแล้ว', style: _t(12.5, color: _ink2))
+                        else if (on)
+                          const Icon(Icons.check_rounded,
+                              size: 22.0, color: _blue)
+                        else
+                          const Icon(Icons.chevron_right_rounded,
+                              size: 22.0, color: _ink3),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          return ConstrainedBox(
+            constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.85),
+            child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24.0, 20.0, 12.0, 12.0),
+                    child: Row(children: [
+                      Expanded(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(title, style: _t(20.0, color: _inkTitle)),
+                              Text(sub,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _t(13.0, color: _ink3)),
+                            ]),
+                      ),
+                      IconButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          icon: const Icon(Icons.close_rounded, color: _ink2)),
+                    ]),
+                  ),
+                  Flexible(
+                    child: ListView(
+                        shrinkWrap: true,
+                        padding: EdgeInsets.fromLTRB(16.0, 4.0, 16.0,
+                            onCustom == null ? 16.0 + bottom : 12.0),
+                        children: [
+                          for (final (gi, (g, xs)) in groups.indexed) ...[
+                            if (g != null)
+                              Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                    8.0, gi == 0 ? 0.0 : 20.0, 8.0, 8.0),
+                                child:
+                                    Text(g, style: _t(15.0, color: _inkTitle)),
+                              )
+                            else if (gi > 0)
+                              const SizedBox(height: 20.0),
+                            _phGroup([for (final x in xs) row(x)]),
+                          ],
+                        ]),
+                  ),
+                  if (onCustom != null)
+                    Padding(
+                      padding:
+                          EdgeInsets.fromLTRB(16.0, 4.0, 16.0, 16.0 + bottom),
+                      child: _Press(
+                        radius: 100.0,
+                        child: Material(
+                          color: _panel,
+                          borderRadius: BorderRadius.circular(100.0),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              onCustom();
+                            },
+                            child: SizedBox(
+                              height: 48.0,
+                              child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    const Icon(Icons.edit_rounded,
+                                        size: 18.0, color: _blue),
+                                    const SizedBox(width: 6.0),
+                                    Text(customLabel ?? 'เพิ่มเอง',
+                                        style: _t(15.0, color: _blue)),
+                                  ]),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ]),
+          );
+        },
+      );
+
+  /// สถานะของกิจกรรม: บันทึกล่าสุด + ต้องติดตามอีก N ครั้ง (เว้นวรรค ไม่ใช้ • ตามกฎข้อความ UI)
   String _obsActStatus(_ObsAct a) => [
         a.recs.isEmpty
             ? 'ยังไม่ได้บันทึก'
             : 'บันทึกล่าสุด ${_obsHm(a.recs.last.$1).replaceAll('.', ':')} น.',
         a.left == 0 ? 'ครบแล้ว' : 'ต้องติดตามอีก ${a.left} ครั้ง',
-      ].join(' • ');
+      ].join('  ');
 
   /// แผนรอบของกิจกรรมพยาบาล (แท็บ Observe ซ้าย) แบบการ์ดประวัติคำสั่งแพทย์:
   /// เหรียญสถานะหน้าสุด (รอ · ถัดไป · ครบ) · ชื่อ + ระยะห่าง จำนวนรอบ แบบฟอร์ม · แถบรอบเต็มกว้าง
   /// ใต้แถบ = ผลที่บันทึกแต่ละครั้ง (ใหม่อยู่บน) พับแบบดูรายการ
   /// กิจกรรมที่กำลังบันทึกอยู่ในแผงขวา = ชื่อกรมท่า + shimmer + badge ดินสอ (ชุดเดียวกับหน้าคำสั่งแพทย์)
-  Widget _obsPlanView(_P p) => StreamBuilder(
+  Widget _obsPlanView(_P p) => _ptPhone
+      ? _obsPlanPhone(p)
+      : StreamBuilder(
+          stream: _obsTick,
+          builder: (context, _) {
+            final d = _obsDraftOf(p);
+            if (d.plan.isEmpty) {
+              return Text('ยังไม่มีกิจกรรมที่ติดตาม',
+                  style: _t(14.0, color: _ink3, weight: FontWeight.w500));
+            }
+            final now = DateTime.now();
+            final who =
+                d.editing?.by ?? ErSession.instance.user?.name ?? 'พยาบาล';
+            String every(int m) =>
+                m % 60 == 0 ? 'ทุก ${m ~/ 60} ชั่วโมง' : 'ทุก $m นาที';
+            String hm(TimeOfDay t) =>
+                '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')} น.';
+            return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // เรียงแบบหน้าคำสั่งแพทย์: ที่ต้องทำก่อนอยู่บน (เลยเวลา/ถึงรอบถัดไปเร็วสุด) · ครบแล้วลงล่าง
+                  // ai = ลำดับจริงใน d.plan (ใช้กับโฟกัส/เปิดหน้ากิจกรรม)
+                  for (final (ai, a) in [...d.plan.indexed]..sort((x, y) {
+                      DateTime? next(_ObsAct a) => _obsActPlan(a)
+                          .where((r) => r.$2 == null)
+                          .firstOrNull
+                          ?.$1;
+                      final nx = next(x.$2), ny = next(y.$2);
+                      if ((nx == null) != (ny == null))
+                        return nx == null ? 1 : -1;
+                      if (nx == null || ny == null) return x.$1.compareTo(y.$1);
+                      final c = nx.compareTo(ny);
+                      return c != 0 ? c : x.$1.compareTo(y.$1);
+                    }))
+                    Builder(builder: (context) {
+                      final plan = _obsActPlan(a);
+                      final late = [
+                        for (final x in plan)
+                          if (x.$2 == null && !x.$1.isAfter(now)) x
+                      ];
+                      final done = [
+                        for (final (_, did) in plan)
+                          if (did != null) (who, did)
+                      ];
+                      final up = [
+                        for (final (t, did) in plan)
+                          if (did == null) t
+                      ];
+                      final complete = plan.isNotEmpty && up.isEmpty;
+                      final focus = d.actIdx == ai;
+                      final open = _obsRecOpen.contains(a.name);
+                      // ผลแต่ละครั้ง: ครั้งที่ 1 อยู่บน (ตามแถบรอบซ้ายไปขวา) · หัว = ครั้งที่ (ซ้าย) เวลา ผู้บันทึก (ขวา)
+                      // ค่าทีละแถว ชื่อซ้าย ค่าขวา: "Pain score 3" → Pain score | 3 (ตัดที่คำแรกที่ขึ้นต้นด้วยตัวเลข)
+                      // ระดับความรู้สึกตัว → ความรู้สึกตัว | ตื่นดี · ข้อความอิสระ → รายละเอียด | ข้อความ
+                      (String, String) kv(String x) {
+                        final w = x.split(' ');
+                        final i =
+                            w.indexWhere((t) => RegExp(r'^[0-9]').hasMatch(t));
+                        if (i > 0) {
+                          return (w.take(i).join(' '), w.skip(i).join(' '));
+                        }
+                        if (_triLocOpts.contains(x))
+                          return ('ความรู้สึกตัว', x);
+                        return ('รายละเอียด', x);
+                      }
+
+                      Widget line(String l, String v, {bool head = false}) =>
+                          Padding(
+                            padding: EdgeInsets.only(top: head ? 0.0 : 4.0),
+                            child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(l,
+                                      style: head
+                                          ? _t(13.0,
+                                              color: _inkTitle,
+                                              weight: FontWeight.w600)
+                                          : _t(13.0,
+                                              color: _ink2,
+                                              weight: FontWeight.w500)),
+                                  const SizedBox(width: 12.0),
+                                  Expanded(
+                                    child: Text(v,
+                                        textAlign: TextAlign.right,
+                                        style: head
+                                            ? _t(12.0,
+                                                color: _ink3,
+                                                weight: FontWeight.w500)
+                                            : _t(13.0,
+                                                color: _inkTitle,
+                                                height: 1.35,
+                                                weight: FontWeight.w600)),
+                                  ),
+                                ]),
+                          );
+
+                      Widget rec(int k) {
+                        final (t, x) = a.recs[k];
+                        final parts = [
+                          for (final s in x.split(', '))
+                            if (s.trim().isNotEmpty) kv(s.trim())
+                        ];
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8.0),
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                // หัว = ครั้งที่ · ทุกค่ามีป้ายกำกับ ชื่อซ้าย ค่าขวา (เวลาที่ทำ ผู้ทำ แล้วผล)
+                                Text('ครั้งที่ ${k + 1}',
+                                    style: _t(13.0,
+                                        color: _inkTitle,
+                                        weight: FontWeight.w600)),
+                                line('เวลาที่ทำ', hm(t)),
+                                line('ผู้ทำ', who),
+                                if (parts.isEmpty)
+                                  line('รายละเอียด', '-')
+                                else
+                                  for (final (l, v) in parts) line(l, v),
+                              ]),
+                        );
+                      }
+
+                      // แตะการ์ด = เปิดหน้ากิจกรรมนี้ในแผงขวา (ขั้น Observe) เพื่อบันทึก/แก้ไข · ripple ตอนกด
+                      final obsStep =
+                          _steps.indexWhere((x) => x.$2 == 'สังเกตอาการ');
+                      final canKey = ErSession.instance.isNurse && obsStep >= 0;
+                      void openRec() {
+                        HapticFeedback.selectionClick();
+                        _openSpeech(step: obsStep);
+                        setState(() {
+                          _uiIdx = 1;
+                          d.openReq = ai;
+                        });
+                      }
+
+                      return Container(
+                        // key เฉพาะการ์ดที่โฟกัส (แบบหน้าคำสั่งแพทย์) · หน้าซ้ายมีสองชุดระหว่างเปลี่ยนหน้า = key ซ้ำ
+                        key: focus
+                            ? _obsCardKeys.putIfAbsent(a.name, GlobalKey.new)
+                            : null,
+                        margin: const EdgeInsets.only(bottom: 8.0),
+                        child: Material(
+                          color: _panel,
+                          clipBehavior: Clip.antiAlias,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16.0),
+                            side: const BorderSide(
+                                color: Color(0xFFDADCE0), width: 0.5),
+                          ),
+                          child: InkWell(
+                            onTap: !canKey || focus ? null : openRec,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                  0.0, 12.0, 0.0, 4.0),
+                              child: Stack(children: [
+                                // แสงสำเร็จกวาดซ้ายไปขวาครั้งเดียว ตอนเพิ่งบันทึกครบ (ใต้เนื้อหา)
+                                if (a.cheer)
+                                  Positioned.fill(
+                                    child: _SoSuccessSweep(
+                                        key: ValueKey('obs-cheer-${a.name}'),
+                                        fresh: true,
+                                        fromLeft: true),
+                                  ),
+                                Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                            16.0, 0.0, 12.0, 10.0),
+                                        child: Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              // เหรียญสถานะ: ครบ = เขียว ✓ · เริ่มแล้ว = ฟ้า นาฬิกา · ยังไม่เริ่ม = เทา
+                                              SizedBox.square(
+                                                dimension: 36.0,
+                                                child: FittedBox(
+                                                  child: complete
+                                                      ? const _SoStatusCoin
+                                                          .done()
+                                                      : a.recs.isNotEmpty
+                                                          ? const _SoStatusCoin
+                                                              .next()
+                                                          : const _SoStatusCoin
+                                                              .wait(),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 12.0),
+                                              Expanded(
+                                                child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      AnimatedDefaultTextStyle(
+                                                        duration:
+                                                            const Duration(
+                                                                milliseconds:
+                                                                    240),
+                                                        style: _t(14.0,
+                                                            color: focus
+                                                                ? _blue
+                                                                : _inkTitle,
+                                                            weight: FontWeight
+                                                                .w600),
+                                                        child: focus
+                                                            ? _SoFocusShimmer(
+                                                                key: ValueKey(
+                                                                    'obs-fs-${a.name}'),
+                                                                child: Text(
+                                                                    a.name))
+                                                            : Text(a.name),
+                                                      ),
+                                                      Text(
+                                                          [
+                                                            every(a.every),
+                                                            '${a.rounds} รอบ',
+                                                            a.formName.isEmpty
+                                                                ? 'พิมพ์ผล'
+                                                                : a.formName,
+                                                          ].join(' • '),
+                                                          style: _t(12.5,
+                                                              color: _ink3,
+                                                              weight: FontWeight
+                                                                  .w500)),
+                                                    ]),
+                                              ),
+                                              const SizedBox(width: 8.0),
+                                              // มุมขวาบนแบบการ์ดหน้าคำสั่งแพทย์: กำลังบันทึกในแผงขวา = badge ดินสอ
+                                              // ไม่ใช่ = ⋮ (เปิดบันทึกในแผงขวา เหมือนแตะการ์ด) · สถานะดูจากเหรียญและแถบรอบ
+                                              if (focus)
+                                                const _SoEditBadge(
+                                                    editing: true)
+                                              else if (canKey)
+                                                SizedBox(
+                                                  width: 32.0,
+                                                  height: 32.0,
+                                                  child: IconButton(
+                                                    onPressed: openRec,
+                                                    padding: EdgeInsets.zero,
+                                                    tooltip: 'ตัวเลือก',
+                                                    icon: const Icon(
+                                                        Icons.more_vert_rounded,
+                                                        size: 20.0,
+                                                        color: _ink2),
+                                                  ),
+                                                ),
+                                            ]),
+                                      ),
+                                      if (plan.isNotEmpty)
+                                        // ไม่เกิน 5 รอบ = ไม่เลื่อน: เว้นซ้ายขวา 16 เท่าตอนเลื่อน (แถบไม่ชนขอบการ์ด)
+                                        Padding(
+                                          padding: EdgeInsets.fromLTRB(
+                                              plan.length <= 5 ? 16.0 : 0.0,
+                                              0.0,
+                                              plan.length <= 5 ? 16.0 : 0.0,
+                                              8.0),
+                                          child: _soRoundTrack(done, up,
+                                              col: late.isEmpty ? _blue : _red,
+                                              bleed: 0.0),
+                                        ),
+                                      // ผลที่บันทึกแต่ละรอบ (ครั้งที่ 1 อยู่บน) · ยาวเกิน = พับแบบดูรายการ
+                                      if (a.recs.isNotEmpty)
+                                        Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                              16.0, 0.0, 16.0, 8.0),
+                                          child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: [
+                                                const Divider(
+                                                    height: 1.0, color: _line),
+                                                const SizedBox(height: 4.0),
+                                                _soFoldBox(
+                                                  open: open,
+                                                  peek: 132.0,
+                                                  more: 'ดูบันทึกทั้งหมด',
+                                                  less: 'ซ่อนบันทึก',
+                                                  onToggle: () => setState(() =>
+                                                      open
+                                                          ? _obsRecOpen
+                                                              .remove(a.name)
+                                                          : _obsRecOpen
+                                                              .add(a.name)),
+                                                  child: Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .stretch,
+                                                      children: [
+                                                        for (var k = 0;
+                                                            k < a.recs.length;
+                                                            k++) ...[
+                                                          rec(k),
+                                                          if (k <
+                                                              a.recs.length - 1)
+                                                            const Divider(
+                                                                height: 1.0,
+                                                                color: _line),
+                                                        ],
+                                                      ]),
+                                                ),
+                                              ]),
+                                        ),
+                                    ]),
+                              ]),
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                ]);
+          });
+
+  /// ถามก่อนบันทึก/รับรอบที่ยังไม่ถึงเวลา (กฎเดียวกับปุ่มรับคำสั่งในหน้าคำสั่งแพทย์ ผู้ใช้ 2026-12-16)
+  /// ถึงเวลาแล้ว = true ทันที · ยังไม่ถึง = กล่องยืนยัน ยกเลิก / บันทึกเลย
+  Future<bool> _roundEarlyOk(String name, DateTime due,
+      {String heading = 'ยังไม่ถึงเวลาทำกิจกรรมนี้'}) async {
+    final t0 = DateTime.now();
+    if (!t0.isBefore(due)) return true;
+    final m = due.difference(t0).inMinutes + 1;
+    final left = m >= 60 ? 'อีก ${m ~/ 60} ชม.' : 'อีก $m นาที';
+    final day = DateUtils.isSameDay(due, t0)
+        ? ''
+        : DateUtils.isSameDay(due, t0.add(const Duration(days: 1)))
+            ? 'พรุ่งนี้ '
+            : '${due.day}/${due.month} ';
+    final ok = await _paperDialog<bool>(context,
+        heading: heading,
+        sub: '$name\nถึงรอบ$day'
+            '${_taskClock(due).replaceAll(' ', '\u00A0')} ($left)',
+        icon: Icons.schedule_rounded,
+        tone: _blue,
+        actions: [
+          ('ยกเลิก', false, false),
+          ('บันทึกเลย', true, true),
+        ]);
+    return ok == true && mounted;
+  }
+
+  /// มือถือ: เปิดหน้าบันทึกรอบของกิจกรรม [ai] จากหน้าผู้ป่วย (การ์ด Observe · งานที่ต้องทำ)
+  /// ยังไม่ถึงรอบ = ถามก่อน · บันทึกเสร็จ/กดกลับ = ปิด workflow กลับหน้าที่กดมา (_obsFromCard)
+  Future<void> _obsRecordGo(_P p, int ai) async {
+    final d = _obsDraftOf(p);
+    if (ai >= d.plan.length) return;
+    final obsStep = _steps.indexWhere((x) => x.$2 == 'สังเกตอาการ');
+    if (obsStep < 0) return;
+    HapticFeedback.selectionClick();
+    final a = d.plan[ai];
+    final next = _obsActPlan(a).where((r) => r.$2 == null).firstOrNull?.$1;
+    if (next != null && !await _roundEarlyOk(a.name, next)) return;
+    _obsFromCard = true;
+    _openSpeech(step: obsStep);
+    setState(() {
+      _uiIdx = 1;
+      d.openReq = ai;
+    });
+  }
+
+  /// มือถือ: แผนกิจกรรมพยาบาลแบบหน้าคำสั่งแพทย์บนมือถือ
+  /// (ผู้ใช้ 2026-12-17 "change to vertical and make each card expandable like คำสั่งแพทย์")
+  /// หัวหมวดบนพื้น + ครบแล้ว n/N · การ์ดขาวใบเดียว แถวละกิจกรรม: เหรียญ ชื่อ ระยะห่าง สถานะรอบถัดไป ลูกศร
+  /// แตะแถว = กาง/หุบ: รอบเรียงแนวตั้ง (ทำแล้ว = เวลา ผู้ทำ ผล · รอบถัดไป · ต่อไป) + ตั้งค่า + ปุ่มบันทึกรอบถัดไป
+  Widget _obsPlanPhone(_P p) => StreamBuilder<void>(
       stream: _obsTick,
       builder: (context, _) {
         final d = _obsDraftOf(p);
-        if (d.plan.isEmpty) {
-          return Text('ยังไม่มีกิจกรรมที่ติดตาม',
-              style: _t(14.0, color: _ink3, weight: FontWeight.w500));
-        }
+        if (d.plan.isEmpty) return const SizedBox.shrink();
         final now = DateTime.now();
         final who = d.editing?.by ?? ErSession.instance.user?.name ?? 'พยาบาล';
         String every(int m) =>
             m % 60 == 0 ? 'ทุก ${m ~/ 60} ชั่วโมง' : 'ทุก $m นาที';
-        String hm(TimeOfDay t) =>
-            '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')} น.';
-        return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // เรียงแบบหน้าคำสั่งแพทย์: ที่ต้องทำก่อนอยู่บน (เลยเวลา/ถึงรอบถัดไปเร็วสุด) · ครบแล้วลงล่าง
-              // ai = ลำดับจริงใน d.plan (ใช้กับโฟกัส/เปิดหน้ากิจกรรม)
-              for (final (ai, a) in [...d.plan.indexed]..sort((x, y) {
-                  DateTime? next(_ObsAct a) =>
-                      _obsActPlan(a).where((r) => r.$2 == null).firstOrNull?.$1;
-                  final nx = next(x.$2), ny = next(y.$2);
-                  if ((nx == null) != (ny == null)) return nx == null ? 1 : -1;
-                  if (nx == null || ny == null) return x.$1.compareTo(y.$1);
-                  final c = nx.compareTo(ny);
-                  return c != 0 ? c : x.$1.compareTo(y.$1);
-                }))
-                Builder(builder: (context) {
-                  final plan = _obsActPlan(a);
-                  final late = [
-                    for (final x in plan)
-                      if (x.$2 == null && !x.$1.isAfter(now)) x
-                  ];
-                  final done = [
-                    for (final (_, did) in plan)
-                      if (did != null) (who, did)
-                  ];
-                  final up = [
-                    for (final (t, did) in plan)
-                      if (did == null) t
-                  ];
-                  final complete = plan.isNotEmpty && up.isEmpty;
-                  final focus = d.actIdx == ai;
-                  final open = _obsRecOpen.contains(a.name);
-                  // ผลแต่ละครั้ง: ครั้งที่ 1 อยู่บน (ตามแถบรอบซ้ายไปขวา) · หัว = ครั้งที่ (ซ้าย) เวลา ผู้บันทึก (ขวา)
-                  // ค่าทีละแถว ชื่อซ้าย ค่าขวา: "Pain score 3" → Pain score | 3 (ตัดที่คำแรกที่ขึ้นต้นด้วยตัวเลข)
-                  // ระดับความรู้สึกตัว → ความรู้สึกตัว | ตื่นดี · ข้อความอิสระ → รายละเอียด | ข้อความ
-                  (String, String) kv(String x) {
-                    final w = x.split(' ');
-                    final i =
-                        w.indexWhere((t) => RegExp(r'^[0-9]').hasMatch(t));
-                    if (i > 0) {
-                      return (w.take(i).join(' '), w.skip(i).join(' '));
-                    }
-                    if (_triLocOpts.contains(x)) return ('ความรู้สึกตัว', x);
-                    return ('รายละเอียด', x);
-                  }
+        String hm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:'
+            '${t.minute.toString().padLeft(2, '0')} น.';
+        // ผลที่บันทึก "Pain score 3" → Pain score | 3 (แบบการ์ดแท็บเล็ต)
+        (String, String) kv(String x) {
+          final w = x.split(' ');
+          final i = w.indexWhere((t) => RegExp(r'^[0-9]').hasMatch(t));
+          if (i > 0) return (w.take(i).join(' '), w.skip(i).join(' '));
+          if (_triLocOpts.contains(x)) return ('ความรู้สึกตัว', x);
+          return ('รายละเอียด', x);
+        }
 
-                  Widget line(String l, String v, {bool head = false}) =>
+        final obsStep = _steps.indexWhere((x) => x.$2 == 'สังเกตอาการ');
+        final canKey = ErSession.instance.isNurse && obsStep >= 0;
+        // ที่ต้องทำก่อนอยู่บน (เลยเวลา/ถึงรอบถัดไปเร็วสุด) · ครบแล้วลงล่าง (ลำดับเดียวกับแท็บเล็ต)
+        final sorted = [...d.plan.indexed]..sort((x, y) {
+            DateTime? next(_ObsAct a) =>
+                _obsActPlan(a).where((r) => r.$2 == null).firstOrNull?.$1;
+            final nx = next(x.$2), ny = next(y.$2);
+            if ((nx == null) != (ny == null)) return nx == null ? 1 : -1;
+            if (nx == null || ny == null) return x.$1.compareTo(y.$1);
+            final c = nx.compareTo(ny);
+            return c != 0 ? c : x.$1.compareTo(y.$1);
+          });
+        final full = d.plan.where((a) {
+          final pl = _obsActPlan(a);
+          return pl.isNotEmpty && pl.every((r) => r.$2 != null);
+        }).length;
+
+        Widget row(int ai, _ObsAct a) {
+          final plan = _obsActPlan(a);
+          final up = [
+            for (final (t, did) in plan)
+              if (did == null) t
+          ];
+          final complete = plan.isNotEmpty && up.isEmpty;
+          final next = up.firstOrNull;
+          final late = next != null && !next.isAfter(now);
+          final open = _obsRecOpen.contains(a.name);
+          void toggle() {
+            HapticFeedback.selectionClick();
+            setState(() =>
+                open ? _obsRecOpen.remove(a.name) : _obsRecOpen.add(a.name));
+          }
+
+          // บันทึกรอบ = หน้ากิจกรรมนี้ในขั้นสังเกตอาการ (ยังไม่ถึงรอบ = ถามก่อน · เสร็จ = กลับหน้านี้)
+          Future<void> openRec() => _obsRecordGo(p, ai);
+
+          final (status, sCol) = complete || next == null
+              ? ('ครบทุกรอบแล้ว', _green)
+              : late
+                  ? ('ถึงเวลาแล้ว ${hm(next)}', _red)
+                  : ('รอบถัดไป ${hm(next)}', _blue);
+
+          // timeline ธรรมดา (ผู้ใช้ 2026-12-17 "เอาเป็น timeline ธรรมดา"): เส้นเทาบางต่อเนื่อง + จุดกลม
+          // ทำแล้ว = จุดเขียว · ถัดไป = จุดฟ้า (เลยเวลา = แดง) มีวงจาง · ยังไม่ถึง = วงกลวงเทา
+          // ขวา = เวลา (หนา) + ครั้งที่ · บรรทัดรองเฉพาะทำแล้ว (ผู้ทำ ผล) / ถัดไป (อีกกี่นาที) · แสดงครบทุกรอบ
+          final cur = plan.indexWhere((r) => r.$2 == null);
+          Widget round(int k) {
+            final (t, did) = plan[k];
+            final kind = did != null ? 0 : (k == cur ? 1 : 2);
+            final first = k == 0, last = k == plan.length - 1;
+            const top = 0.0, lineCol = Color(0xFFDDE3EC);
+            final rec = did != null && k < a.recs.length ? a.recs[k] : null;
+            final parts = [
+              if (rec != null)
+                for (final x in rec.$2.split(', '))
+                  if (x.trim().isNotEmpty) kv(x.trim())
+            ];
+            final tomorrow = DateUtils.dateOnly(t) != DateUtils.dateOnly(now);
+            final String? sub = switch (kind) {
+              0 => who,
+              1 when !late => 'อีก ${_hm(t.difference(now).inMinutes + 1)}',
+              _ => null,
+            };
+            final dotCol = switch (kind) {
+              0 => _green,
+              1 => late ? _red : _blue,
+              _ => Colors.white,
+            };
+            // เส้นเต็มความสูงช่อง (Container ไม่มีลูก = ขยายเต็มที่)
+            Widget seg() =>
+                Center(child: Container(width: 2.0, color: lineCol));
+            return IntrinsicHeight(
+              child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: 24.0,
+                      child: Column(children: [
+                        // จุดอยู่กลางบรรทัดเวลา: เส้นบนต่อจากแถวก่อน
+                        SizedBox(height: 4.0, child: first ? null : seg()),
+                        Container(
+                          width: 12.0,
+                          height: 12.0,
+                          decoration: BoxDecoration(
+                            color: dotCol,
+                            shape: BoxShape.circle,
+                            border: kind == 2
+                                ? Border.all(
+                                    color: const Color(0xFFC9D0DB), width: 2.0)
+                                : null,
+                            boxShadow: kind == 1
+                                ? [
+                                    BoxShadow(
+                                        color: dotCol.withValues(alpha: 0.2),
+                                        spreadRadius: 4.0),
+                                  ]
+                                : null,
+                          ),
+                        ),
+                        Expanded(child: last ? const SizedBox() : seg()),
+                      ]),
+                    ),
+                    const SizedBox(width: 12.0),
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                            top: top,
+                            bottom: last ? 0.0 : (kind == 2 ? 10.0 : 14.0)),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(children: [
+                                Text(hm(did ?? t),
+                                    style: _num(14.0,
+                                        color: switch (kind) {
+                                          0 => _green,
+                                          1 => late ? _red : _blue,
+                                          _ => _ink2,
+                                        },
+                                        weight: FontWeight.w700)),
+                                const SizedBox(width: 8.0),
+                                Expanded(
+                                  child: Text(
+                                      tomorrow && kind == 2
+                                          ? 'ครั้งที่ ${k + 1}  พรุ่งนี้'
+                                          : 'ครั้งที่ ${k + 1}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: _t(12.5, color: _ink3)),
+                                ),
+                              ]),
+                              if (sub != null)
+                                Text(sub,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: _t(12.5,
+                                        color: kind == 1 ? _blue : _ink3)),
+                              if (parts.isNotEmpty) ...[
+                                const SizedBox(height: 6.0),
+                                for (final (i, (l, v)) in parts.indexed)
+                                  Padding(
+                                    padding: EdgeInsets.only(
+                                        top: i == 0 ? 0.0 : 4.0),
+                                    child: _soKv(l, v),
+                                  ),
+                              ],
+                            ]),
+                      ),
+                    ),
+                  ]),
+            );
+          }
+
+          return Material(
+            color: _panel,
+            child: InkWell(
+              onTap: toggle,
+              child: AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                       Padding(
-                        padding: EdgeInsets.only(top: head ? 0.0 : 4.0),
+                        padding:
+                            const EdgeInsets.fromLTRB(16.0, 14.0, 8.0, 14.0),
                         child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(l,
-                                  style: head
-                                      ? _t(13.0,
-                                          color: _inkTitle,
-                                          weight: FontWeight.w600)
-                                      : _t(13.0,
-                                          color: _ink2,
-                                          weight: FontWeight.w500)),
+                              // เหรียญสถานะ: ครบ = เขียว ✓ · เริ่มแล้ว = ฟ้า นาฬิกา · ยังไม่เริ่ม = เทา
+                              SizedBox.square(
+                                dimension: 36.0,
+                                child: FittedBox(
+                                  child: complete
+                                      ? const _SoStatusCoin.done()
+                                      : a.recs.isNotEmpty
+                                          ? const _SoStatusCoin.next()
+                                          : const _SoStatusCoin.wait(),
+                                ),
+                              ),
                               const SizedBox(width: 12.0),
                               Expanded(
-                                child: Text(v,
-                                    textAlign: TextAlign.right,
-                                    style: head
-                                        ? _t(12.0,
-                                            color: _ink3,
-                                            weight: FontWeight.w500)
-                                        : _t(13.0,
-                                            color: _inkTitle,
-                                            height: 1.35,
-                                            weight: FontWeight.w600)),
+                                child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(a.name,
+                                          maxLines: open ? null : 1,
+                                          overflow: open
+                                              ? null
+                                              : TextOverflow.ellipsis,
+                                          style: _t(15.0, color: _inkTitle)),
+                                      Text('${every(a.every)}  ${a.rounds} รอบ',
+                                          style: _t(12.5, color: _ink3)),
+                                      Text(status,
+                                          style: _t(12.5, color: sCol)),
+                                    ]),
+                              ),
+                              // ลูกศรบอกกาง/หุบ (แบบหน้าคำสั่งแพทย์บนมือถือ)
+                              SizedBox(
+                                width: 32.0,
+                                height: 32.0,
+                                child: AnimatedRotation(
+                                  turns: open ? 0.5 : 0.0,
+                                  duration: const Duration(milliseconds: 200),
+                                  child: const Icon(Icons.expand_more_rounded,
+                                      size: 22.0, color: _ink2),
+                                ),
                               ),
                             ]),
-                      );
-
-                  Widget rec(int k) {
-                    final (t, x) = a.recs[k];
-                    final parts = [
-                      for (final s in x.split(', '))
-                        if (s.trim().isNotEmpty) kv(s.trim())
-                    ];
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8.0),
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            // หัว = ครั้งที่ · ทุกค่ามีป้ายกำกับ ชื่อซ้าย ค่าขวา (เวลาที่ทำ ผู้ทำ แล้วผล)
-                            Text('ครั้งที่ ${k + 1}',
-                                style: _t(13.0,
-                                    color: _inkTitle, weight: FontWeight.w600)),
-                            line('เวลาที่ทำ', hm(t)),
-                            line('ผู้ทำ', who),
-                            if (parts.isEmpty)
-                              line('รายละเอียด', '-')
-                            else
-                              for (final (l, v) in parts) line(l, v),
-                          ]),
-                    );
-                  }
-
-                  // แตะการ์ด = เปิดหน้ากิจกรรมนี้ในแผงขวา (ขั้น Observe) เพื่อบันทึก/แก้ไข · ripple ตอนกด
-                  final obsStep =
-                      _steps.indexWhere((x) => x.$2 == 'สังเกตอาการ');
-                  final canKey = ErSession.instance.isNurse && obsStep >= 0;
-                  void openRec() {
-                    HapticFeedback.selectionClick();
-                    _openSpeech(step: obsStep);
-                    setState(() {
-                      _uiIdx = 1;
-                      d.openReq = ai;
-                    });
-                  }
-
-                  return Container(
-                    // key เฉพาะการ์ดที่โฟกัส (แบบหน้าคำสั่งแพทย์) · หน้าซ้ายมีสองชุดระหว่างเปลี่ยนหน้า = key ซ้ำ
-                    key: focus
-                        ? _obsCardKeys.putIfAbsent(a.name, GlobalKey.new)
-                        : null,
-                    margin: const EdgeInsets.only(bottom: 8.0),
-                    child: Material(
-                      color: _panel,
-                      clipBehavior: Clip.antiAlias,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16.0),
-                        side: const BorderSide(
-                            color: Color(0xFFDADCE0), width: 0.5),
                       ),
-                      child: InkWell(
-                        onTap: !canKey || focus ? null : openRec,
-                        child: Padding(
+                      if (open)
+                        Padding(
                           padding:
-                              const EdgeInsets.fromLTRB(0.0, 12.0, 0.0, 4.0),
-                          child: Stack(children: [
-                            // แสงสำเร็จกวาดซ้ายไปขวาครั้งเดียว ตอนเพิ่งบันทึกครบ (ใต้เนื้อหา)
-                            if (a.cheer)
-                              Positioned.fill(
-                                child: _SoSuccessSweep(
-                                    key: ValueKey('obs-cheer-${a.name}'),
-                                    fresh: true,
-                                    fromLeft: true),
-                              ),
-                            Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        16.0, 0.0, 12.0, 10.0),
-                                    child: Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          // เหรียญสถานะ: ครบ = เขียว ✓ · เริ่มแล้ว = ฟ้า นาฬิกา · ยังไม่เริ่ม = เทา
-                                          SizedBox.square(
-                                            dimension: 36.0,
-                                            child: FittedBox(
-                                              child: complete
-                                                  ? const _SoStatusCoin.done()
-                                                  : a.recs.isNotEmpty
-                                                      ? const _SoStatusCoin
-                                                          .next()
-                                                      : const _SoStatusCoin
-                                                          .wait(),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 12.0),
-                                          Expanded(
-                                            child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  AnimatedDefaultTextStyle(
-                                                    duration: const Duration(
-                                                        milliseconds: 240),
-                                                    style: _t(14.0,
-                                                        color: focus
-                                                            ? _blue
-                                                            : _inkTitle,
-                                                        weight:
-                                                            FontWeight.w600),
-                                                    child: focus
-                                                        ? _SoFocusShimmer(
-                                                            key: ValueKey(
-                                                                'obs-fs-${a.name}'),
-                                                            child: Text(a.name))
-                                                        : Text(a.name),
-                                                  ),
-                                                  Text(
-                                                      [
-                                                        every(a.every),
-                                                        '${a.rounds} รอบ',
-                                                        a.formName.isEmpty
-                                                            ? 'พิมพ์ผล'
-                                                            : a.formName,
-                                                      ].join(' • '),
-                                                      style: _t(12.5,
-                                                          color: _ink3,
-                                                          weight:
-                                                              FontWeight.w500)),
-                                                ]),
-                                          ),
-                                          const SizedBox(width: 8.0),
-                                          // มุมขวาบนแบบการ์ดหน้าคำสั่งแพทย์: กำลังบันทึกในแผงขวา = badge ดินสอ
-                                          // ไม่ใช่ = ⋮ (เปิดบันทึกในแผงขวา เหมือนแตะการ์ด) · สถานะดูจากเหรียญและแถบรอบ
-                                          if (focus)
-                                            const _SoEditBadge(editing: true)
-                                          else if (canKey)
-                                            SizedBox(
-                                              width: 32.0,
-                                              height: 32.0,
-                                              child: IconButton(
-                                                onPressed: openRec,
-                                                padding: EdgeInsets.zero,
-                                                tooltip: 'ตัวเลือก',
-                                                icon: const Icon(
-                                                    Icons.more_vert_rounded,
-                                                    size: 20.0,
-                                                    color: _ink2),
-                                              ),
-                                            ),
-                                        ]),
+                              const EdgeInsets.fromLTRB(16.0, 0.0, 16.0, 16.0),
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (var k = 0; k < plan.length; k++) round(k),
+                                // ระยะห่าง/จำนวนรอบอยู่บรรทัดใต้ชื่อแล้ว ไม่ซ้ำ · เหลือหมายเหตุ (ถ้ามี)
+                                if (a.note.isNotEmpty) ...[
+                                  const Padding(
+                                    padding:
+                                        EdgeInsets.symmetric(vertical: 12.0),
+                                    child: Divider(height: 1.0, color: _line),
                                   ),
-                                  if (plan.isNotEmpty)
-                                    // ไม่เกิน 5 รอบ = ไม่เลื่อน: เว้นซ้ายขวา 16 เท่าตอนเลื่อน (แถบไม่ชนขอบการ์ด)
-                                    Padding(
-                                      padding: EdgeInsets.fromLTRB(
-                                          plan.length <= 5 ? 16.0 : 0.0,
-                                          0.0,
-                                          plan.length <= 5 ? 16.0 : 0.0,
-                                          8.0),
-                                      child: _soRoundTrack(done, up,
-                                          col: late.isEmpty ? _blue : _red,
-                                          bleed: 0.0),
+                                  _soKv('หมายเหตุ', a.note),
+                                ],
+                                // ปุ่มบันทึกรอบถัดไป = รายการล่างสุดของการ์ด แสดงเมื่อกาง (แบบปุ่มรับคำสั่ง)
+                                if (canKey && !complete)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 14.0),
+                                    child: _Press(
+                                      radius: 100.0,
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: openRec,
+                                        child: Container(
+                                          height: 44.0,
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFE2EAF8),
+                                            borderRadius:
+                                                BorderRadius.circular(100.0),
+                                          ),
+                                          child: Text('บันทึกรอบถัดไป',
+                                              style: _t(15.0, color: _blue)),
+                                        ),
+                                      ),
                                     ),
-                                  // ผลที่บันทึกแต่ละรอบ (ครั้งที่ 1 อยู่บน) · ยาวเกิน = พับแบบดูรายการ
-                                  if (a.recs.isNotEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                          16.0, 0.0, 16.0, 8.0),
-                                      child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            const Divider(
-                                                height: 1.0, color: _line),
-                                            const SizedBox(height: 4.0),
-                                            _soFoldBox(
-                                              open: open,
-                                              peek: 132.0,
-                                              more: 'ดูบันทึกทั้งหมด',
-                                              less: 'ซ่อนบันทึก',
-                                              onToggle: () => setState(() =>
-                                                  open
-                                                      ? _obsRecOpen
-                                                          .remove(a.name)
-                                                      : _obsRecOpen
-                                                          .add(a.name)),
-                                              child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment
-                                                          .stretch,
-                                                  children: [
-                                                    for (var k = 0;
-                                                        k < a.recs.length;
-                                                        k++) ...[
-                                                      rec(k),
-                                                      if (k < a.recs.length - 1)
-                                                        const Divider(
-                                                            height: 1.0,
-                                                            color: _line),
-                                                    ],
-                                                  ]),
-                                            ),
-                                          ]),
-                                    ),
-                                ]),
-                          ]),
+                                  ),
+                              ]),
                         ),
-                      ),
-                    ),
-                  );
-                }),
+                    ]),
+              ),
+            ),
+          );
+        }
+
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8.0, 4.0, 8.0, 8.0),
+                child: Row(children: [
+                  Expanded(
+                    child: Text('กิจกรรมพยาบาล',
+                        style: _t(16.0,
+                            color: _inkTitle, weight: FontWeight.w700)),
+                  ),
+                  Text('ครบแล้ว $full/${d.plan.length}',
+                      style: _t(13.5, color: _ink2)),
+                ]),
+              ),
+              _phGroup([for (final (ai, a) in sorted) row(ai, a)]),
             ]);
       });
 
@@ -1040,6 +1585,9 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
   /// เปิดของในแผงขวา = แท็บซ้ายเปิด Observe ที่แฟ้มนั้น (0 สังเกตอาการ · 1 วินิจฉัย) แล้วเลื่อนการ์ดของ [key] ขึ้นชิดบน
   /// (แบบโฟกัสคำสั่งแพทย์: ซ้ายเห็นรายการที่กำลังแก้ทางขวาเสมอ)
   void _obsFocusLeft(int folder, String key) {
+    // มือถือ: ไม่มีแผงซ้ายข้าง workflow · เปลี่ยนแท็บ = หน้าใต้ workflow เปลี่ยน กลับมาแล้วไม่ใช่หน้าที่กดมา
+    // (ผู้ใช้ 2026-12-17: กดงานที่ต้องทำจากหน้าผู้ป่วย กลับมาเจอหน้า Observe)
+    if (_ptPhone) return;
     final tabChanged = _detailTab != _obsTab;
     setState(() {
       _detailTab = _obsTab;
@@ -1051,6 +1599,307 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
       final c = _obsCardKeys[key]?.currentContext;
       if (c != null && c.mounted) _soScrollCardTop(c);
     });
+  }
+
+  /// มือถือ: แท็บวินิจฉัยในหน้า Observe แบบแผนกิจกรรมพยาบาลบนมือถือ (_obsPlanPhone)
+  /// ว่าง = หน้าว่าง + ปุ่มเพิ่มข้อวินิจฉัย (ทางเข้าเมนูย่อยพยาบาลวินิจฉัยบนมือถือ)
+  /// มีข้อ = หัวหมวด + ประเมินแล้ว n/N · การ์ดขาวใบเดียว แถวละข้อ กาง/หุบ
+  /// กาง = ข้อมูลสนับสนุน เป้าหมาย การประเมินผล + timeline กิจกรรมการพยาบาล + ปุ่มแก้ไขข้อนี้
+  Widget _ndxPhoneList(_P p) {
+    final ndx = _ndxStore[p.hn] ?? const <_Ndx>[];
+    final obsStep = _steps.indexWhere((x) => x.$2 == 'สังเกตอาการ');
+    final canKey = ErSession.instance.isNurse && obsStep >= 0;
+    // เปิดเมนูย่อยพยาบาลวินิจฉัยในขั้นสังเกตอาการ · dx = เปิดหน้าข้อนั้น (กลับ = กลับหน้านี้)
+    void openStep({String? dx}) {
+      HapticFeedback.selectionClick();
+      _openSpeech(step: obsStep);
+      _obsFromCard = dx != null;
+      // เพิ่มข้อใหม่ = เปิดแผ่นเลือกข้อเลย (ไม่ต้องกดเพิ่มซ้ำในหน้าว่างของเมนูย่อย)
+      _ndxPickReq = dx == null;
+      _obsRailSub.value = 1;
+      _obsRailGo.value = 11;
+      setState(() {
+        _uiIdx = 1;
+        _ndxOpen = dx;
+      });
+    }
+
+    if (ndx.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12.0),
+        child: _ptEmptyStep(
+          step: 'สังเกตอาการ',
+          title: 'ยังไม่มีข้อวินิจฉัยทางการพยาบาล',
+          sub: 'ข้อวินิจฉัย การประเมินผล และกิจกรรมของแต่ละข้อ',
+          primary: canKey
+              ? (Icons.add_rounded, 'เพิ่มข้อวินิจฉัย', () => openStep())
+              : null,
+        ),
+      );
+    }
+    String hm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:'
+        '${t.minute.toString().padLeft(2, '0')} น.';
+    bool evalDone(_Ndx n) => n.eval.isNotEmpty || n.evalNote.isNotEmpty;
+    Widget block(String l, String v, bool empty) => Padding(
+          padding: const EdgeInsets.only(bottom: 10.0),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(l, style: _t(12.5, color: _ink3)),
+            const SizedBox(height: 2.0),
+            Text(v,
+                style: _t(14.0, color: empty ? _ink3 : _inkTitle, height: 1.4)),
+          ]),
+        );
+    Widget row(_Ndx n) {
+      final key = 'ndx:${n.dx}';
+      final open = _obsRecOpen.contains(key);
+      final evalText = [
+        if (n.eval.isNotEmpty) n.eval,
+        if (n.evalNote.isNotEmpty) n.evalNote,
+      ].join('  ');
+      final (status, sCol) = evalDone(n)
+          ? ('ประเมินผลแล้ว', _green)
+          : n.acts.isNotEmpty
+              ? ('กิจกรรม ${n.acts.length} รายการ', _blue)
+              : ('ยังไม่ประเมินผล', _ink3);
+      return Material(
+        color: _panel,
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(
+                () => open ? _obsRecOpen.remove(key) : _obsRecOpen.add(key));
+          },
+          child: AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16.0, 14.0, 8.0, 14.0),
+                    child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // ประเมินผลแล้ว = เขียว ✓ · มีกิจกรรม = ฟ้า นาฬิกา · ยังไม่เริ่ม = เทา
+                          SizedBox.square(
+                            dimension: 36.0,
+                            child: FittedBox(
+                              child: evalDone(n)
+                                  ? const _SoStatusCoin.done()
+                                  : n.acts.isNotEmpty
+                                      ? const _SoStatusCoin.next()
+                                      : const _SoStatusCoin.wait(),
+                            ),
+                          ),
+                          const SizedBox(width: 12.0),
+                          Expanded(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(n.dx,
+                                      maxLines: open ? null : 2,
+                                      overflow:
+                                          open ? null : TextOverflow.ellipsis,
+                                      style: _t(15.0, color: _inkTitle)),
+                                  Text(
+                                      n.cause.isEmpty
+                                          ? 'ยังไม่ระบุสาเหตุ'
+                                          : 'เนื่องจาก${n.cause}',
+                                      maxLines: open ? null : 1,
+                                      overflow:
+                                          open ? null : TextOverflow.ellipsis,
+                                      style: _t(12.5, color: _ink3)),
+                                  Text(status, style: _t(12.5, color: sCol)),
+                                ]),
+                          ),
+                          SizedBox(
+                            width: 32.0,
+                            height: 32.0,
+                            child: AnimatedRotation(
+                              turns: open ? 0.5 : 0.0,
+                              duration: const Duration(milliseconds: 200),
+                              child: const Icon(Icons.expand_more_rounded,
+                                  size: 22.0, color: _ink2),
+                            ),
+                          ),
+                        ]),
+                  ),
+                  if (open)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16.0, 0.0, 16.0, 16.0),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            block(
+                                'ข้อมูลสนับสนุน',
+                                n.support.isEmpty ? 'ยังไม่ได้กรอก' : n.support,
+                                n.support.isEmpty),
+                            block(
+                                'เป้าหมาย',
+                                n.goal.isEmpty ? 'ยังไม่ได้กรอก' : n.goal,
+                                n.goal.isEmpty),
+                            block(
+                                'การประเมินผล',
+                                evalText.isEmpty ? 'ยังไม่ประเมิน' : evalText,
+                                evalText.isEmpty),
+                            // กิจกรรมการพยาบาล: timeline ธรรมดาแบบรอบของกิจกรรมพยาบาล
+                            if (n.acts.isNotEmpty) ...[
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 10.0),
+                                child: Divider(height: 1.0, color: _line),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8.0),
+                                child: Text('กิจกรรมการพยาบาล',
+                                    style: _t(12.5, color: _ink3)),
+                              ),
+                              for (final (k, a) in n.acts.indexed)
+                                IntrinsicHeight(
+                                  child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        SizedBox(
+                                          width: 24.0,
+                                          child: Column(children: [
+                                            SizedBox(
+                                                height: 4.0,
+                                                child: k == 0
+                                                    ? null
+                                                    : Center(
+                                                        child: Container(
+                                                            width: 2.0,
+                                                            color: const Color(
+                                                                0xFFDDE3EC)))),
+                                            Container(
+                                              width: 12.0,
+                                              height: 12.0,
+                                              decoration: BoxDecoration(
+                                                color: _green,
+                                                shape: BoxShape.circle,
+                                              ),
+                                            ),
+                                            Expanded(
+                                              child: k == n.acts.length - 1
+                                                  ? const SizedBox()
+                                                  : Center(
+                                                      child: Container(
+                                                          width: 2.0,
+                                                          color: const Color(
+                                                              0xFFDDE3EC))),
+                                            ),
+                                          ]),
+                                        ),
+                                        const SizedBox(width: 12.0),
+                                        Expanded(
+                                          child: Padding(
+                                            padding: EdgeInsets.only(
+                                                bottom: k == n.acts.length - 1
+                                                    ? 0.0
+                                                    : 12.0),
+                                            child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Row(children: [
+                                                    Text(hm(a.at),
+                                                        style: _num(14.0,
+                                                            color: _inkTitle,
+                                                            weight: FontWeight
+                                                                .w700)),
+                                                    const SizedBox(width: 8.0),
+                                                    Expanded(
+                                                      child: Text(a.by,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: _t(12.5,
+                                                              color: _ink3)),
+                                                    ),
+                                                  ]),
+                                                  Text(a.detail,
+                                                      style: _t(14.0,
+                                                          color: _inkTitle,
+                                                          height: 1.4)),
+                                                ]),
+                                          ),
+                                        ),
+                                      ]),
+                                ),
+                            ],
+                            // แก้ไขข้อนี้ = หน้าข้อวินิจฉัยในขั้นสังเกตอาการ (กลับ = กลับหน้านี้)
+                            if (canKey)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 14.0),
+                                child: _Press(
+                                  radius: 100.0,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => openStep(dx: n.dx),
+                                    child: Container(
+                                      height: 44.0,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFE2EAF8),
+                                        borderRadius:
+                                            BorderRadius.circular(100.0),
+                                      ),
+                                      child: Text('แก้ไขข้อวินิจฉัย',
+                                          style: _t(15.0, color: _blue)),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ]),
+                    ),
+                ]),
+          ),
+        ),
+      );
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(8.0, 4.0, 8.0, 8.0),
+        child: Row(children: [
+          Expanded(
+            child: Text('วินิจฉัยทางการพยาบาล',
+                style: _t(16.0, color: _inkTitle, weight: FontWeight.w700)),
+          ),
+          Text('ประเมินแล้ว ${ndx.where(evalDone).length}/${ndx.length}',
+              style: _t(13.5, color: _ink2)),
+        ]),
+      ),
+      _phGroup([for (final n in ndx) row(n)]),
+      // เพิ่มข้ออื่น: ปุ่มขาวเต็มกว้างท้ายรายการ (เปิดเมนูย่อยพยาบาลวินิจฉัย)
+      if (canKey)
+        Padding(
+          padding: const EdgeInsets.only(top: 12.0),
+          child: _Press(
+            radius: 100.0,
+            child: Material(
+              color: _panel,
+              borderRadius: BorderRadius.circular(100.0),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => openStep(),
+                child: SizedBox(
+                  height: 48.0,
+                  child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.add_rounded, size: 20.0, color: _blue),
+                        const SizedBox(width: 6.0),
+                        Text('เพิ่มข้อวินิจฉัย', style: _t(15.0, color: _blue)),
+                      ]),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ]);
   }
 
   Widget _ndxLeftCard(_P p, _Ndx n) {
@@ -1311,7 +2160,8 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
       'สังเกตอาการ',
       'รอบประเมินและกิจกรรมทางพยาบาล',
       'nurse_act',
-      o == null
+      // มือถือ: ข้อมูลการรับเข้า = การ์ดสรุปในแท็บสังเกตอาการ (_obsAdmitPhone) แทนแถวชื่อ-ค่า
+      o == null || _ptPhone
           ? const []
           : [
               // ชื่อช่องชุดเดียวกับหน้ารับเข้าในแผงขวา · สถานะ/เวลาออกจากห้อง อยู่ที่ขั้นจำหน่าย (ไม่ซ้ำ)
@@ -1404,6 +2254,7 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
             () => Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (_ptPhone && o != null) _obsAdmitPhone(o),
                       // การ์ดกิจกรรมวางตรงในแฟ้มเลย (แบบการ์ดคำสั่งในแฟ้มคำสั่งแพทย์) ไม่มีการ์ดหุ้ม
                       if (_obsDrafts[p.hn]?.started ?? false) _obsPlanView(p),
                       if (o == null)
@@ -1416,7 +2267,10 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
                         ]),
                       if (o != null && o.symptom.isNotEmpty)
                         textCard('อาการ', [body(o.symptom)]),
-                      if (o != null && o.acts.isNotEmpty)
+                      // มือถือ: ผลแต่ละรอบอยู่ในการ์ดกิจกรรมที่กางแล้ว (_obsPlanPhone) ไม่แสดงซ้ำ
+                      if (o != null &&
+                          o.acts.isNotEmpty &&
+                          !(_ptPhone && (_obsDrafts[p.hn]?.started ?? false)))
                         textCard('กิจกรรมพยาบาล', [
                           for (final (t, s) in o.acts)
                             Padding(
@@ -1443,11 +2297,14 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
           (
             'วินิจฉัย',
             ndx.length,
-            () => Column(
+            // มือถือ: รายการกาง/หุบแบบกิจกรรมพยาบาล + หน้าว่างมีปุ่มเพิ่ม (_ndxPhoneList)
+            () => _ptPhone
+                ? _ndxPhoneList(p)
+                : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (final n in ndx) _ndxLeftCard(p, n),
-                    ]),
+                        for (final n in ndx) _ndxLeftCard(p, n),
+                      ]),
           ),
         ],
             // วงบนแท็บ = ความคืบหน้า: รอบที่บันทึกแล้ว / รอบทั้งหมด · ข้อที่ประเมินผลแล้ว / ข้อทั้งหมด
@@ -1472,6 +2329,146 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
               (i) => _obsFolderTab = i
             )),
       ],
+    );
+  }
+
+  /// มือถือ: การ์ดสรุปการรับเข้าสังเกตอาการ (ผู้ใช้ 2026-12-17 "ไม่เลิศ ไม่ creative")
+  /// แบบการ์ดสรุปที่ผ่านแล้ว (_dxMainCard · การ์ดหัตถการ): ป้ายกรมท่าเน้น · ที่สังเกตอาการตัวใหญ่ · ห้อง/เตียง
+  /// ชิปเวลาที่สังเกตมาแล้ว (นับสดทุกนาที) · เหรียญตาจางมุมขวาล่าง (ไอคอนเมนู Observe)
+  /// footer ซ้อน: เริ่มสังเกตอาการ | แพทย์ผู้สั่ง (ไอคอนรางชุดเดียวกับผู้สั่งในการ์ดหัตถการ)
+  Widget _obsAdmitPhone(_Observe o) {
+    String? v(String s) => s.trim().isEmpty ? null : s.trim();
+    final place = v(o.place);
+    final where = [
+      if (v(o.room) case final r?) 'ห้อง $r',
+      if (v(o.bed) case final b?) 'เตียง $b',
+    ].join('  ');
+    final now = DateTime.now();
+    final today =
+        now.year == o.at.year && now.month == o.at.month && now.day == o.at.day;
+    final hm = '${o.at.hour.toString().padLeft(2, '0')}:'
+        '${o.at.minute.toString().padLeft(2, '0')} น.';
+    final start = today ? 'วันนี้ $hm' : _fmtDateTime(o.at);
+    Widget col(String rail, String label, String? value) => Row(children: [
+          if (_solarRail[rail] case final sol?)
+            Padding(
+              padding: const EdgeInsets.only(right: 8.0),
+              child: _SolarIcon(rail,
+                  size: 24.0,
+                  stroke: 1.5,
+                  color: _blue,
+                  grow: _figmaRailIcons.contains(rail) ? 0.95 : 0.25,
+                  paths: sol.$1),
+            ),
+          Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: _t(12.0, color: _ink3)),
+              const SizedBox(height: 2.0),
+              Text(value ?? 'ยังไม่ระบุ',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _t(13.5, color: value == null ? _ink3 : _inkTitle)),
+            ]),
+          ),
+        ]);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12.0),
+      child: Container(
+        decoration: BoxDecoration(
+          color: _panel,
+          borderRadius: BorderRadius.circular(16.0),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Stack(clipBehavior: Clip.none, children: [
+            // เหรียญใหญ่จาง หันซ้าย ล้นลงใต้ footer ซ้อน (footer วาดทับ) แบบการ์ดสรุปวินิจฉัย
+            Positioned(
+              right: -16.0,
+              bottom: -26.0,
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: 0.18,
+                  child: SizedBox(
+                    width: 104.0,
+                    height: 104.0,
+                    // เหรียญขนาดตายตัว 36: ขยายทั้งเหรียญ (ขอบหนา + ไอคอน) ด้วย FittedBox
+                    child: const FittedBox(
+                      child: _SoStatusCoin.field(Icons.visibility_rounded,
+                          tilt: -0.55),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 12.0),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(children: [
+                      Expanded(
+                        child: Text('ที่สังเกตอาการ',
+                            style: _t(15.0,
+                                color: _blue, weight: FontWeight.w700)),
+                      ),
+                      // เวลาที่สังเกตมาแล้ว นับจากเวลาเริ่ม (ชิปแบบป้ายในการ์ดสรุปวินิจฉัย)
+                      StreamBuilder<void>(
+                        stream: _obsTick,
+                        builder: (_, __) {
+                          final m = DateTime.now()
+                              .difference(o.at)
+                              .inMinutes
+                              .clamp(0, 100000);
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10.0, vertical: 3.0),
+                            decoration: BoxDecoration(
+                              color: _phBg,
+                              borderRadius: BorderRadius.circular(100.0),
+                            ),
+                            child: Text('สังเกตมาแล้ว ${_hm(m)}',
+                                style: _t(12.0, color: _ink2)),
+                          );
+                        },
+                      ),
+                    ]),
+                    const SizedBox(height: 6.0),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 48.0),
+                      child: Text(place ?? 'ยังไม่ระบุสถานที่',
+                          style: _t(22.0,
+                              color: place == null ? _ink3 : _inkTitle,
+                              weight: FontWeight.w700,
+                              height: 1.3)),
+                    ),
+                    if (where.isNotEmpty) ...[
+                      const SizedBox(height: 2.0),
+                      Text(where,
+                          style:
+                              _t(14.0, color: _ink2, weight: FontWeight.w600)),
+                    ],
+                  ]),
+            ),
+          ]),
+          // footer ซ้อน: ขาว + เส้น 0.5 ขอบใน 8 (น้อยกว่าขอบหัวข้อ 16)
+          Container(
+            margin: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 8.0),
+            padding: const EdgeInsets.fromLTRB(12.0, 10.0, 12.0, 10.0),
+            decoration: BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.circular(12.0),
+              border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+            ),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: col('Observe', 'เริ่มสังเกตอาการ', start)),
+              const SizedBox(width: 8.0),
+              Expanded(child: col('คำสั่งแพทย์', 'แพทย์ผู้สั่ง', v(o.orderBy))),
+            ]),
+          ),
+        ]),
+      ),
     );
   }
 
@@ -1548,6 +2545,8 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
           onCustom: customEvery,
         );
 
+    // มือถือ: แถวช่องแบบฟอร์มมือถือ (การ์ดขาวใบเดียว _phGroup) แทนแถวในการ์ดซ้อน
+    if (_ptPhone) return _phFieldBox(label, everyTh(every), pickEvery);
     return _procRow(label, everyTh(every), first: first, onTap: pickEvery);
   }
 
@@ -1601,6 +2600,19 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
     Widget pickRow(String label, String? value, int step) =>
         _procRow(label, value,
             placeholder: 'เลือก$label', onTap: () => pickFlow(step));
+    // มือถือ (mobile principle): hero เป็นหัวหน้าแล้ว ไม่มีการ์ดหัวข้อ/ภาพเตียงซ้ำ ไม่ซ้อนการ์ด
+    // ทุกช่องในการ์ดขาวใบเดียว คั่นเส้นบาง (แบบหน้าเพิ่มหัตถการ) · เวลาเริ่มว่าง = ทันที
+    if (_ptPhone) {
+      return _phGroup([
+        _phFieldBox('เริ่มสังเกตอาการ', d.at == null ? null : hm(d.at!),
+            () => pickDt('เริ่มสังเกตอาการ', d.at, (v) => d.at = v),
+            hint: 'ทันที'),
+        _phFieldBox('สถานที่', d.place, () => pickFlow(0)),
+        _phFieldBox('ห้อง', d.room, () => pickFlow(1)),
+        _phFieldBox('เตียง', d.bed, () => pickFlow(2)),
+        _phFieldBox('แพทย์ผู้สั่ง', d.orderBy, () => pickFlow(3)),
+      ]);
+    }
     return // ข้อมูลการ Observe: การ์ดซ้อน (ขาว ขอบ 0.5) ไม่มีหัวข้อ · แตะแถว = เลือกค่า
         Container(
       // ล่างเท่าระยะข้าง 8 (การ์ดซ้อนในการ์ด)
@@ -1628,6 +2640,110 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
         ),
       ]),
     );
+  }
+
+  /// มือถือ: อยู่ในหน้ากรอกของขั้นสังเกตอาการ (พยาบาล พ้นหน้าแนะนำ)
+  bool get _obsPhoneOn =>
+      _ptPhone &&
+      _wfReady &&
+      _uiIdx > 0 &&
+      ErSession.instance.role == ErRole.nurse &&
+      _speechStep < _steps.length &&
+      _steps[_speechStep].$2 == 'สังเกตอาการ';
+
+  /// ช่วงของ flow ตอนนี้ (ตรรกะเดียวกับ phase ใน _obsFlow) · กดเริ่มกรอกแล้วยังไม่ build = หน้าแรกของเมนูย่อย
+  String get _obsPhaseNow {
+    if (_obsRailGo.value case final k? when k >= 10) {
+      return k == 11 ? 'end' : 'start';
+    }
+    final d = _obsDraftOf(_caseP());
+    return d.actIdx != null
+        ? 'act'
+        : d.reviewing
+            ? 'review'
+            : d.ending
+                ? 'end'
+                : d.composing
+                    ? 'round'
+                    : 'start';
+  }
+
+  /// มือถือ: ชื่อ + คำบรรยายบน hero ตามหน้าของ flow (hero = หัวหน้า ไม่มีหัวการ์ดซ้ำใต้ hero)
+  (String, String)? get _obsPhoneHero {
+    if (!_obsPhoneOn) return null;
+    const fill = 'กรุณากรอกข้อมูลให้ครบถ้วนถูกต้อง';
+    final p = _caseP();
+    final d = _obsDraftOf(p);
+    final ok = d.ending
+        ? (_ndxStore[p.hn] ?? const <_Ndx>[]).isNotEmpty
+        : d.plan.isNotEmpty;
+    return switch (_obsPhaseNow) {
+      'round' => ('กิจกรรมพยาบาล', fill),
+      'review' => (
+          'สรุปก่อนบันทึก',
+          ok ? 'แตะรายการเพื่อแก้' : 'ยังขาด 1 ช่อง แตะรายการเพื่อกรอก'
+        ),
+      'end' => ('วินิจฉัยทางการพยาบาล', fill),
+      _ => ('ข้อมูลการรับเข้า', 'เวลาเริ่ม ที่สังเกตอาการ และแพทย์ผู้สั่ง'),
+    };
+  }
+
+  /// มือถือ: หน้าย่อยซ้อน (หน้ากิจกรรม · หน้าข้อวินิจฉัย) = แถบบน กลับ + ชื่อ ไม่มี hero/breadcrumb
+  (String, VoidCallback)? get _obsPhoneNest {
+    if (!_obsPhoneOn) return null;
+    final p = _caseP();
+    final d = _obsDraftOf(p);
+    final ph = _obsPhaseNow;
+    void back() => _obsNestBack?.call();
+    if (ph == 'act' && d.actIdx! < d.plan.length) {
+      return (d.plan[d.actIdx!].name, back);
+    }
+    if (ph == 'end' &&
+        _ndxOpen != null &&
+        (_ndxStore[p.hn] ?? const <_Ndx>[]).any((n) => n.dx == _ndxOpen)) {
+      return (_ndxOpen!, back);
+    }
+    return null;
+  }
+
+  /// มือถือ: จุดบอกหน้าเหนือปุ่มล่าง = หน้าของ flow นี้ (ชื่อ, กรอกครบ) + หน้าที่อยู่ · แทน stepper บน
+  (List<(String, bool)>, int)? get _obsPhoneDots {
+    if (!_obsPhoneOn) return null;
+    final p = _caseP();
+    final d = _obsDraftOf(p);
+    final ph = _obsPhaseNow;
+    if (ph == 'end' || (ph == 'review' && d.ending)) {
+      final ndx = (_ndxStore[p.hn] ?? const <_Ndx>[]).isNotEmpty;
+      return (
+        [for (final n in _obsEndPages) (n, ndx), ('สรุปก่อนบันทึก', ndx)],
+        ph == 'review' ? _obsEndPages.length : d.endPg,
+      );
+    }
+    return (
+      [
+        (_obsPages[0], d.started),
+        (_obsPages[1], d.plan.isNotEmpty),
+        ('สรุปก่อนบันทึก', d.started && d.plan.isNotEmpty),
+      ],
+      switch (ph) { 'round' || 'act' => 1, 'review' => 2, _ => 0 },
+    );
+  }
+
+  /// มือถือ: หน้ากิจกรรมพยาบาลที่มีรายการแล้ว = ปุ่มเพิ่มกิจกรรมค้างบนใต้ hero (แบบหัตถการ)
+  List<(IconData, String, VoidCallback)>? get _obsPhonePills {
+    if (!_obsPhoneOn) return null;
+    final ph = _obsPhaseNow;
+    // พยาบาลวินิจฉัย หน้ารายการที่มีข้อแล้ว: ปุ่มเพิ่มข้อวินิจฉัยใหม่ค้างบน (แบบกิจกรรมพยาบาล)
+    if (ph == 'end') {
+      if (_obsPhoneNest != null) return null;
+      if ((_ndxStore[_caseP().hn] ?? const <_Ndx>[]).isEmpty) return null;
+      return [
+        (Icons.add_rounded, 'เพิ่มข้อวินิจฉัยใหม่', () => _ndxAddNew?.call())
+      ];
+    }
+    if (ph != 'round') return null;
+    if (_obsDraftOf(_caseP()).plan.isEmpty) return null;
+    return [(Icons.add_rounded, 'เพิ่มกิจกรรมใหม่', () => _obsAddNew?.call())];
   }
 
   /// ขั้น Observe ในแผง workflow: หน้าละหมวดแบบฟอร์มอุบัติเหตุ (stepper + การ์ดแบบเมนูแพทย์)
@@ -1763,6 +2879,8 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
         });
     // เปิดกิจกรรม = แท็บซ้ายเปิด Observe แฟ้มสังเกตอาการ แล้วเลื่อนการ์ดกิจกรรมนี้ขึ้นมา
     void openActFocus(int i) {
+      // เปิดจากในขั้นเอง (รายการ/เพิ่มใหม่) = บันทึกแล้วกลับรายการตามปกติ
+      _obsFromCard = false;
       openAct(i);
       final name = d.plan[i].name;
       WidgetsBinding.instance
@@ -1802,8 +2920,10 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
       d.openReq = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && i < d.plan.length && d.actIdx != i) {
+          final fromCard = _ptPhone && _obsFromCard;
           vsRestore();
           openActFocus(i);
+          _obsFromCard = fromCard;
         }
       });
     }
@@ -1920,6 +3040,11 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
         d.actIdx = null;
       });
       _obsSave(p, quiet: true);
+      // มาจากการ์ดหน้า Observe: ปิด workflow กลับหน้านั้น (การ์ดยังกาง เห็นรอบที่เพิ่งบันทึก)
+      if (_obsFromCard && _ptPhone) {
+        _obsFromCard = false;
+        _closeSpeech();
+      }
     }
 
     // ---- กิจกรรมทางพยาบาล (บันทึกรอบ): checklist ต่อจากรอบก่อน · แตะ = ทำแล้ว (ลงเวลาให้)
@@ -1946,32 +3071,76 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
         );
 
     // ---- รายการกิจกรรม: ปุ่มเพิ่มกิจกรรมใหม่ + แถวกิจกรรม (วงแหวน ชื่อ สถานะ ›)
-    Widget roundPage() => gap(_dxCard(
-          'กิจกรรมทางพยาบาล',
-          'กิจกรรมที่ติดตามเป็นรอบ และผลการสังเกตแต่ละครั้ง',
-          // ภาพหัวการ์ด: พยาบาลดูแลผู้ป่วย (ไม่มีพื้นหลัง) ขอบล่างจาง
-          Padding(
-            padding: const EdgeInsets.fromLTRB(40.0, 8.0, 12.0, 10.0),
-            child: _dxArtFade(Image.asset('assets/images/er_ov_resus_fig.png',
-                fit: BoxFit.contain,
-                alignment: Alignment.topRight,
-                filterQuality: FilterQuality.medium)),
-          ),
-          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            _dxTiles([(Icons.edit_note_rounded, 'เพิ่มกิจกรรมใหม่', pickNew)]),
-            for (final (i, a) in d.plan.indexed)
-              _gListRow(
-                first: i == 0,
-                inset: 8.0,
-                lead: ring(a),
-                title: a.name,
-                sub: _obsActStatus(a),
-                onTap: () => openActFocus(i),
-                trail: const Icon(Icons.chevron_right_rounded,
-                    size: 22.0, color: _ink3),
+    // มือถือ (mobile principle): ไม่ซ้อนการ์ด · ว่าง = หน้าว่างกลางมีปุ่มเพิ่ม (แบบหัตถการ)
+    // มีรายการ = หัวข้อบนพื้นหน้า + การ์ดขาวใบเดียวของรายการ · ปุ่มเพิ่มค้างบน (_obsPhonePills)
+    Widget roundPhone() => d.plan.isEmpty
+        ? Padding(
+            padding: const EdgeInsets.only(top: 12.0),
+            child: _ptEmptyStep(
+              title: 'กิจกรรมทางพยาบาล',
+              sub: 'กิจกรรมที่ติดตามเป็นรอบ และผลการสังเกตแต่ละครั้ง',
+              primary: (Icons.add_rounded, 'เพิ่มกิจกรรมใหม่', pickNew),
+            ),
+          )
+        : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 8.0),
+              child: Text('กิจกรรมทางพยาบาล',
+                  style: _t(16.0, color: _inkTitle, weight: FontWeight.w700)),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8.0),
+              decoration: BoxDecoration(
+                color: _panel,
+                borderRadius: BorderRadius.circular(16.0),
               ),
-          ]),
-        ));
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (i, a) in d.plan.indexed)
+                      _gListRow(
+                        first: i == 0,
+                        inset: 8.0,
+                        lead: ring(a),
+                        title: a.name,
+                        sub: _obsActStatus(a),
+                        onTap: () => openActFocus(i),
+                        trail: const Icon(Icons.chevron_right_rounded,
+                            size: 22.0, color: _ink3),
+                      ),
+                  ]),
+            ),
+          ]);
+
+    Widget roundPage() => _ptPhone
+        ? roundPhone()
+        : gap(_dxCard(
+            'กิจกรรมทางพยาบาล',
+            'กิจกรรมที่ติดตามเป็นรอบ และผลการสังเกตแต่ละครั้ง',
+            // ภาพหัวการ์ด: พยาบาลดูแลผู้ป่วย (ไม่มีพื้นหลัง) ขอบล่างจาง
+            Padding(
+              padding: const EdgeInsets.fromLTRB(40.0, 8.0, 12.0, 10.0),
+              child: _dxArtFade(Image.asset('assets/images/er_ov_resus_fig.png',
+                  fit: BoxFit.contain,
+                  alignment: Alignment.topRight,
+                  filterQuality: FilterQuality.medium)),
+            ),
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _dxTiles(
+                  [(Icons.edit_note_rounded, 'เพิ่มกิจกรรมใหม่', pickNew)]),
+              for (final (i, a) in d.plan.indexed)
+                _gListRow(
+                  first: i == 0,
+                  inset: 8.0,
+                  lead: ring(a),
+                  title: a.name,
+                  sub: _obsActStatus(a),
+                  onTap: () => openActFocus(i),
+                  trail: const Icon(Icons.chevron_right_rounded,
+                      size: 22.0, color: _ink3),
+                ),
+            ]),
+          ));
 
     // ---- หน้ากิจกรรม: บันทึกครั้งนี้ (เวลาที่ทำ + ผล) · ตั้งค่าการสังเกตอาการ
     Widget actPage() {
@@ -2014,86 +3183,183 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
         });
       }
 
+      // V/S Pain score Neuro sign = การ์ดเดียวกับหน้าคัดกรอง (ไม่มีหัว วางในแผงแคบ)
+      Widget triCard() => Builder(builder: (_) {
+            final flat = _qFlat;
+            final noKeys = _qNoKeys;
+            _qNoKeys = true;
+            _qCardNarrow = true;
+            _qFlat = true;
+            _qVsPlain = true;
+            final card = switch (a.formName) {
+              'Pain score' => _triPainCard((_, __) => const SizedBox.shrink()),
+              'Neuro sign' => _triNeuroCard(),
+              _ => _triAssessCards().first,
+            };
+            _qVsPlain = false;
+            _qFlat = flat;
+            _qCardNarrow = false;
+            _qNoKeys = noKeys;
+            // บันทึกใหม่ = วิดเจ็ตใหม่ (แถบ Pain ไม่ค้างตำแหน่งของครั้งก่อน)
+            return KeyedSubtree(
+                key: ValueKey('obs-rec-${d.actIdx}-${a.recs.length}'),
+                child: card);
+          });
+
+      Future<void> pickRecAt() async {
+        final v =
+            await _obsPickTime(d.recAt ?? TimeOfDay.now(), title: 'เวลาที่ทำ');
+        if (v != null && mounted) ss(() => d.recAt = v);
+      }
+
+      // แบบฟอร์มบันทึกผล: ชุดสำเร็จรูปของ Form Builder · ไม่ใช้ = พิมพ์ผลอย่างเดียว
+      Future<void> pickForm() => _obsPickSheet(
+            title: 'แบบฟอร์มบันทึกผล',
+            sub: a.name,
+            groups: [
+              (
+                null,
+                [
+                  ('', 'ไม่ใช้แบบฟอร์ม', ''),
+                  for (final x in _obsFormPresets) (x.$1, x.$1, x.$1),
+                ]
+              )
+            ],
+            initial: a.formName,
+            current: a.formName,
+            cta: 'ใช้แบบฟอร์มนี้',
+            // เปลี่ยนแบบฟอร์ม = ช่องกรอกเปลี่ยนทั้งชุด ค่าที่กรอกครั้งนี้หาย → ถามก่อน
+            onPick: (o) async {
+              if (o == a.formName) return;
+              String nm(String f) => f.isEmpty ? 'พิมพ์ผลอย่างเดียว' : f;
+              if (!await _wfTextConfirmDelete(nm(o),
+                      heading: 'เปลี่ยนแบบฟอร์มเป็น ${nm(o)}?',
+                      sub: 'ช่องกรอกจะเปลี่ยนจาก ${nm(a.formName)} '
+                          'และค่าที่กรอกไว้ในครั้งนี้จะหายไป '
+                          'บันทึกครั้งก่อน ๆ ยังอยู่ครบ',
+                      action: 'เปลี่ยน',
+                      icon: Icons.swap_horiz_rounded) ||
+                  !mounted) {
+                return;
+              }
+              ss(() {
+                final x = _obsFormPresets.where((x) => x.$1 == o).firstOrNull;
+                a
+                  ..formName = x?.$1 ?? ''
+                  ..form = x?.$3() ?? [];
+                d.recVals.clear();
+                d.recNote.clear();
+                // ค่าที่ยืมจากหน้าคัดกรอง: คืนก่อน แล้วยืมใหม่แบบว่าง (ไม่ค้างค่าของฟอร์มเดิม)
+                vsRestore();
+                if (triForms.contains(a.formName)) vsTake();
+              });
+            },
+          );
+
+      Future<void> editRounds() => _soNumSheet(
+          title: 'จำนวนรอบการสังเกตอาการ',
+          unit: 'รอบ',
+          max: 48.0,
+          initial: '${a.rounds}',
+          onDone: (v) {
+            final n = int.tryParse(v);
+            if (n != null && n > 0) ss(() => a.rounds = n);
+          });
+
+      // ลบกิจกรรม: ปุ่ม tonal แดงจาง เต็มกว้าง (แบบหน้าแก้หัตถการ)
+      final delBtn = TextButton.icon(
+        onPressed: remove,
+        style: TextButton.styleFrom(
+          foregroundColor: _red,
+          backgroundColor: _red.withValues(alpha: 0.08),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.0)),
+          minimumSize: const Size(0.0, 48.0),
+        ),
+        icon: const Icon(Icons.delete_outline_rounded, size: 20.0),
+        label: Text('ลบกิจกรรมนี้',
+            style: _t(14.0, color: _red, weight: FontWeight.w600)),
+      );
+
       // แถวตั้งค่าของกิจกรรม (ใช้ทั้งตอนกาง และเป็นภาพเบลอตอนหุบ)
       final settings =
           Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _procRow('ชื่อกิจกรรม', a.name, first: true, onTap: editName),
         // แบบฟอร์มบันทึกผล: ชุดสำเร็จรูปของ Form Builder · ไม่ใช้ = พิมพ์ผลอย่างเดียว
         _procRow('แบบฟอร์ม', a.formName.isEmpty ? null : a.formName,
-            placeholder: 'พิมพ์ผลอย่างเดียว',
-            onTap: () => _obsPickSheet(
-                  title: 'แบบฟอร์มบันทึกผล',
-                  sub: a.name,
-                  groups: [
-                    (
-                      null,
-                      [
-                        ('', 'ไม่ใช้แบบฟอร์ม', ''),
-                        for (final x in _obsFormPresets) (x.$1, x.$1, x.$1),
-                      ]
-                    )
-                  ],
-                  initial: a.formName,
-                  current: a.formName,
-                  cta: 'ใช้แบบฟอร์มนี้',
-                  // เปลี่ยนแบบฟอร์ม = ช่องกรอกเปลี่ยนทั้งชุด ค่าที่กรอกครั้งนี้หาย → ถามก่อน
-                  onPick: (o) async {
-                    if (o == a.formName) return;
-                    String nm(String f) => f.isEmpty ? 'พิมพ์ผลอย่างเดียว' : f;
-                    if (!await _wfTextConfirmDelete(nm(o),
-                            heading: 'เปลี่ยนแบบฟอร์มเป็น ${nm(o)}?',
-                            sub: 'ช่องกรอกจะเปลี่ยนจาก ${nm(a.formName)} '
-                                'และค่าที่กรอกไว้ในครั้งนี้จะหายไป '
-                                'บันทึกครั้งก่อน ๆ ยังอยู่ครบ',
-                            action: 'เปลี่ยน',
-                            icon: Icons.swap_horiz_rounded) ||
-                        !mounted) {
-                      return;
-                    }
-                    ss(() {
-                      final x =
-                          _obsFormPresets.where((x) => x.$1 == o).firstOrNull;
-                      a
-                        ..formName = x?.$1 ?? ''
-                        ..form = x?.$3() ?? [];
-                      d.recVals.clear();
-                      d.recNote.clear();
-                      // ค่าที่ยืมจากหน้าคัดกรอง: คืนก่อน แล้วยืมใหม่แบบว่าง (ไม่ค้างค่าของฟอร์มเดิม)
-                      vsRestore();
-                      if (triForms.contains(a.formName)) vsTake();
-                    });
-                  },
-                )),
+            placeholder: 'พิมพ์ผลอย่างเดียว', onTap: pickForm),
         _obsEveryRow(a.every, (m) => a.every = m, label: 'ระยะห่าง'),
-        _procRow('จำนวนรอบ', '${a.rounds} รอบ',
-            onTap: () => _soNumSheet(
-                title: 'จำนวนรอบการสังเกตอาการ',
-                unit: 'รอบ',
-                max: 48.0,
-                initial: '${a.rounds}',
-                onDone: (v) {
-                  final n = int.tryParse(v);
-                  if (n != null && n > 0) ss(() => a.rounds = n);
-                })),
+        _procRow('จำนวนรอบ', '${a.rounds} รอบ', onTap: editRounds),
         _procRow('หมายเหตุ', a.note.isEmpty ? null : a.note,
             placeholder: 'เพิ่มหมายเหตุ', valueLines: 1, onTap: editNote),
         const SizedBox(height: 8.0),
-        // ลบกิจกรรม: ปุ่ม tonal แดงจาง เต็มกว้าง (แบบหน้าแก้หัตถการ)
-        TextButton.icon(
-          onPressed: remove,
-          style: TextButton.styleFrom(
-            foregroundColor: _red,
-            backgroundColor: _red.withValues(alpha: 0.08),
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16.0)),
-            minimumSize: const Size(0.0, 48.0),
-          ),
-          icon: const Icon(Icons.delete_outline_rounded, size: 20.0),
-          label: Text('ลบกิจกรรมนี้',
-              style: _t(14.0, color: _red, weight: FontWeight.w600)),
-        ),
+        delBtn,
         const SizedBox(height: 8.0),
       ]);
+
+      // มือถือ (mobile principle): หน้าย่อยซ้อน = แถบบน กลับ + ชื่อกิจกรรม (ไม่มี hero/การ์ดหัวข้อ)
+      // หัวข้อบนพื้นหน้า + การ์ดขาวใบเดียวต่อหัวข้อ · ผล = แผ่นพิมพ์ติดคีย์บอร์ด (ไม่พิมพ์ในหน้า)
+      if (_ptPhone) {
+        Widget title(String t) => Padding(
+              padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 8.0),
+              child: Text(t,
+                  style: _t(16.0, color: _inkTitle, weight: FontWeight.w700)),
+            );
+        final rec = d.recNote.text.trim();
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              title('บันทึกครั้งนี้'),
+              _phGroup([
+                _phFieldBox('เวลาที่ทำ', d.recAt == null ? null : hmT(d.recAt!),
+                    pickRecAt,
+                    hint: 'เลือกเวลา'),
+                if (triForms.contains(a.formName))
+                  ColoredBox(
+                    color: _panel,
+                    // V/S = แถวแบบฟอร์มมือถือของตัวเอง (ไม่เว้นขอบ) · Pain/Neuro = เว้น 12
+                    child: Padding(
+                      padding: a.formName == 'สัญญาณชีพ'
+                          ? EdgeInsets.zero
+                          : const EdgeInsets.all(12.0),
+                      child: triCard(),
+                    ),
+                  )
+                else
+                  for (final (i, f) in a.form.indexed)
+                    ColoredBox(
+                      color: _panel,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12.0),
+                        child: _mFieldView(f, d.recVals, (g) => setState(g),
+                            key: 'obs${d.actIdx}|$i'),
+                      ),
+                    ),
+                _phFieldBox(
+                    a.form.isEmpty ? 'ผลการสังเกตอาการ' : 'รายละเอียดเพิ่มเติม',
+                    rec.isEmpty ? null : rec, () async {
+                  final v =
+                      await _ptQuickInput(d.recNote.text, 'หากมีโปรดระบุ');
+                  if (v != null && mounted) ss(() => d.recNote.text = v.trim());
+                }, hint: 'หากมีโปรดระบุ'),
+              ]),
+              const SizedBox(height: 20.0),
+              title('ตั้งค่าการสังเกตอาการ'),
+              _phGroup([
+                _phFieldBox('ชื่อกิจกรรม', a.name, editName),
+                _phFieldBox('แบบฟอร์ม', a.formName.isEmpty ? null : a.formName,
+                    () => pickForm(),
+                    hint: 'พิมพ์ผลอย่างเดียว'),
+                _obsEveryRow(a.every, (m) => a.every = m, label: 'ระยะห่าง'),
+                _phFieldBox('จำนวนรอบ', '${a.rounds} รอบ', editRounds),
+                _phFieldBox(
+                    'หมายเหตุ', a.note.isEmpty ? null : a.note, editNote,
+                    hint: 'เพิ่มหมายเหตุ'),
+              ]),
+              const SizedBox(height: 16.0),
+              delBtn,
+            ]);
+      }
 
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         gap(_dxCard(
@@ -2103,11 +3369,7 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
           const SizedBox.shrink(),
           Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _procRow('เวลาที่ทำ', d.recAt == null ? null : hmT(d.recAt!),
-                first: true, placeholder: 'เลือกเวลา', onTap: () async {
-              final v = await _obsPickTime(d.recAt ?? TimeOfDay.now(),
-                  title: 'เวลาที่ทำ');
-              if (v != null && mounted) ss(() => d.recAt = v);
-            }),
+                first: true, placeholder: 'เลือกเวลา', onTap: pickRecAt),
             // V/S Pain score Neuro sign = การ์ดเดียวกับหน้าคัดกรอง (ไม่มีหัว วางในแผงแคบ)
             if (triForms.contains(a.formName)) ...[
               Padding(
@@ -2120,28 +3382,7 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
                 padding: a.formName == 'Pain score'
                     ? const EdgeInsets.symmetric(horizontal: 8.0)
                     : EdgeInsets.zero,
-                child: Builder(builder: (_) {
-                  final flat = _qFlat;
-                  final noKeys = _qNoKeys;
-                  _qNoKeys = true;
-                  _qCardNarrow = true;
-                  _qFlat = true;
-                  _qVsPlain = true;
-                  final card = switch (a.formName) {
-                    'Pain score' =>
-                      _triPainCard((_, __) => const SizedBox.shrink()),
-                    'Neuro sign' => _triNeuroCard(),
-                    _ => _triAssessCards().first,
-                  };
-                  _qVsPlain = false;
-                  _qFlat = flat;
-                  _qCardNarrow = false;
-                  _qNoKeys = noKeys;
-                  // บันทึกใหม่ = วิดเจ็ตใหม่ (แถบ Pain ไม่ค้างตำแหน่งของครั้งก่อน)
-                  return KeyedSubtree(
-                      key: ValueKey('obs-rec-${d.actIdx}-${a.recs.length}'),
-                      child: card);
-                }),
+                child: triCard(),
               ),
             ] else
               // ฟอร์มอื่นของ Form Builder: ช่องเดียวกับหน้ารับคำสั่งแพทย์ คั่นด้วยเส้น
@@ -2306,6 +3547,35 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
     Widget reviewPage() {
       Widget row(String k, String? val, VoidCallback go) {
         final ok = (val ?? '').trim().isNotEmpty;
+        // มือถือ: แบบหน้าสรุปของขั้นอื่นบนมือถือ (ช่องละกล่องขาว ห่าง 8 · ชื่อช่องบน ค่าล่าง) · แตะ = กลับไปแก้
+        if (_ptPhone) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8.0),
+            child: InkWell(
+              onTap: go,
+              borderRadius: BorderRadius.circular(12.0),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(14.0, 12.0, 14.0, 12.0),
+                decoration: BoxDecoration(
+                  color: _panel,
+                  borderRadius: BorderRadius.circular(12.0),
+                ),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(k, style: _t(14.0, color: _ink2)),
+                      const SizedBox(height: 6.0),
+                      Text(ok ? val!.trim() : 'ยังไม่ได้กรอก',
+                          style: _t(15.0,
+                                  color: ok ? _inkTitle : _ink3,
+                                  weight: FontWeight.w400,
+                                  height: 1.55)
+                              .copyWith(fontWeight: FontWeight.w400)),
+                    ]),
+              ),
+            ),
+          );
+        }
         return InkWell(
           onTap: go,
           borderRadius: BorderRadius.circular(8.0),
@@ -2348,24 +3618,36 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
         );
       }
 
-      Widget sumCard(String name, List<Widget> rows) => Container(
-            margin: const EdgeInsets.only(bottom: 12.0),
-            padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 8.0),
-            decoration: BoxDecoration(
-              color: _panel,
-              borderRadius: BorderRadius.circular(16.0),
-              border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
-            ),
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(name,
-                      style:
-                          _t(15.0, color: _inkTitle, weight: FontWeight.w600)),
-                  const SizedBox(height: 4.0),
-                  ...rows,
-                ]),
-          );
+      // มือถือ: หัวหมวดบนพื้นหน้า + กล่องขาวของแต่ละช่อง (แบบหน้าสรุปของขั้นอื่นบนมือถือ)
+      Widget sumCard(String name, List<Widget> rows) => _ptPhone
+          ? Padding(
+              padding: const EdgeInsets.only(bottom: 12.0),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(name, style: _t(15.0, color: _inkTitle)),
+                    const SizedBox(height: 10.0),
+                    ...rows,
+                  ]),
+            )
+          : Container(
+              margin: const EdgeInsets.only(bottom: 12.0),
+              padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 8.0),
+              decoration: BoxDecoration(
+                color: _panel,
+                borderRadius: BorderRadius.circular(16.0),
+                border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+              ),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(name,
+                        style: _t(15.0,
+                            color: _inkTitle, weight: FontWeight.w600)),
+                    const SizedBox(height: 4.0),
+                    ...rows,
+                  ]),
+            );
 
       void back(String ph, VoidCallback f) => to(ph, () {
             d.reviewing = false;
@@ -2375,18 +3657,21 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
       void goRound() => back('round', () => d.composing = true);
       final ndx = _ndxStore[p.hn] ?? const <_Ndx>[];
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('สรุปก่อนบันทึก',
-            style: _t(20.0, color: _inkTitle, weight: FontWeight.w700)),
-        const SizedBox(height: 2.0),
-        // ขาด = บอกจำนวนสีกรมท่า (ไม่ใช้แดง) แบบหน้าสรุปของอุบัติเหตุ · ปุ่มหลัก = ไปช่องที่ขาด
-        Text(
-            reviewMiss.isEmpty
-                ? 'ตรวจทานข้อมูล${_obsRailSubs[d.ending ? 1 : 0]} กดย้อนกลับหรือแตะรายการเพื่อแก้'
-                : 'ยังขาด ${reviewMiss.length} ช่อง แตะรายการเพื่อกรอก',
-            style: _t(12.5,
-                color: reviewMiss.isEmpty ? _ink3 : _blue,
-                weight: FontWeight.w500)),
-        const SizedBox(height: 16.0),
+        // มือถือ: ชื่อหน้า + คำบรรยายอยู่บน hero แล้ว (ไม่ซ้ำใต้ hero)
+        if (!_ptPhone) ...[
+          Text('สรุปก่อนบันทึก',
+              style: _t(20.0, color: _inkTitle, weight: FontWeight.w700)),
+          const SizedBox(height: 2.0),
+          // ขาด = บอกจำนวนสีกรมท่า (ไม่ใช้แดง) แบบหน้าสรุปของอุบัติเหตุ · ปุ่มหลัก = ไปช่องที่ขาด
+          Text(
+              reviewMiss.isEmpty
+                  ? 'ตรวจทานข้อมูล${_obsRailSubs[d.ending ? 1 : 0]} กดย้อนกลับหรือแตะรายการเพื่อแก้'
+                  : 'ยังขาด ${reviewMiss.length} ช่อง แตะรายการเพื่อกรอก',
+              style: _t(12.5,
+                  color: reviewMiss.isEmpty ? _ink3 : _blue,
+                  weight: FontWeight.w500)),
+          const SizedBox(height: 16.0),
+        ],
         if (!d.ending) ...[
           sumCard('ข้อมูลการรับเข้า', [
             row('เริ่มสังเกตอาการ', d.at == null ? null : hm(d.at!), goStart),
@@ -2430,30 +3715,32 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
     Widget endPage() => _ndxSection(p);
 
     // ---- รับเข้า: ภาพเตียง + การ์ดซ้อนข้อมูลรับเข้า (ใช้ร่วมกับ _obsAdmitCard)
-    Widget startPage() => gap(_dxCard(
-          'ข้อมูลการรับเข้า',
-          'เวลาเริ่ม ที่สังเกตอาการ และแพทย์ผู้สั่ง',
-          // ภาพหัวการ์ด: เตียงทั้งคัน (Figma 565:55) ตัดเฉพาะพื้นที่โปร่งใส · ขอบล่างจาง
-          Padding(
-            padding: const EdgeInsets.fromLTRB(34.0, 14.0, 16.0, 22.0),
-            child: _dxArtFade(FittedBox(
-              fit: BoxFit.contain,
-              alignment: Alignment.topRight,
-              child: ClipRect(
-                child: Align(
-                  alignment: const Alignment(0.08, 0.53),
-                  widthFactor: 0.87,
-                  heightFactor: 0.62,
-                  child: Image.asset('assets/images/er_obs_bed.png',
-                      width: 1024.0,
-                      height: 1024.0,
-                      filterQuality: FilterQuality.medium),
+    Widget startPage() => _ptPhone
+        ? _obsAdmitCard()
+        : gap(_dxCard(
+            'ข้อมูลการรับเข้า',
+            'เวลาเริ่ม ที่สังเกตอาการ และแพทย์ผู้สั่ง',
+            // ภาพหัวการ์ด: เตียงทั้งคัน (Figma 565:55) ตัดเฉพาะพื้นที่โปร่งใส · ขอบล่างจาง
+            Padding(
+              padding: const EdgeInsets.fromLTRB(34.0, 14.0, 16.0, 22.0),
+              child: _dxArtFade(FittedBox(
+                fit: BoxFit.contain,
+                alignment: Alignment.topRight,
+                child: ClipRect(
+                  child: Align(
+                    alignment: const Alignment(0.08, 0.53),
+                    widthFactor: 0.87,
+                    heightFactor: 0.62,
+                    child: Image.asset('assets/images/er_obs_bed.png',
+                        width: 1024.0,
+                        height: 1024.0,
+                        filterQuality: FilterQuality.medium),
+                  ),
                 ),
-              ),
-            )),
-          ),
-          _obsAdmitCard(),
-        ));
+              )),
+            ),
+            _obsAdmitCard(),
+          ));
 
     final content = switch (phase) {
       'start' => startPage(),
@@ -2472,6 +3759,13 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
         _ndxOpen != null &&
         (_ndxStore[p.hn] ?? const <_Ndx>[]).any((n) => n.dx == _ndxOpen);
     void ndxBack() {
+      // มาจากการ์ดแท็บวินิจฉัยหน้า Observe (มือถือ): กลับ/บันทึก = ปิด workflow กลับหน้านั้น
+      if (_obsFromCard && _ptPhone) {
+        _obsFromCard = false;
+        setState(() => _ndxOpen = null);
+        _closeSpeech();
+        return;
+      }
       HapticFeedback.selectionClick();
       _hxStepAcc = 0.0;
       _hxStepHidden.value = false;
@@ -2494,6 +3788,26 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
         _ndxOpen = null;
       });
     }
+
+    // แตะ stepper / จุดบอกหน้า (มือถือ): ไปหน้านั้นของเมนูย่อยสังเกตอาการ · สรุปผล
+    void stepGo(int i) => to(['start', 'round', 'review'][i], () {
+          if (i > 0) {
+            d.at ??= DateTime.now();
+            d.started = true;
+          }
+          d.composing = i == 1;
+          d.reviewing = i == 2;
+          d.actIdx = null;
+          d.ending = false;
+        });
+    void endStepGo(int i) => i == _obsEndPages.length
+        ? to('review', () => d.reviewing = true)
+        : phase == 'review'
+            ? to('end', () {
+                d.reviewing = false;
+                d.endPg = i;
+              })
+            : endTo(i);
 
     // แสดงผลวิเคราะห์ AI อยู่ (แบบ AI ช่วยวินิจฉัย): footer = บันทึกลงข้อวินิจฉัย (เลือกผลก่อนจึงกดได้)
     // ย้อนกลับ = ปิดผลวิเคราะห์ กลับเป็นแบบฟอร์ม
@@ -2548,6 +3862,12 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
                 // สรุป = กลับหน้าสุดท้ายของเมนูย่อย
                 'review' =>
                   to(d.ending ? 'end' : 'round', () => d.reviewing = false),
+                // มาจากการ์ดหน้า Observe (มือถือ): กลับ = ปิด workflow กลับหน้านั้น
+                'act' when _obsFromCard && _ptPhone => () {
+                    _obsFromCard = false;
+                    to('round', () => d.actIdx = null);
+                    _closeSpeech();
+                  }(),
                 'act' => to('round', () => d.actIdx = null),
                 'end' when d.endPg > 0 => endTo(d.endPg - 1),
                 // หน้าแรกของเมนูย่อยสรุปผล = กลับหน้าแนะนำของสรุปผล (กฎทุกเมนู)
@@ -2559,6 +3879,11 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
                 _ => setState(() => _uiIdx = 0),
               };
 
+    // มือถือ: จุดบอกหน้า · ปุ่มกลับบนแถบหน้าย่อยซ้อน · ปุ่มเพิ่มกิจกรรมค้างบน (อยู่ใน portrait_shell)
+    _obsDotGo = d.ending ? endStepGo : stepGo;
+    _obsNestBack = back;
+    _obsAddNew = pickNew;
+
     // หน้าพิมพ์ข้อความในแผง (_ftOpen inWorkflow): ทับเนื้อหาของขั้นนี้
     _wfTextRebuild = () {
       if (mounted) setState(() {});
@@ -2568,83 +3893,69 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
 
     // หน้ากิจกรรม = breadcrumb แทน stepper (กิจกรรมพยาบาล / ชื่อกิจกรรม) แตะชื่อแม่ = กลับรายการ
     final body = Column(children: [
-      if (phase == 'act')
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20.0, 10.0, 16.0, 6.0),
-          child: Row(children: [
-            _CrumbPrev('กิจกรรมพยาบาล', onTap: back),
-            const _CrumbSep(),
-            Expanded(
-              child: Text(d.plan[d.actIdx!].name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: _t(14.0, color: _inkTitle, weight: FontWeight.w600)),
-            ),
-          ]),
-        )
-      // หน้าข้อวินิจฉัย: วินิจฉัย / ชื่อข้อ (แตะชื่อแม่ = กลับรายการ)
-      else if (ndxOn)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20.0, 10.0, 16.0, 6.0),
-          child: Row(children: [
-            _CrumbPrev('วินิจฉัย', onTap: ndxBack),
-            const _CrumbSep(),
-            Expanded(
-              child: Text(_ndxOpen!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: _t(14.0, color: _inkTitle, weight: FontWeight.w600)),
-            ),
-          ]),
-        )
-      // สรุปผล = เมนูย่อยแยกในราง มี stepper ของตัวเอง (ผล · หมายเหตุ · วินิจฉัย)
-      else if (d.ending)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12.0),
-          child: _hxStepper(
-            [
-              for (final (i, n) in _obsEndPages.indexed)
-                (n, [(_ndxStore[p.hn] ?? const <_Ndx>[]).isNotEmpty][i]),
-              // ท้าย stepper = สรุป · เมนูย่อยนี้มีหน้าเดียว: แสดงสรุปเป็นจุดจริง
-              // (ชื่อ 'สรุป' = stepper ซ่อนเป็นปลายเส้น เหลือจุดเดียวโดด ๆ)
-              (
-                'สรุปก่อนบันทึก',
-                (_ndxStore[p.hn] ?? const <_Ndx>[]).isNotEmpty
+      // มือถือ: ไม่มี stepper บน (จุดบอกหน้าเหนือปุ่มล่าง) · หน้าย่อยซ้อน = แถบบนของ hero แทน breadcrumb
+      if (!_ptPhone)
+        if (phase == 'act')
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20.0, 10.0, 16.0, 6.0),
+            child: Row(children: [
+              _CrumbPrev('กิจกรรมพยาบาล', onTap: back),
+              const _CrumbSep(),
+              Expanded(
+                child: Text(d.plan[d.actIdx!].name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _t(14.0, color: _inkTitle, weight: FontWeight.w600)),
               ),
-            ],
-            phase == 'review' ? _obsEndPages.length : d.endPg,
-            onTap: (i) => i == _obsEndPages.length
-                ? to('review', () => d.reviewing = true)
-                : phase == 'review'
-                    ? to('end', () {
-                        d.reviewing = false;
-                        d.endPg = i;
-                      })
-                    : endTo(i),
+            ]),
+          )
+        // หน้าข้อวินิจฉัย: วินิจฉัย / ชื่อข้อ (แตะชื่อแม่ = กลับรายการ)
+        else if (ndxOn)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20.0, 10.0, 16.0, 6.0),
+            child: Row(children: [
+              _CrumbPrev('วินิจฉัย', onTap: ndxBack),
+              const _CrumbSep(),
+              Expanded(
+                child: Text(_ndxOpen!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _t(14.0, color: _inkTitle, weight: FontWeight.w600)),
+              ),
+            ]),
+          )
+        // สรุปผล = เมนูย่อยแยกในราง มี stepper ของตัวเอง (ผล · หมายเหตุ · วินิจฉัย)
+        else if (d.ending)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12.0),
+            child: _hxStepper(
+              [
+                for (final (i, n) in _obsEndPages.indexed)
+                  (n, [(_ndxStore[p.hn] ?? const <_Ndx>[]).isNotEmpty][i]),
+                // ท้าย stepper = สรุป · เมนูย่อยนี้มีหน้าเดียว: แสดงสรุปเป็นจุดจริง
+                // (ชื่อ 'สรุป' = stepper ซ่อนเป็นปลายเส้น เหลือจุดเดียวโดด ๆ)
+                (
+                  'สรุปก่อนบันทึก',
+                  (_ndxStore[p.hn] ?? const <_Ndx>[]).isNotEmpty
+                ),
+              ],
+              phase == 'review' ? _obsEndPages.length : d.endPg,
+              onTap: endStepGo,
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12.0),
+            child: _hxStepper(
+              [
+                for (final (i, n) in _obsPages.indexed)
+                  (n, [d.started, d.plan.isNotEmpty][i]),
+                ('สรุป', d.started && d.plan.isNotEmpty),
+              ],
+              switch (phase) { 'round' => 1, 'review' => 2, _ => 0 },
+              onTap: stepGo,
+            ),
           ),
-        )
-      else
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12.0),
-          child: _hxStepper(
-            [
-              for (final (i, n) in _obsPages.indexed)
-                (n, [d.started, d.plan.isNotEmpty][i]),
-              ('สรุป', d.started && d.plan.isNotEmpty),
-            ],
-            switch (phase) { 'round' => 1, 'review' => 2, _ => 0 },
-            onTap: (i) => to(['start', 'round', 'review'][i], () {
-              if (i > 0) {
-                d.at ??= DateTime.now();
-                d.started = true;
-              }
-              d.composing = i == 1;
-              d.reviewing = i == 2;
-              d.actIdx = null;
-              d.ending = false;
-            }),
-          ),
-        ),
       Expanded(
         child: _hxScrollHide(_wfFadePage(
           ClipRect(
@@ -2674,7 +3985,11 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
               // key ตามหน้า: เปลี่ยนหน้า = เริ่มบนสุดเสมอ
               child: ListView(
                 key: ValueKey('obs-page-$phase${d.endPg}$ndxOn'),
-                padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 96.0),
+                // มือถือ: ใต้ hero เว้น 16 เท่าทุกหน้า · ท้ายเว้นพ้นจุดบอกหน้า + footer
+                padding: _ptPhone
+                    ? const EdgeInsets.fromLTRB(
+                        16.0, 16.0, 16.0, _wfFootH + 48.0)
+                    : const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 96.0),
                 children: [content],
               ),
             ),
@@ -2683,7 +3998,15 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
             key: _wfBtnKey,
             padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 16.0),
             child: Row(children: [
-              _wfFootBack(back),
+              // มือถือ: ไม่ซ้ำกับปุ่มบนแถบหัว (กฎเดียวกับหน้ากรอกอื่น ผู้ใช้ 2026-12-15 "footer button มันซ้ำซ้อน")
+              // หน้าแรกของเมนูย่อย (รับเข้า · วินิจฉัย) = ออกด้วย × บน hero · หน้าย่อยซ้อน = แถบบนมีปุ่มกลับ
+              _wfFootBack(_ptPhone &&
+                      (phase == 'act' ||
+                          ndxOn ||
+                          phase == 'start' ||
+                          (phase == 'end' && d.endPg == 0))
+                  ? null
+                  : back),
               if (main != null) Expanded(child: main) else const Spacer(),
             ]),
           ),
@@ -3316,7 +4639,8 @@ extension _TabsPhaseObserveNdxPart on _ErFlowHomeWidgetState {
     }
 
     // ปุ่ม AI ชุดเดียวกับในหน้าพิมพ์: ขอบไล่สี AI · ✦ + ชื่อ · กำลังวิเคราะห์ = ไอคอนแหล่งข้อมูลวนเด้ง
-    Widget aiBtn(String dx) {
+    // compact = ชิปเล็กท้ายแถวหัวข้อ (มือถือ: ข้างหัวข้อแผนการพยาบาลที่ AI ช่วยเติม)
+    Widget aiBtn(String dx, {bool compact = false}) {
       final k = '${p.hn}|$dx';
       final busy = _ndxAiBusy.contains(k);
       // มีผลวิเคราะห์แสดงอยู่ = ปิดปุ่ม (ออกด้วย ← ใน footer แบบ AI ช่วยวินิจฉัย)
@@ -3339,8 +4663,11 @@ extension _TabsPhaseObserveNdxPart on _ErFlowHomeWidgetState {
                 customBorder: const StadiumBorder(),
                 onTap: busy || shown ? null : () => aiFillAll(dx),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 16.0, vertical: 10.0),
+                  padding: compact
+                      ? const EdgeInsets.symmetric(
+                          horizontal: 12.0, vertical: 6.0)
+                      : const EdgeInsets.symmetric(
+                          horizontal: 16.0, vertical: 10.0),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     if (busy)
                       const _AovSources(icons: [
@@ -3356,12 +4683,12 @@ extension _TabsPhaseObserveNdxPart on _ErFlowHomeWidgetState {
                           end: Alignment.bottomRight,
                           colors: aiGrad,
                         ).createShader(r),
-                        child:
-                            const Icon(Icons.auto_awesome_rounded, size: 19.0),
+                        child: Icon(Icons.auto_awesome_rounded,
+                            size: compact ? 16.0 : 19.0),
                       ),
-                      const SizedBox(width: 8.0),
+                      SizedBox(width: compact ? 6.0 : 8.0),
                       Text('AI ช่วยวิเคราะห์',
-                          style: _t(13.0,
+                          style: _t(compact ? 12.5 : 13.0,
                               color: _inkTitle, weight: FontWeight.w600)),
                     ],
                   ]),
@@ -3400,15 +4727,18 @@ extension _TabsPhaseObserveNdxPart on _ErFlowHomeWidgetState {
     }
 
     // [ai] = ช่องที่ให้ AI ช่วยวิเคราะห์ของข้อ [crumb] (ไม่ส่ง = ไม่มีปุ่ม AI)
+    // [fill] = ปุ่ม ✦ เติมจากข้อมูลเคสเอง (ไม่เรียก AI) เช่น ผลกิจกรรมพยาบาลเป็นข้อมูล O
     Future<String?> typeText(String title, String initial, String hint,
-        {String crumb = 'วินิจฉัย', String? ai}) async {
+        {String crumb = 'วินิจฉัย',
+        String? ai,
+        Future<_FtAiOut?> Function(String cur)? fill}) async {
       final v = await _ftOpen(context,
           title: title,
           crumb: crumb,
           inWorkflow: true,
           initial: initial,
           hint: hint,
-          aiFill: ai == null ? null : (_) => aiField(crumb, ai),
+          aiFill: fill ?? (ai == null ? null : (_) => aiField(crumb, ai)),
           aiLabel: ai == null ? null : 'AI ช่วยวิเคราะห์');
       return v?.trim();
     }
@@ -3493,7 +4823,7 @@ extension _TabsPhaseObserveNdxPart on _ErFlowHomeWidgetState {
 
     // แผ่นเลือกข้อ: ข้อที่พบบ่อย (เลือกแล้ว = จาง) + เพิ่มเอง
     // แผ่นเลือกแบบ filter: ซ้าย = หมวด (ทั้งหมด + ตามระบบ) · ขวา = ค้นหา + รายการ จาก master
-    void pickNew() {
+    void pickNew({bool fromCard = false}) {
       final all = _masterNames('er_nursing_diagnosis');
       final names = all.isEmpty ? _ndxCommon : all;
       final grouped = {for (final g in _ndxGroups) ...g.$2};
@@ -3524,6 +4854,8 @@ extension _TabsPhaseObserveNdxPart on _ErFlowHomeWidgetState {
         current: null,
         taken: {for (final n in list) n.dx},
         onPick: (o) {
+          // มาจากหน้า Observe: หน้าข้อนี้กลับ/บันทึก = กลับหน้านั้น
+          _obsFromCard = fromCard;
           put(o);
           setState(() => _ndxOpen = o);
           _obsFocusLeft(1, 'ndx:$o');
@@ -3531,6 +4863,14 @@ extension _TabsPhaseObserveNdxPart on _ErFlowHomeWidgetState {
         customLabel: 'เพิ่มเอง',
         onCustom: addCustom,
       );
+    }
+
+    _ndxAddNew = pickNew;
+    if (_ndxPickReq) {
+      _ndxPickReq = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) pickNew(fromCard: true);
+      });
     }
 
     // ภาพนำแถว = ภาพของข้อ
@@ -3549,35 +4889,81 @@ extension _TabsPhaseObserveNdxPart on _ErFlowHomeWidgetState {
               : 'กิจกรรม ${n.acts.length} รายการ',
         ].join(' • ');
 
-    Widget listPage() => _dxCard(
-          'วินิจฉัยทางการพยาบาล',
-          'ข้อวินิจฉัย การประเมินผล และกิจกรรมของแต่ละข้อ',
-          Padding(
-            padding: const EdgeInsets.fromLTRB(48.0, 10.0, 16.0, 10.0),
-            child: _dxArtFade(Image.asset('assets/images/er_os_note_add.png',
-                fit: BoxFit.contain,
-                alignment: Alignment.topRight,
-                filterQuality: FilterQuality.medium)),
-          ),
-          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            _dxTiles([(Icons.add_rounded, 'เพิ่มข้อวินิจฉัยใหม่', pickNew)]),
-            for (final (i, n) in list.indexed)
-              _gListRow(
-                first: i == 0,
-                inset: 8.0,
-                lead: lead(n),
-                title: n.dx,
-                sub: status(n),
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  setState(() => _ndxOpen = n.dx);
-                  _obsFocusLeft(1, 'ndx:${n.dx}');
-                },
-                trail: const Icon(Icons.chevron_right_rounded,
-                    size: 22.0, color: _ink3),
+    void openDx(_Ndx n) {
+      HapticFeedback.selectionClick();
+      _obsFromCard = false;
+      setState(() => _ndxOpen = n.dx);
+      _obsFocusLeft(1, 'ndx:${n.dx}');
+    }
+
+    // มือถือ (mobile principle): ไม่ซ้อนการ์ด · ว่าง = หน้าว่างกลางมีปุ่มเพิ่ม
+    // มีข้อแล้ว = หัวข้อบนพื้นหน้า + การ์ดขาวใบเดียวของรายการ · ปุ่มเพิ่มค้างบน (_obsPhonePills)
+    Widget listPhone() => list.isEmpty
+        ? Padding(
+            padding: const EdgeInsets.only(top: 12.0),
+            child: _ptEmptyStep(
+              title: 'วินิจฉัยทางการพยาบาล',
+              sub: 'ข้อวินิจฉัย การประเมินผล และกิจกรรมของแต่ละข้อ',
+              primary: (Icons.add_rounded, 'เพิ่มข้อวินิจฉัยใหม่', pickNew),
+            ),
+          )
+        : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 8.0),
+              child: Text('วินิจฉัยทางการพยาบาล',
+                  style: _t(16.0, color: _inkTitle, weight: FontWeight.w700)),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8.0),
+              decoration: BoxDecoration(
+                color: _panel,
+                borderRadius: BorderRadius.circular(16.0),
               ),
-          ]),
-        );
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (i, n) in list.indexed)
+                      _gListRow(
+                        first: i == 0,
+                        inset: 8.0,
+                        lead: lead(n),
+                        title: n.dx,
+                        sub: status(n),
+                        onTap: () => openDx(n),
+                        trail: const Icon(Icons.chevron_right_rounded,
+                            size: 22.0, color: _ink3),
+                      ),
+                  ]),
+            ),
+          ]);
+
+    Widget listPage() => _ptPhone
+        ? listPhone()
+        : _dxCard(
+            'วินิจฉัยทางการพยาบาล',
+            'ข้อวินิจฉัย การประเมินผล และกิจกรรมของแต่ละข้อ',
+            Padding(
+              padding: const EdgeInsets.fromLTRB(48.0, 10.0, 16.0, 10.0),
+              child: _dxArtFade(Image.asset('assets/images/er_os_note_add.png',
+                  fit: BoxFit.contain,
+                  alignment: Alignment.topRight,
+                  filterQuality: FilterQuality.medium)),
+            ),
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _dxTiles([(Icons.add_rounded, 'เพิ่มข้อวินิจฉัยใหม่', pickNew)]),
+              for (final (i, n) in list.indexed)
+                _gListRow(
+                  first: i == 0,
+                  inset: 8.0,
+                  lead: lead(n),
+                  title: n.dx,
+                  sub: status(n),
+                  onTap: () => openDx(n),
+                  trail: const Icon(Icons.chevron_right_rounded,
+                      size: 22.0, color: _ink3),
+                ),
+            ]),
+          );
 
     // หน้าข้อวินิจฉัย: การประเมินผล (ร่องเหรียญ) · กิจกรรม (เวลา ผู้ทำ) · เพิ่มกิจกรรม พิมพ์ผล · ลบข้อนี้
     Widget detailPage(String dx) {
@@ -3633,6 +5019,154 @@ extension _TabsPhaseObserveNdxPart on _ErFlowHomeWidgetState {
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch, children: kids),
           );
+      // มือถือ (mobile principle): หน้าย่อยซ้อน = แถบบนมีชื่อข้อแล้ว ไม่มีหัวซ้ำ · ไม่ซ้อนการ์ด
+      // ปุ่ม AI บนสุด · แผนการพยาบาล = การ์ดขาวช่องแบบฟอร์มมือถือ · กิจกรรม = การ์ดขาว + แถวเพิ่ม · ลบข้อ
+      if (_ptPhone) {
+        Widget title(String t) => Padding(
+              padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 8.0),
+              child: Text(t,
+                  style: _t(16.0, color: _inkTitle, weight: FontWeight.w700)),
+            );
+        String? v(String? x) => (x ?? '').trim().isEmpty ? null : x!.trim();
+        final evalV = v(n?.evalNote) ?? v(n?.eval);
+        final k = '${p.hn}|$dx';
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_ndxAiShow.containsKey(k))
+                aiCard(dx)
+              else if (_ndxAiBusy.contains(k))
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8.0, 24.0, 8.0, 32.0),
+                  child: Text(
+                      'กำลังวิเคราะห์จากการสังเกตอาการ อาการสำคัญ และคำสั่งแพทย์',
+                      textAlign: TextAlign.center,
+                      style: _t(13.0, color: _ink3)),
+                )
+              else ...[
+                // หัวข้อ + ชิป AI ท้ายแถว (AI ช่วยเติมช่องของแผนนี้) · ผู้ใช้ 2026-12-17 "ปุ่ม AI จัดวางไม่เลิศ"
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8.0, 0.0, 0.0, 8.0),
+                  child: Row(children: [
+                    Expanded(
+                      child: Text('แผนการพยาบาล',
+                          style: _t(16.0,
+                              color: _inkTitle, weight: FontWeight.w700)),
+                    ),
+                    aiBtn(dx, compact: true),
+                  ]),
+                ),
+                _phGroup([
+                  _phFieldBox('เนื่องจาก', v(n?.cause), () async {
+                    final x = await typeText('เนื่องจาก', n?.cause ?? '',
+                        'สาเหตุหรือปัจจัยที่เกี่ยวข้อง',
+                        crumb: dx);
+                    if (x != null && mounted) put(dx, cause: x);
+                  }, hint: 'ระบุสาเหตุ'),
+                  _phFieldBox('ข้อมูลสนับสนุน', v(n?.support), () async {
+                    final auto = [
+                      for (final a in _obsDraftOf(p).plan)
+                        if (a.recs.isNotEmpty && a.recs.last.$2.isNotEmpty)
+                          '${a.name}: ${a.recs.last.$2}'
+                    ];
+                    // มือถือ: ไม่เติมให้เอง (แผ่นพิมพ์ไม่มีหัวข้อ ข้อความโผล่มาเฉย ๆ งง · ผู้ใช้ 2026-12-17)
+                    // ผลกิจกรรมพยาบาล = ปุ่ม ✦ ในแผ่นพิมพ์ กดแล้วเติมเป็นข้อมูล O ต่อท้าย (ไฮไลต์ส่วนที่เติม)
+                    final x = await typeText(
+                      'ข้อมูลสนับสนุน',
+                      n?.support ?? '',
+                      'S: สิ่งที่ผู้ป่วยบอก  O: สิ่งที่สังเกตหรือวัดได้',
+                      crumb: dx,
+                      fill: auto.isEmpty
+                          ? null
+                          : (cur) async => (
+                                text: [
+                                  if (cur.trim().isNotEmpty) cur.trim(),
+                                  'O: ${auto.join('\n')}',
+                                ].join('\n'),
+                                refs: const <(String, String)>[],
+                              ),
+                    );
+                    if (x != null && mounted) put(dx, support: x);
+                  }, hint: 'ระบุข้อมูล'),
+                  _phFieldBox('เป้าหมาย', v(n?.goal), () async {
+                    final x = await typeText('เป้าหมาย', n?.goal ?? '',
+                        'เช่น ปวดลดลง Pain score ไม่เกิน 3 ภายใน 1 ชั่วโมง',
+                        crumb: dx);
+                    if (x != null && mounted) put(dx, goal: x);
+                  }, hint: 'ระบุข้อมูล'),
+                  _phFieldBox('การประเมินผล', evalV, () async {
+                    final x = await typeText('การประเมินผล', n?.evalNote ?? '',
+                        'ผลหลังให้การพยาบาล เทียบกับเป้าหมาย',
+                        crumb: dx);
+                    if (x != null && mounted) put(dx, evalNote: x);
+                  }, hint: 'ยังไม่ประเมิน'),
+                ]),
+                const SizedBox(height: 20.0),
+                title('กิจกรรมการพยาบาล'),
+                _phGroup([
+                  for (final a in n?.acts ?? const <_NdxAct>[])
+                    _phBox(
+                        Row(children: [
+                          Expanded(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(a.detail,
+                                      style: _t(14.0,
+                                          color: _inkTitle, height: 1.4)),
+                                  Text(
+                                      '${_obsHm(TimeOfDay.fromDateTime(a.at)).replaceAll('.', ':')} น.  ${a.by}',
+                                      style: _t(12.5, color: _ink3)),
+                                ]),
+                          ),
+                          _obsDelBtn(a.detail, () {
+                            final j = idx(dx);
+                            if (j < 0) return;
+                            final o = _ndxStore[p.hn]![j];
+                            _ndxStore[p.hn]![j] = o.copy(acts: [
+                              for (final x in o.acts)
+                                if (!identical(x, a)) x
+                            ]);
+                          }),
+                        ]), () async {
+                      final t = await _obsPickTime(TimeOfDay.fromDateTime(a.at),
+                          title: a.detail);
+                      if (t == null || !mounted) return;
+                      put(dx, acts: [
+                        for (final x in n!.acts)
+                          identical(x, a)
+                              ? _NdxAct(
+                                  a.by,
+                                  a.detail,
+                                  DateTime(a.at.year, a.at.month, a.at.day,
+                                      t.hour, t.minute))
+                              : x,
+                      ]);
+                    }),
+                  // แถวเพิ่มกิจกรรม ท้ายการ์ด (สีกรมท่า)
+                  _phBox(
+                      Row(children: [
+                        const Icon(Icons.add_rounded, size: 20.0, color: _blue),
+                        const SizedBox(width: 8.0),
+                        Text('เพิ่มกิจกรรม', style: _t(14.0, color: _blue)),
+                      ]),
+                      () => addAct(dx)),
+                ]),
+                const SizedBox(height: 20.0),
+                TextButton.icon(
+                  onPressed: () => remove(dx),
+                  style: TextButton.styleFrom(
+                    foregroundColor: _red,
+                    backgroundColor: _red.withValues(alpha: 0.08),
+                    minimumSize: const Size.fromHeight(48.0),
+                    shape: const StadiumBorder(),
+                  ),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 20.0),
+                  label: Text('ลบข้อวินิจฉัยนี้', style: _t(14.0, color: _red)),
+                ),
+              ],
+            ]);
+      }
       final body =
           Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         // แบบ AI ช่วยวินิจฉัยของ Diagnosis Text: กำลังวิเคราะห์/มีผล = แสดงผลอย่างเดียว ซ่อนแบบฟอร์ม
