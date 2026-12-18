@@ -694,6 +694,14 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
       // ข้อเสนอ AI ของการ์ด: แถว "ข้อมูลที่กรอกได้อัตโนมัติ" ใต้การ์ดเมนู
       // เหรียญซ้อน 1 เหรียญต่อ 1 หัวข้อที่ยังเพิ่มได้: กรมท่า = AI พบค่า (เพิ่มอัตโนมัติได้) · เทา = ยังไม่พบ
       // ปุ่มขวา = ใส่ทุกหัวข้อที่ AI พบ (ไม่พบเลย = ปุ่มปิด) · ไม่มีหัวข้อให้เพิ่มแล้ว = ไม่แสดงการ์ด
+      // การ์ด AI ไม่มีอะไรแสดง (เงื่อนไขเดียวกับ hidden ใน autoCard) · มือถือใช้ไม่ห่อการ์ดขาวว่าง
+      bool autoOff(List<String> labels) {
+        final noStory = !hasAnalysis && narrative.text.trim().isEmpty;
+        final found = labels.any((l) => sugOf(l) != null);
+        final rest = labels.any((l) => (v[l] ?? '').trim().isEmpty);
+        return flying.isEmpty && !extracting && (noStory || (!found && !rest));
+      }
+
       Widget autoCard(List<String> labels) {
         final found = [
           for (final l in labels)
@@ -2348,10 +2356,12 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
               // ข้อเสนอ AI ของทั้งกริด: การ์ดซ้อน "เพิ่มอัตโนมัติ" เหนือกริด
               // มือถือ: อยู่ในการ์ดขาว ไม่ลอยบนพื้นหน้า (mobile principle)
               if (ph)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12.0),
-                  child: phCard(autoCard([for (final (l, _) in fs) l])),
-                )
+                autoOff([for (final (l, _) in fs) l])
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: const EdgeInsets.only(bottom: 12.0),
+                        child: phCard(autoCard([for (final (l, _) in fs) l])),
+                      )
               else
                 Padding(
                   padding: const EdgeInsets.only(bottom: 2.0),

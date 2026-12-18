@@ -341,12 +341,26 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
             kind: 'สังเกตอาการ'),
     ];
     if (c.nurseNotes.isNotEmpty) return [...obs, ...c.nurseNotes];
+    // ผู้บันทึกของเหตุการณ์ (ข้อมูลเหตุการณ์ไม่มีชื่อ): คัดกรอง = พยาบาลคัดกรองจากตารางคัดกรอง
+    // อื่น ๆ = พยาบาลประจำเตียงในทีมของเคส · หาไม่ได้ = ว่าง (ไม่แสดงบรรทัดชื่อ)
+    // เดิมใส่คำว่า "พยาบาล" เฉย ๆ (ผู้ใช้ 2026-12-18 "ทำไมล่างมันเขียนแค่ว่าพยาบาลเฉย ๆ")
+    final bedNurse = [
+      for (final (name, role) in c.team)
+        if (role == 'พยาบาลประจำเตียง') name
+    ].firstOrNull;
+    final triNurse = erTableFor(c.hn, ErTab.triage)
+        .rows
+        .where((r) => r[1] == 'พยาบาลคัดกรอง / เวลา')
+        .map((r) => r[2].split(' · ').first.trim())
+        .firstOrNull;
+    String byOf(ErEvent e) =>
+        (e.kind == 'คัดกรอง' ? triNurse : bedNurse) ?? bedNurse ?? '';
     return [
       ...obs,
       if (c.lastNote != null) c.lastNote!,
       for (final e in c.events)
         if (!e.byDoctor && e.time != c.lastNote?.time)
-          ErNote(e.time, 'พยาบาล', e.text, kind: e.kind),
+          ErNote(e.time, byOf(e), e.text, kind: e.kind),
     ];
   }
 
