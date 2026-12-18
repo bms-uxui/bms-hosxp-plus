@@ -1835,7 +1835,15 @@ class _PtQuickTextState extends State<_PtQuickText>
   void initState() {
     super.initState();
     _glow.addListener(() => _c.setGlow(1.0 - _glow.value));
+    // ข้อความที่ AI/ปุ่มดึงข้อมูลเติมให้ (พิมพ์ทีละตัวผ่าน controller ไม่ผ่าน onChanged) = ปุ่มบันทึกต้องกดได้
+    // (ผู้ใช้ 2026-12-18 "ทำไมเจนเสร็จแล้วบันทึกไม่ได้") · rebuild เฉพาะตอนสถานะว่าง/มีข้อความเปลี่ยน
+    _c.addListener(() {
+      final has = _c.text.trim().isNotEmpty;
+      if (has != _hasText && mounted) setState(() => _hasText = has);
+    });
   }
+
+  bool _hasText = false;
 
   // AI เติม/เรียบเรียงจากข้อมูลเคส (ช่องที่เคสไม่มีข้อมูลคง [คำใบ้] ไว้) · กันค้าง 45 วิ · ย้อนกลับได้
   Future<void> _ai() async {
