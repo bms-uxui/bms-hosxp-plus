@@ -34,18 +34,23 @@ Future<void> erPdfShare(String asset, String name, {Rect? origin}) async {
 }
 
 class ErPdfView extends StatefulWidget {
-  const ErPdfView({super.key, required this.asset});
+  const ErPdfView({super.key, this.asset = '', this.bytes});
 
   /// ไฟล์ PDF ใน assets
   final String asset;
+
+  /// PDF ที่สร้างในแอป (เช่น ตัวอย่างใบรับรองแพทย์) · มีค่า = ใช้แทน asset
+  final Uint8List? bytes;
 
   @override
   State<ErPdfView> createState() => _ErPdfViewState();
 }
 
 class _ErPdfViewState extends State<ErPdfView> {
-  late final PdfControllerPinch _ctl =
-      PdfControllerPinch(document: _erPdfOpen(widget.asset));
+  late final PdfControllerPinch _ctl = PdfControllerPinch(
+      document: widget.bytes != null
+          ? PdfDocument.openData(widget.bytes!)
+          : _erPdfOpen(widget.asset));
 
   @override
   void dispose() {

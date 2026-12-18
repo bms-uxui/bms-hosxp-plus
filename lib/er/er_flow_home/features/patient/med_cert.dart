@@ -211,9 +211,10 @@ extension _FeaturesPatientMedCertPart on _ErFlowHomeWidgetState {
   /// edit = false (แท็บแผงซ้าย): ดูอย่างเดียว · ออก/แก้ไขที่ workflow panel ขวา (แบบอุบัติเหตุ นัดหมาย)
   /// แผงซ้าย: กำลังกรอกฟอร์ม (แผงขวา) = กระดาษ A4 ตามที่กรอก + ไฮไลต์ส่วนที่กำลังกรอก
   /// ไม่มีร่าง = รายการใบที่ออกแล้ว
+  /// มือถือ: แท็บ = รายการใบที่ออกแล้วเสมอ (ไม่มีแผงคู่ กระดาษตัวอย่างอยู่ในหน้าสรุปของฟอร์ม)
   Widget _mcTabBody({bool edit = false}) => edit
       ? _mcForm()
-      : (_mcDraft?.hn == _caseP().hn && !_mcLiveOff
+      : (_mcDraft?.hn == _caseP().hn && !_mcLiveOff && !_ptPhone
           ? _mcLivePaper(_mcDraft!)
           : _mcList());
 
@@ -327,8 +328,12 @@ extension _FeaturesPatientMedCertPart on _ErFlowHomeWidgetState {
               filterQuality: FilterQuality.medium),
           empty: true,
           emptyTitle: 'ยังไม่มีใบรับรองแพทย์',
-          emptySub: 'เริ่มออกใบได้ที่เมนู "ใบรับรองแพทย์" ทางขวา\n'
-              'เลือกรูปแบบเอกสาร แล้วกรอกทีละหัวข้อ');
+          // มือถือไม่มีรางขวา: ออกใบจากปุ่ม + (การ์ดใบรับรองแพทย์)
+          emptySub: _ptPhone
+              ? 'เริ่มออกใบได้ที่ปุ่ม + มุมขวาล่าง\n'
+                  'เลือกเมนู "ใบรับรองแพทย์" แล้วกรอกทีละหัวข้อ'
+              : 'เริ่มออกใบได้ที่เมนู "ใบรับรองแพทย์" ทางขวา\n'
+                  'เลือกรูปแบบเอกสาร แล้วกรอกทีละหัวข้อ');
     }
     final last = certs.first;
     return _clyInfoPage(
@@ -883,19 +888,61 @@ extension _FeaturesPatientMedCertPart on _ErFlowHomeWidgetState {
             child: _FtPage(req: writing)),
       );
     }
+    final ph = _ptPhone;
+    // มือถือ: ไม่มีหน้าแนะนำ (การ์ดในเมนู + บอกเนื้อหาแล้ว) = เริ่มฟอร์มเลย
+    if (ph && intro) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _mcDraft?.hn != _caseP().hn) start();
+      });
+    }
+    // มือถือ: hero = ชื่อหน้า + คำบรรยายบรรทัดเดียว + ภาพของหน้า (หัวการ์ดเอาออก)
+    if (ph && !intro) {
+      final hero = last
+          ? (
+              'สรุปก่อนบันทึก',
+              missing.isEmpty
+                  ? 'ตรวจทานใบก่อนออก'
+                  : 'ยังขาด ${missing.length} ช่อง',
+              'assets/images/er_hero_med_cert.png'
+            )
+          : switch (pg) {
+              0 => (
+                  'ประเภทเอกสาร',
+                  'รูปแบบใบรับรองและแพทย์ผู้ตรวจ',
+                  'assets/images/er_hero_med_cert.png'
+                ),
+              1 => (
+                  'การตรวจและวินิจฉัย',
+                  'อาการ การวินิจฉัย ความเห็นของแพทย์',
+                  'assets/images/er_dx_doctor_t.png'
+                ),
+              _ => (
+                  'ระยะพักรักษา',
+                  'วันเริ่มและวันสิ้นสุดการพัก',
+                  'assets/images/er_mc_rest.png'
+                ),
+            };
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_accPhoneHero.value != hero) _accPhoneHero.value = hero;
+      });
+    }
     final key = intro ? 'mc-intro' : 'mc-pg-$pg';
     final children = d == null
         ? [_mcIntro()]
         : switch (pg) {
             0 => _mcPageType(d),
             // หน้า 2: อาการ + วินิจฉัย + ความเห็น · หน้า 3: วันพัก (ตามลำดับบนเอกสาร)
-            1 => [_mcPageExam(d, c).first, ..._mcPageDx(d, c)],
+            1 => _ptPhone
+                ? _mcPageExamPhone(d, c)
+                : [_mcPageExam(d, c).first, ..._mcPageDx(d, c)],
             2 => [_mcPageExam(d, c).last],
             _ => _mcPageSummary(d),
           };
     return Column(children: [
-      // stepper ไม่แสดงบนหน้าแนะนำ (design rules)
-      if (intro)
+      // stepper ไม่แสดงบนหน้าแนะนำ (design rules) · มือถือ = จุดเหนือปุ่มล่างแทน
+      if (ph)
+        const SizedBox.shrink()
+      else if (intro)
         const SizedBox(height: 8.0)
       else
         Padding(
@@ -933,53 +980,66 @@ extension _FeaturesPatientMedCertPart on _ErFlowHomeWidgetState {
               },
               child: ListView(
                 key: ValueKey(key),
-                padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 96.0),
+                // มือถือ: hero → เนื้อหา 16 · ล่างเว้นปุ่มลอย + จุดบอกหน้า
+                padding: EdgeInsets.fromLTRB(
+                    16.0, ph ? 16.0 : 8.0, 16.0, ph ? 120.0 : 96.0),
                 children: children,
               ),
             ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 16.0),
-            child: Row(children: [
-              // หน้าแนะนำ = ไม่มีปุ่มย้อน · หน้าแรกของฟอร์ม: ย้อนกลับ = หน้าแนะนำ
-              _wfFootBack(intro
-                  ? null
-                  : () => pg == 0
-                      ? setState(() {
-                          _mcFwd = false;
-                          _mcDraft = null;
-                        })
-                      : go(pg - 1)),
-              Expanded(
-                child: intro
-                    ? _navBtn('เริ่มกรอก', Icons.chevron_right_rounded, start,
-                        trailing: true)
-                    : !last
-                        ? _navBtn('ถัดไป', Icons.chevron_right_rounded,
-                            () => go(pg + 1),
-                            trailing: true)
-                        : Tooltip(
-                            message: missing.isEmpty
-                                ? ''
-                                : 'ยังขาด: ${missing.join(', ')}',
-                            // key ปุ่มบันทึก: จุดเริ่มแอนิเมชันบันทึกสำเร็จ (ชุดเดียวกับทุกขั้น)
-                            child: KeyedSubtree(
-                              key: _wfSaveBtnKey,
-                              child: _navBtn(
-                                  d!.editing == null
-                                      ? 'ออกใบรับรอง'
-                                      : 'บันทึกการแก้ไข',
-                                  Icons.check_rounded,
-                                  missing.isEmpty ? _mcIssue : null),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (ph && !intro)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10.0),
+                  child: _ptStepDots([
+                    for (final (i, n) in _mcPageNames.indexed) (n, done[i]),
+                    ('สรุป', missing.isEmpty),
+                  ], pg, go),
+                ),
+              Row(children: [
+                // หน้าแนะนำ = ไม่มีปุ่มย้อน · หน้าแรกของฟอร์ม: ย้อนกลับ = หน้าแนะนำ
+                // มือถือหน้าแรก = ไม่มีปุ่มย้อน (ปิดด้วย ✕ บน hero แบบอุบัติเหตุ)
+                _wfFootBack(intro || (ph && pg == 0)
+                    ? null
+                    : () => pg == 0
+                        ? setState(() {
+                            _mcFwd = false;
+                            _mcDraft = null;
+                          })
+                        : go(pg - 1)),
+                Expanded(
+                  child: intro
+                      ? _navBtn('เริ่มกรอก', Icons.chevron_right_rounded, start,
+                          trailing: true)
+                      : !last
+                          ? _navBtn('ถัดไป', Icons.chevron_right_rounded,
+                              () => go(pg + 1),
+                              trailing: true)
+                          : Tooltip(
+                              message: missing.isEmpty
+                                  ? ''
+                                  : 'ยังขาด: ${missing.join(', ')}',
+                              // key ปุ่มบันทึก: จุดเริ่มแอนิเมชันบันทึกสำเร็จ (ชุดเดียวกับทุกขั้น)
+                              child: KeyedSubtree(
+                                key: _wfSaveBtnKey,
+                                child: _navBtn(
+                                    d!.editing == null
+                                        ? 'ออกใบรับรอง'
+                                        : 'บันทึกการแก้ไข',
+                                    Icons.check_rounded,
+                                    missing.isEmpty ? _mcIssue : null),
+                              ),
                             ),
-                          ),
-              ),
-              // ไปหน้าสรุป (แบบอุบัติเหตุ): หน้าฟอร์มที่ยังไม่ใช่สรุป
-              _wfFootSide(
-                  show: !intro && !last,
-                  left: false,
-                  child: _wfIconBtn(Icons.fact_check_outlined, 'ไปหน้าสรุป',
-                      () => go(_mcPageNames.length))),
+                ),
+                // ไปหน้าสรุป (แบบอุบัติเหตุ): หน้าฟอร์มที่ยังไม่ใช่สรุป
+                _wfFootSide(
+                    show: !intro && !last,
+                    left: false,
+                    child: _wfIconBtn(Icons.fact_check_outlined, 'ไปหน้าสรุป',
+                        () => go(_mcPageNames.length))),
+              ]),
             ]),
           ),
         ),
@@ -1035,6 +1095,48 @@ extension _FeaturesPatientMedCertPart on _ErFlowHomeWidgetState {
       {(IconData, String, VoidCallback)? notch}) {
     final col =
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: body);
+    // มือถือ (mobile principle): ไม่มีหัวการ์ด/คำอธิบาย/ภาพซ้ำใต้ hero · หัวข้อบนพื้นหน้าเฉพาะหน้าที่มีหลายการ์ด
+    // (ชื่อการ์ดเท่าชื่อหน้า = อยู่บน hero แล้ว) · การ์ดขาวมุม 16 ไม่มีขอบ · ปุ่มรอยเว้า = ปุ่มข้อความท้ายหัวข้อ
+    if (_ptPhone) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 16.0),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (!_mcPageNames.contains(title))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8.0),
+              child: SizedBox(
+                height: 28.0,
+                child: Row(children: [
+                  Expanded(child: Text(title, style: _t(14.0, color: _ink))),
+                  if (notch != null)
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        notch.$3();
+                      },
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(notch.$1, size: 18.0, color: _blue),
+                        const SizedBox(width: 4.0),
+                        Text(notch.$2, style: _t(13.5, color: _blue)),
+                      ]),
+                    ),
+                ]),
+              ),
+            ),
+          Container(
+            clipBehavior: Clip.antiAlias,
+            padding: const EdgeInsets.all(8.0),
+            decoration: BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.circular(16.0),
+            ),
+            child: col,
+          ),
+        ]),
+      );
+    }
     if (notch == null) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 12.0),
@@ -2227,59 +2329,97 @@ extension _FeaturesPatientMedCertPart on _ErFlowHomeWidgetState {
           // ภาพประกอบผู้ป่วยพักฟื้นบนเตียง (Figma 1224-31 ตัดพื้นหลัง/ผนังออก)
           _mcArt('assets/images/er_mc_rest.png',
               whole: true, dx: 16.0, dy: 6.0, scale: 1.6),
-          [
-            // สรุปช่วงวันพัก แบบเส้นทางของลิ้นชักส่งต่อ (พื้นเรียบ): วันเริ่ม - - → วันสิ้นสุด · จำนวนวันกลางเส้น
-            // แตะวันไหน = เปิดแผ่นเลือกวันนั้น
-            Container(
-              margin: const EdgeInsets.fromLTRB(0.0, 0.0, 0.0, 8.0),
-              padding: const EdgeInsets.fromLTRB(8.0, 14.0, 8.0, 8.0),
-              // การ์ดขอบ (outline) พื้นขาว แบบการ์ดซ้อนในฟอร์ม
-              decoration: BoxDecoration(
-                color: _panel,
-                borderRadius: BorderRadius.circular(16.0),
-                border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
-              ),
-              child: Column(children: [
-                Row(children: [
-                  _mcDateNode(Icons.event_rounded, 'พักตั้งแต่',
-                      _apptDate(d.from), false, () => pickRange(false)),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 30.0),
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      // จำนวนวัน (รวมวันเริ่มและวันสิ้นสุด) · ผิดช่วง = แดง
-                      Text(bad ? 'วันผิด' : '$days วัน',
-                          style: _t(15.0,
-                              color: bad ? _red : _blue,
-                              weight: FontWeight.w700)),
-                      const SizedBox(height: 4.0),
-                      Row(mainAxisSize: MainAxisSize.min, children: [
-                        for (var k = 0; k < 3; k++)
-                          Container(
-                            width: 6.0,
-                            height: 3.0,
-                            margin: const EdgeInsets.only(right: 4.0),
-                            decoration: BoxDecoration(
-                              color: bad ? _red : _blue,
-                              borderRadius: BorderRadius.circular(2.0),
-                            ),
-                          ),
-                        Icon(Icons.arrow_forward_rounded,
-                            size: 20.0, color: bad ? _red : _blue),
+          _ptPhone
+              // มือถือ (ผู้ใช้ 2026-12-18 "mobile"): แถวฟอร์มแบบเดียวกับหน้าอื่น วันเริ่ม | วันสิ้นสุด (แตะ = ปฏิทิน)
+              // + จำนวนวันที่ใช้บ่อยใต้แถว ในการ์ดเดียว ไม่มีภาพเส้นทาง
+              ? [
+                  _mcRow(Icons.event_rounded, 'พักตั้งแต่', _apptDate(d.from),
+                      () => pickRange(false),
+                      first: true),
+                  _mcRow(
+                      Icons.event_available_rounded,
+                      bad
+                          ? 'วันสิ้นสุดก่อนวันเริ่ม'
+                          : 'ถึงวันที่ รวม $days วัน',
+                      _apptDate(d.to),
+                      () => pickRange(true)),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(8.0, 12.0, 8.0, 4.0),
+                    decoration: const BoxDecoration(
+                        border:
+                            Border(top: BorderSide(color: _line, width: 0.5))),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text('จำนวนวันที่ใช้บ่อย',
+                              style: _t(12.5, color: _ink3)),
+                          const SizedBox(height: 8.0),
+                          _mcQuickGrid(
+                              quick,
+                              (n) => !bad && d.to == _mcQuickEnd(d.from, n),
+                              (n) => setState(
+                                  () => d.to = _mcQuickEnd(d.from, n))),
+                        ]),
+                  ),
+                ]
+              : [
+                  // สรุปช่วงวันพัก แบบเส้นทางของลิ้นชักส่งต่อ (พื้นเรียบ): วันเริ่ม - - → วันสิ้นสุด · จำนวนวันกลางเส้น
+                  // แตะวันไหน = เปิดแผ่นเลือกวันนั้น
+                  Container(
+                    margin: EdgeInsets.fromLTRB(
+                        0.0, 0.0, 0.0, _ptPhone ? 0.0 : 8.0),
+                    padding: const EdgeInsets.fromLTRB(8.0, 14.0, 8.0, 8.0),
+                    // การ์ดขอบ (outline) พื้นขาว แบบการ์ดซ้อนในฟอร์ม · มือถือ = อยู่ในการ์ดขาวเลย ไม่ซ้อนกรอบ
+                    decoration: BoxDecoration(
+                      color: _panel,
+                      borderRadius: BorderRadius.circular(16.0),
+                      border: _ptPhone
+                          ? null
+                          : Border.all(
+                              color: const Color(0xFFDADCE0), width: 0.5),
+                    ),
+                    child: Column(children: [
+                      Row(children: [
+                        _mcDateNode(Icons.event_rounded, 'พักตั้งแต่',
+                            _apptDate(d.from), false, () => pickRange(false)),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 30.0),
+                          child:
+                              Column(mainAxisSize: MainAxisSize.min, children: [
+                            // จำนวนวัน (รวมวันเริ่มและวันสิ้นสุด) · ผิดช่วง = แดง
+                            Text(bad ? 'วันผิด' : '$days วัน',
+                                style: _t(15.0,
+                                    color: bad ? _red : _blue,
+                                    weight: FontWeight.w700)),
+                            const SizedBox(height: 4.0),
+                            Row(mainAxisSize: MainAxisSize.min, children: [
+                              for (var k = 0; k < 3; k++)
+                                Container(
+                                  width: 6.0,
+                                  height: 3.0,
+                                  margin: const EdgeInsets.only(right: 4.0),
+                                  decoration: BoxDecoration(
+                                    color: bad ? _red : _blue,
+                                    borderRadius: BorderRadius.circular(2.0),
+                                  ),
+                                ),
+                              Icon(Icons.arrow_forward_rounded,
+                                  size: 20.0, color: bad ? _red : _blue),
+                            ]),
+                          ]),
+                        ),
+                        _mcDateNode(Icons.event_available_rounded, 'ถึงวันที่',
+                            _apptDate(d.to), bad, () => pickRange(true)),
                       ]),
+                      const SizedBox(height: 12.0),
+                      // จำนวนวันที่ใช้บ่อย: ปุ่มกว้างเท่ากันแถวเดียว (ชุดเดียวกับแผ่นเลือกช่วงวัน)
+                      _mcQuickGrid(
+                          quick,
+                          (n) => !bad && d.to == _mcQuickEnd(d.from, n),
+                          (n) => setState(() => d.to = _mcQuickEnd(d.from, n))),
                     ]),
                   ),
-                  _mcDateNode(Icons.event_available_rounded, 'ถึงวันที่',
-                      _apptDate(d.to), bad, () => pickRange(true)),
                 ]),
-                const SizedBox(height: 12.0),
-                // จำนวนวันที่ใช้บ่อย: ปุ่มกว้างเท่ากันแถวเดียว (ชุดเดียวกับแผ่นเลือกช่วงวัน)
-                _mcQuickGrid(
-                    quick,
-                    (n) => !bad && d.to == _mcQuickEnd(d.from, n),
-                    (n) => setState(() => d.to = _mcQuickEnd(d.from, n))),
-              ]),
-            ),
-          ]),
     ];
   }
 
@@ -2295,6 +2435,8 @@ extension _FeaturesPatientMedCertPart on _ErFlowHomeWidgetState {
   /// เลือกอยู่ = กรมท่าทึบ ตัวขาว · อื่น = ขาวขอบเทา (ชุดเดียวกับ _optChip)
   Widget _mcQuickGrid(
       List<int> opts, bool Function(int) on, void Function(int) pick) {
+    // มือถือ: ที่เลือก = พื้นฟ้าอ่อน ขอบกรมท่า (primary ทึบได้จุดเดียวต่อหน้า = ปุ่มล่าง)
+    final tint = _ptPhone;
     Widget cell(int n) {
       final sel = on(n);
       return _Press(
@@ -2310,7 +2452,7 @@ extension _FeaturesPatientMedCertPart on _ErFlowHomeWidgetState {
             curve: Curves.easeOutCubic,
             height: 52.0,
             decoration: BoxDecoration(
-              color: sel ? _blue : _panel,
+              color: sel ? (tint ? const Color(0xFFE6ECFA) : _blue) : _panel,
               borderRadius: BorderRadius.circular(14.0),
               border: Border.all(color: sel ? _blue : const Color(0xFFDADCE0)),
             ),
@@ -2319,12 +2461,12 @@ extension _FeaturesPatientMedCertPart on _ErFlowHomeWidgetState {
               Text(n == 0 ? '1' : '$n',
                   maxLines: 1,
                   style: _t(17.0,
-                      color: sel ? Colors.white : _inkTitle,
+                      color: sel ? (tint ? _blue : Colors.white) : _inkTitle,
                       weight: FontWeight.w700)),
               Text(n == 0 ? 'เดือน' : 'วัน',
                   maxLines: 1,
                   style: _t(11.5,
-                      color: sel ? Colors.white : _ink3,
+                      color: sel ? (tint ? _blue : Colors.white) : _ink3,
                       weight: FontWeight.w500)),
             ]),
           ),
@@ -2755,15 +2897,15 @@ extension _FeaturesPatientMedCertPart on _ErFlowHomeWidgetState {
   /// แถวการวินิจฉัยแบบรายการ Diagnosis Text ของขั้นวินิจฉัย:
   /// ชื่อโรค (2 บรรทัด) · ผู้วินิจฉัย + เวลา · ดินสอขวา · ใต้แถว = ป้ายรหัส ICD-10 + ประเภท
   /// ยังว่าง = แถวว่างแบบแถวอื่นในฟอร์ม
-  Widget _mcDxRow(_McDraft d, VoidCallback edit) {
+  Widget _mcDxRow(_McDraft d, VoidCallback edit, {bool first = true}) {
     final dx = d.dx.text.trim();
     if (dx.isEmpty) {
       return _mcRow(Icons.assignment_rounded, 'การวินิจฉัย', null, edit,
-          must: true, first: true);
+          must: true, first: first);
     }
     final meta = _mcDxMeta[dx];
     final row = _gListRow(
-      first: true,
+      first: first,
       inset: 8.0,
       titleLines: 2,
       title: dx,
@@ -2813,6 +2955,66 @@ extension _FeaturesPatientMedCertPart on _ErFlowHomeWidgetState {
   }
 
   // ---- หน้า 3: วินิจฉัยและคำแนะนำ
+  /// มือถือ หน้าการตรวจและวินิจฉัย (ผู้ใช้ 2026-12-18 "cognitive load"): การ์ดเดียว แถวละช่อง
+  /// ไม่มีปุ่มก้อน "ใช้ข้อมูลจาก…" (หน้าพิมพ์ของแต่ละช่องมีปุ่มดึงจากเวชระเบียน/การวินิจฉัยอยู่แล้ว)
+  /// รหัส ICD-10 บนใบ = แถวสวิตช์ (มีรหัสเท่านั้น) แทนปุ่มรอยเว้า
+  List<Widget> _mcPageExamPhone(_McDraft d, ErCase c) {
+    final cc = c.cc.trim();
+    final codes = _mcDxOptions(c);
+    void editAdvice() => _mcEditText(
+        d.advice, 'ความเห็นและข้อแนะนำ', 'เช่น ควรพักรักษาตัว และมาตรวจตามนัด',
+        chips: _mcAdviceChips);
+    return [
+      _mcCardOf('การตรวจและวินิจฉัย', '', const SizedBox.shrink(), [
+        _mcRow(
+            Icons.sick_rounded,
+            'อาการที่ตรวจพบ',
+            d.symptoms.text,
+            () => _mcEditText(
+                d.symptoms, 'อาการที่ตรวจพบ', 'เช่น ไอ มีไข้ อ่อนเพลีย',
+                fromRecord: cc),
+            must: true,
+            first: true,
+            empty: 'ยังไม่ได้กรอก'),
+        _mcDxRow(
+            d,
+            () => _mcEditText(d.dx, 'การวินิจฉัย',
+                'เลือกจากรายการวินิจฉัยของผู้ป่วย หรือพิมพ์เอง',
+                fromRecord: codes.isEmpty ? '' : codes.keys.first,
+                recordLabel: 'จากการวินิจฉัย',
+                recordIcon: Icons.assignment_rounded,
+                replace: true,
+                onEdit: () => d.dxCode = codes[d.dx.text]),
+            first: false),
+        if (d.dxCode != null)
+          _gListRow(
+            first: false,
+            inset: 8.0,
+            lead: _McGIcon(Icons.tag_rounded, on: !d.thaiName),
+            title: 'แสดงรหัส ICD-10 บนใบ',
+            sub: d.thaiName ? 'แสดงเฉพาะชื่อโรค' : 'แสดงชื่อโรคและรหัส',
+            onTap: () => setState(() => d.thaiName = !d.thaiName),
+            trail: Switch(
+              value: !d.thaiName,
+              activeTrackColor: _blue,
+              onChanged: (v) => setState(() => d.thaiName = !v),
+            ),
+          ),
+        _mcRow(Icons.chat_bubble_rounded, 'ความเห็นของแพทย์', d.advice.text,
+            editAdvice,
+            empty: 'คำแนะนำที่จะพิมพ์บนใบ'),
+        if (d.note.text.trim().isNotEmpty)
+          _mcRow(
+              Icons.sticky_note_2_rounded,
+              'หมายเหตุ',
+              d.note.text,
+              () => _mcEditText(
+                  d.note, 'หมายเหตุ', 'รายละเอียดที่ต้องการแสดงในใบรับรอง'),
+              empty: 'ยังไม่ได้กรอก'),
+      ]),
+    ];
+  }
+
   List<Widget> _mcPageDx(_McDraft d, ErCase c) {
     final codes = _mcDxOptions(c);
     // ใช้ข้อมูลจากการวินิจฉัย: รายการเดียว = เติมเลย · หลายรายการ = เลือกจาก sheet
@@ -2910,7 +3112,186 @@ extension _FeaturesPatientMedCertPart on _ErFlowHomeWidgetState {
           ),
         ]),
         // ตัวอย่างเอกสารดูที่กระดาษแผงซ้าย (ไม่ซ้ำในแผงขวา)
+        // มือถือ: ตัวอย่างใบอยู่ใต้ช่องยืนยัน แบบตัวดู PDF (ผู้ใช้ 2026-12-18 "ควร preview เป็น pdf")
+        // กระดาษย่อจางล่าง + ปุ่ม "ดูเอกสาร" กว้างเต็ม (ชุดเดียวกับการ์ดใบที่ออกแล้ว) แตะ = แผ่นดูเอกสารพื้นเทา หนีบซูมได้
+        if (_ptPhone)
+          _mcCardOf('ตัวอย่างเอกสาร', '', const SizedBox.shrink(), [
+            Builder(builder: (_) {
+              final cert = d.toCert(d.editing?.no ?? _mcPreviewNo());
+              return _mcPaperPeek(cert, () => _mcPreviewSheet(cert, d.certify),
+                  stamped: d.certify, sample: true);
+            }),
+          ]),
       ];
+
+  /// กระดาษย่อ (ส่วนบนของใบ จางลงล่าง) + ปุ่ม "ดูเอกสาร" กว้างเต็ม · แตะทั้งก้อน = onTap
+  Widget _mcPaperPeek(_MedCert c, VoidCallback onTap,
+          {bool stamped = true, bool sample = false}) =>
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: SizedBox(
+          height: 176.0,
+          child: Stack(children: [
+            Positioned(
+              left: 0.0,
+              right: 0.0,
+              top: 4.0,
+              child: IgnorePointer(
+                child: ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (r) => const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.white, Colors.white, Color(0x00FFFFFF)],
+                    stops: [0.0, 0.45, 1.0],
+                  ).createShader(r),
+                  child: SizedBox(
+                    height: 172.0,
+                    child: ClipRect(
+                      child: FittedBox(
+                        fit: BoxFit.fitWidth,
+                        alignment: Alignment.topCenter,
+                        child: DecoratedBox(
+                          decoration: const BoxDecoration(boxShadow: [
+                            BoxShadow(
+                                color: Color(0x1F000A2E),
+                                blurRadius: 12.0,
+                                offset: Offset(0.0, 2.0)),
+                          ]),
+                          child: _mcIllusPaper(c, const {},
+                              stamped: stamped, sample: sample),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 0.0,
+              right: 0.0,
+              bottom: 0.0,
+              child: Container(
+                height: 48.0,
+                decoration: BoxDecoration(
+                  color: _panel,
+                  borderRadius: BorderRadius.circular(100.0),
+                  border:
+                      Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+                  boxShadow: const [
+                    BoxShadow(
+                        color: Color(0x14000A2E),
+                        blurRadius: 8.0,
+                        offset: Offset(0.0, 2.0)),
+                  ],
+                ),
+                child:
+                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  const Icon(Icons.visibility_outlined,
+                      size: 20.0, color: _blue),
+                  const SizedBox(width: 8.0),
+                  Text('ดูเอกสาร',
+                      style: _t(15.0, color: _blue, weight: FontWeight.w500)),
+                ]),
+              ),
+            ),
+          ]),
+        ),
+      );
+
+  /// ตัวอย่างใบก่อนออกเป็นไฟล์ PDF จริง (ผู้ใช้ 2026-12-18 "pdf ไรยังกระดาษอยู่เลย")
+  /// วาดกระดาษใบรับรองครั้งเดียวใต้ชั้นรอ → จับภาพ → ห่อเป็น PDF หน้าเดียว → ตัวดู PDF ชุดเดียวกับผล Lab (ErPdfView)
+  /// หัว = ชื่อเอกสาร + ปิด · มีลายน้ำ "ตัวอย่าง" (ยังไม่ออกจริง)
+  Future<void> _mcPreviewSheet(_MedCert c, bool stamped) {
+    final paperKey = GlobalKey();
+    Uint8List? pdf;
+    var started = false;
+    return showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      backgroundColor: _panel,
+      barrierColor: Colors.black.withValues(alpha: 0.25),
+      constraints: const BoxConstraints(maxWidth: 560.0),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20.0))),
+      clipBehavior: Clip.antiAlias,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        if (!started) {
+          started = true;
+          // รอภาพในกระดาษ (ตรา ลายเซ็น) โหลดก่อนจับภาพ
+          Future.delayed(const Duration(milliseconds: 400), () async {
+            final ro = paperKey.currentContext?.findRenderObject()
+                as RenderRepaintBoundary?;
+            if (ro == null) return;
+            final img = await ro.toImage(pixelRatio: 3.0);
+            final raw =
+                await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+            if (raw == null) return;
+            final bytes =
+                _mcPdfFromRgba(raw.buffer.asUint8List(), img.width, img.height);
+            if (ctx.mounted) setS(() => pdf = bytes);
+          });
+        }
+        return SizedBox(
+          height: MediaQuery.of(ctx).size.height * 0.88,
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20.0, 12.0, 8.0, 8.0),
+              child: Row(children: [
+                Expanded(
+                  child: Text('ตัวอย่าง${c.type}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _t(18.0, color: _inkTitle)),
+                ),
+                IconButton(
+                  tooltip: 'ปิด',
+                  onPressed: () => Navigator.pop(ctx),
+                  icon:
+                      const Icon(Icons.close_rounded, color: _ink2, size: 22.0),
+                ),
+              ]),
+            ),
+            const Divider(height: 1.0, thickness: 1.0, color: _line),
+            Expanded(
+              child: pdf != null
+                  ? ErPdfView(bytes: pdf)
+                  : Stack(children: [
+                      // กระดาษสำหรับจับภาพ (วาดจริงแต่ถูกชั้นรอทับ)
+                      Positioned.fill(
+                        child: FittedBox(
+                          child: RepaintBoundary(
+                            key: paperKey,
+                            child: _mcIllusPaper(c, const {},
+                                stamped: stamped, sample: true),
+                          ),
+                        ),
+                      ),
+                      const Positioned.fill(
+                        child: ColoredBox(
+                          color: Color(0xFFF1F3F4),
+                          child: Center(
+                            child: SizedBox.square(
+                              dimension: 24.0,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2.5, color: _blue),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ]),
+            ),
+          ]),
+        );
+      }),
+    );
+  }
 
   /// เลขที่ที่จะได้ (แสดงในตัวอย่าง ยังไม่นับจนกว่าจะออกจริง)
   String _mcPreviewNo() =>
@@ -4132,4 +4513,53 @@ class _McRangePainter extends CustomPainter {
   @override
   bool shouldRepaint(_McRangePainter o) =>
       o.s != s || o.e != e || o.cells != cells;
+}
+
+/// PDF หน้าเดียวจากภาพ RGBA (กว้าง 595 pt = A4 · สูงตามสัดส่วนภาพ) · ภาพบีบอัด Flate (zlib)
+/// ไม่มีแพ็กเกจสร้าง PDF ในโปรเจกต์ (มีแค่ pdfx สำหรับอ่าน) จึงเขียนโครงไฟล์เอง
+Uint8List _mcPdfFromRgba(Uint8List rgba, int w, int h) {
+  final rgb = Uint8List(w * h * 3);
+  for (var i = 0, j = 0; i < rgba.length; i += 4, j += 3) {
+    final a = rgba[i + 3];
+    // วางบนพื้นขาว (ส่วนโปร่งใส = ขาว)
+    for (var k = 0; k < 3; k++) {
+      rgb[j + k] = (rgba[i + k] * a + 255 * (255 - a)) ~/ 255;
+    }
+  }
+  final img = zlib.encode(rgb);
+  const pw = 595.0;
+  final ph = pw * h / w;
+  final content =
+      'q ${pw.toStringAsFixed(2)} 0 0 ${ph.toStringAsFixed(2)} 0 0 cm /Im0 Do Q';
+  final out = BytesBuilder();
+  final offs = <int>[];
+  void put(String t) => out.add(latin1.encode(t));
+  put('%PDF-1.4\n');
+  void obj(String body, [List<int>? stream]) {
+    offs.add(out.length);
+    put('${offs.length} 0 obj\n$body');
+    if (stream != null) {
+      put('stream\n');
+      out.add(stream);
+      put('\nendstream');
+    }
+    put('\nendobj\n');
+  }
+
+  obj('<< /Type /Catalog /Pages 2 0 R >>');
+  obj('<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  obj('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw.toStringAsFixed(2)} ${ph.toStringAsFixed(2)}] '
+      '/Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>');
+  obj(
+      '<< /Type /XObject /Subtype /Image /Width $w /Height $h /ColorSpace /DeviceRGB '
+      '/BitsPerComponent 8 /Filter /FlateDecode /Length ${img.length} >>\n',
+      img);
+  obj('<< /Length ${content.length} >>\n', latin1.encode(content));
+  final xref = out.length;
+  put('xref\n0 ${offs.length + 1}\n0000000000 65535 f \n');
+  for (final o in offs) {
+    put('${o.toString().padLeft(10, '0')} 00000 n \n');
+  }
+  put('trailer\n<< /Size ${offs.length + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n');
+  return out.toBytes();
 }

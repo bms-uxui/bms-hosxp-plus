@@ -1882,12 +1882,19 @@ class _FolderIsoArtState extends State<_FolderIsoArt>
     _ptDetScroll.removeListener(_check);
     _ptDetScroll.addListener(_check);
     WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+    // อยู่ใน bottom sheet (ปุ่ม AI บนโปรไฟล์ ผู้ใช้ 2026-12-18): ไม่มีการเลื่อนมาปลุก
+    // ตรวจซ้ำหลัง sheet เลื่อนขึ้นเสร็จ
+    _recheck?.cancel();
+    _recheck = Timer(const Duration(milliseconds: 450), _check);
   }
+
+  Timer? _recheck;
 
   @override
   void dispose() {
     _pos?.removeListener(_check);
     _ptDetScroll.removeListener(_check);
+    _recheck?.cancel();
     _start?.cancel();
     _in.dispose();
     super.dispose();
