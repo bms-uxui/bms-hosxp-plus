@@ -22,6 +22,7 @@ import '/flutter_flow/flutter_flow_util.dart';
 import 'serialization_util.dart';
 
 import '/index.dart';
+import '/er/bedside/bedside_display.dart';
 
 export 'package:go_router/go_router.dart';
 export 'serialization_util.dart';
@@ -266,6 +267,14 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
               name: ErFlowHomeWidget.routeName,
               path: ErFlowHomeWidget.routePath,
               builder: (context, params) => ErFlowHomeWidget(),
+            ),
+            // ป้ายสถานะผู้ป่วยประจำเตียง ER (จอแนวนอนติดเตียง)
+            FFRoute(
+              name: BedsideHome.routeName,
+              path: BedsideHome.routePath,
+              builder: (context, params) => BedsideHome(
+                esi: params.getParam('esi', ParamType.int),
+              ),
             ),
             FFRoute(
               name: ErLoginWidget.routeName,
