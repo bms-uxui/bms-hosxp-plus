@@ -59,7 +59,7 @@ void main() {
     // รอท่าเข้า (appear motion) จบก่อน: เฟรมแรกเริ่มนับเวลา แล้วค่อยข้ามเวลา
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1800));
-    expect(find.text('เร่งด่วน'), findsOneWidget);
+    expect(find.text('ESI 3 เร่งด่วน'), findsOneWidget);
     // เมนูซ่อนอยู่ เปิดด้วยการแตะค้าง 3 วินาที
     expect(find.text('1 ฉุกเฉินวิกฤต'), findsNothing);
     final g = await tester.startGesture(const Offset(400.0, 120.0));
@@ -73,7 +73,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('1 ฉุกเฉินวิกฤต'));
     await tester.pump();
-    expect(find.text('ฉุกเฉินวิกฤต'), findsOneWidget);
+    expect(find.text('ESI 1 ฉุกเฉินวิกฤต'), findsOneWidget);
     await tester.tap(find.text('Stroke'));
     await tester.pump();
     expect(find.text('Fast track Stroke'), findsOneWidget);
@@ -182,6 +182,66 @@ void main() {
     await tester.tap(find.text('คืนค่า'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(bedsideEsiColors.value.containsKey(3), isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  // ชื่องานบรรทัดเดียว ยาวเกินกรอบ = เลื่อนวนเอง (ผู้ใช้ 2026-12-21 "max 1 line และ marquee text ถ้ายาว")
+  // ฟอนต์ทดสอบกว้างตัวละ 40: "Troponin-T" 400 เกินกรอบ 378 = ต้องเลื่อน
+  testWidgets('long card titles stay on one line and scroll', (tester) async {
+    final onErr = FlutterError.onError;
+    FlutterError.onError = (d) {
+      if (!d.toString().contains('overflowed')) onErr?.call(d);
+    };
+    addTearDown(() => FlutterError.onError = onErr);
+    tester.view.physicalSize = const Size(1650, 750);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester
+        .pumpWidget(const MaterialApp(home: Scaffold(body: BedsideDisplay())));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final title = find.text('Troponin-T').first;
+    final when = find.text('สั่งเมื่อ 1 ชั่วโมง 12 นาทีที่แล้ว').first;
+    expect(tester.widget<Text>(title).maxLines, 1);
+    double rel() => tester.getTopLeft(title).dx - tester.getTopLeft(when).dx;
+    expect(rel(), 0.0, reason: 'starts at the beginning of the title');
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(rel(), lessThan(-20.0), reason: 'title scrolls after the pause');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  // แตะกองการ์ด = ทุกใบเด้งขึ้นมาเรียงแนวนอนเหนือรายการอื่น · แตะพื้นมืด = เก็บกลับ
+  // (ผู้ใช้ 2026-12-21 "stacked card เอากดแล้ว เอาให้มันเด้งขึ้นมาเหนือรายการอื่น ๆ แล้วแสดงเรียงกันแบบ expand ไปแนวนอน")
+  testWidgets('tapping a stacked deck spreads all its cards', (tester) async {
+    final onErr = FlutterError.onError;
+    FlutterError.onError = (d) {
+      if (!d.toString().contains('overflowed')) onErr?.call(d);
+    };
+    addTearDown(() => FlutterError.onError = onErr);
+    tester.view.physicalSize = const Size(1650, 750);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester
+        .pumpWidget(const MaterialApp(home: Scaffold(body: BedsideDisplay())));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1800));
+    expect(find.text('Paracetamol 500 mg'), findsNothing,
+        reason: 'only the front card of the deck is built');
+    await tester.tap(find.text('0.9% NSS 1,000 mL').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(find.text('Paracetamol 500 mg'), findsWidgets);
+    expect(find.text('Tetanus toxoid 0.5 mL IM'), findsWidgets);
+    // ใบในแถวเรียงซ้ายไปขวา ไม่ซ้อนกัน (เวลาสั่ง: NSS 48 นาที ช่อง 1 · Paracetamol 30 นาที ช่อง 3)
+    final a = tester.getTopLeft(find.text('สั่งเมื่อ 48 นาทีที่แล้ว').last).dx;
+    final b = tester.getTopLeft(find.text('สั่งเมื่อ 30 นาทีที่แล้ว').last).dx;
+    expect(b, greaterThan(a + 600.0));
+    await tester.tapAt(const Offset(20.0, 20.0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Paracetamol 500 mg'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 }
