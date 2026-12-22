@@ -247,11 +247,31 @@ const Map<String, String> _triVsEn = {
       _ => ('OPD', 'รอได้ 120 นาที'),
     };
 
+/// สัญญาณชีพที่ใช้คำนวณแทนค่าในช่องกรอก (ตั้งชั่วคราวระหว่างเรียก _admWithVs) · null = ใช้ช่องกรอก
+Map<String, double?>? _triVsFrom;
+
+/// ลำดับแฟ้ม fast track ในการ์ด และกลุ่ม red flag ของแต่ละแฟ้ม (Trauma ไม่มีเกณฑ์ย่อย)
+const List<String> _triFtOrder = [
+  'trauma',
+  'stroke',
+  'stemi',
+  'sepsis',
+  'head'
+];
+const Map<String, String> _triFtGroup = {
+  'stroke': 'Stroke',
+  'stemi': 'STEMI',
+  'sepsis': 'Sepsis',
+  'head': 'TBI'
+};
+
 extension _TriagePagePart on _ErFlowHomeWidgetState {
   TextEditingController _triCtl(String k) =>
       _triIn.putIfAbsent(k, TextEditingController.new);
 
-  double? _triVal(String k) => double.tryParse(_triCtl(k).text.trim());
+  double? _triVal(String k) => (_triVsFrom?.containsKey(k) ?? false)
+      ? _triVsFrom![k]
+      : double.tryParse(_triCtl(k).text.trim());
 
   /// ข้อความอาการสำคัญของผู้ป่วยที่กำลังคัดกรอง
   /// (หน้าคัดกรอง = จากการลงทะเบียน/แฟ้ม · หน้าลงทะเบียน = ที่เลือกอยู่)
@@ -794,9 +814,15 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
   }
 
   /// ล้างค่าประเมินคัดกรอง (เปิดหน้าคัดกรอง/ลงทะเบียนใหม่)
-  void _triReset({int? age}) {
-    for (final c in _triIn.values) {
-      c.clear();
+  /// [vs] = false: เก็บค่าสัญญาณชีพในช่องไว้ (ใช้ร่วมกับซักประวัติ) ล้างเฉพาะผลประเมิน
+  void _triReset({int? age, bool vs = true}) {
+    _admFor = null;
+    if (vs) {
+      for (final c in _triIn.values) {
+        c.clear();
+      }
+    } else {
+      _triCtl('gcs').clear();
     }
     _triBand = _triBandOf(age);
     _triPain = null;
@@ -988,9 +1014,9 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
     final spo2 = _triVal('spo2$suffix');
     return [
       if (band != null && hr != null && hr > band.$2)
-        'ชีพจร ${n(hr)} > ${n(band.$2)}',
+        'ชีพจร ${n(hr)} > ${n(band.$2)} ครั้ง/นาที',
       if (band != null && rr != null && rr > band.$3)
-        'หายใจ ${n(rr)} > ${n(band.$3)}',
+        'หายใจ ${n(rr)} > ${n(band.$3)} ครั้ง/นาที',
       if (spo2 != null && spo2 < 92) 'SpO₂ ${n(spo2)}% < 92',
     ];
   }
@@ -1065,9 +1091,9 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
       if (gcs != null && gcs <= 8) 'GCS ${n(gcs)} ≤ 8',
       if (_triLoc == 'ไม่รู้สึกตัว') 'ความรู้สึกตัว: ไม่รู้สึกตัว',
       if (spo2 != null && spo2 < 90) 'SpO₂ ${n(spo2)}% < 90',
-      if (sbp != null && sbp < 90) 'Shock: SBP ${n(sbp)} < 90',
+      if (sbp != null && sbp < 90) 'Shock: SBP ${n(sbp)} < 90 mmHg',
       if (map != null && map < 60 && !(sbp != null && sbp < 90))
-        'Shock: MAP ${map.round()} < 60',
+        'Shock: MAP ${map.round()} < 60 mmHg',
       if (rr != null && rr <= 6) 'หายใจ ${n(rr)} ครั้ง/นาที',
     ];
     if (life.isNotEmpty) return (1, life);
@@ -2086,24 +2112,33 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
           _procRow('ความรู้สึกตัว', _triLoc,
               first: true,
               placeholder: 'ยังไม่ประเมิน',
-              onTap: () => _soFilterSheet(
-                    title: 'ความรู้สึกตัว',
-                    cats: [('ความรู้สึกตัว', _triLocOpts)],
-                    current: _triLoc,
-                    onPick: (o) => setState(() => _triLoc = o),
-                  )),
+              // มือถือ: แผ่นเดียวต่อเนื่อง 4 ข้อ เลือกแล้วไปข้อถัดไปเอง (ผู้ใช้ 2026-12-22)
+              onTap: () => _ptPhone
+                  ? _admNeuroSheet(0, syncGcs)
+                  : _soFilterSheet(
+                      title: 'ความรู้สึกตัว',
+                      cats: [('ความรู้สึกตัว', _triLocOpts)],
+                      current: _triLoc,
+                      onPick: (o) => setState(() => _triLoc = o),
+                    )),
           _procRow('การลืมตา', optLabel('E', _triEOpts, _triE),
               placeholder: 'ยังไม่ประเมิน',
-              onTap: () => pickGcs('การลืมตา (E)', 'E', _triEOpts, _triE,
-                  (x) => _triE = _triE == x ? null : x)),
+              onTap: () => _ptPhone
+                  ? _admNeuroSheet(1, syncGcs)
+                  : pickGcs('การลืมตา (E)', 'E', _triEOpts, _triE,
+                      (x) => _triE = _triE == x ? null : x)),
           _procRow('การพูด', optLabel('V', _triVOpts, _triV),
               placeholder: 'ยังไม่ประเมิน',
-              onTap: () => pickGcs('การตอบสนองทางวาจา (V)', 'V', _triVOpts,
-                  _triV, (x) => _triV = _triV == x ? null : x)),
+              onTap: () => _ptPhone
+                  ? _admNeuroSheet(2, syncGcs)
+                  : pickGcs('การตอบสนองทางวาจา (V)', 'V', _triVOpts, _triV,
+                      (x) => _triV = _triV == x ? null : x)),
           _procRow('การเคลื่อนไหว', optLabel('M', _triMOpts, _triM),
               placeholder: 'ยังไม่ประเมิน',
-              onTap: () => pickGcs('การตอบสนองทางการเคลื่อนไหว (M)', 'M',
-                  _triMOpts, _triM, (x) => _triM = _triM == x ? null : x)),
+              onTap: () => _ptPhone
+                  ? _admNeuroSheet(3, syncGcs)
+                  : pickGcs('การตอบสนองทางการเคลื่อนไหว (M)', 'M', _triMOpts,
+                      _triM, (x) => _triM = _triM == x ? null : x)),
           const Divider(height: 1.0, indent: 8.0, endIndent: 8.0, color: _line),
           Padding(
             padding: const EdgeInsets.fromLTRB(8.0, 14.0, 8.0, 8.0),
@@ -2317,8 +2352,10 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
   }
 
   /// หนึ่งข้อของ GCS: ป้ายซ้าย + การ์ดภาพเรียงจากดีสุดไปแย่สุด
+  /// [tileH] = เฉพาะการ์ดภาพสูงเท่านี้ ไม่มีหัวแถว (แผ่นต่อเนื่องบนมือถือมีหัวของตัวเอง)
   Widget _gcsRow(String name, String key, List<String> opts, String? cur,
-      ValueChanged<String> on) {
+      ValueChanged<String> on,
+      {double? tileH}) {
     final short = _TriagePagePart._gcsShort[key]!;
     // หัวแถว: ชื่อไทยสั้นเป็นหลัก (ตามแผ่นประเมิน GCS) · ตัวอักษร E V M + ชื่ออังกฤษตัวเล็กเป็นรอง
     final title = Text(
@@ -2366,18 +2403,20 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
       final cols = (bc.maxWidth - gap * (n - 1)) / n >= 96.0 ? n : (n + 1) ~/ 2;
       final w = (bc.maxWidth - gap * (cols - 1)) / cols;
       final compact = w < 72.0;
-      final h = (w * 1.2).clamp(104.0, 132.0);
+      final h = tileH ?? (w * 1.2).clamp(104.0, 132.0);
       final sel = cur == null ? -1 : opts.indexOf(cur);
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          title,
-          const SizedBox(width: 8.0),
-          Expanded(
-            child: Padding(
-                padding: const EdgeInsets.only(bottom: 3.0), child: sub),
-          ),
-        ]),
-        const SizedBox(height: 8.0),
+        if (tileH == null) ...[
+          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            title,
+            const SizedBox(width: 8.0),
+            Expanded(
+              child: Padding(
+                  padding: const EdgeInsets.only(bottom: 3.0), child: sub),
+            ),
+          ]),
+          const SizedBox(height: 8.0),
+        ],
         Wrap(spacing: gap, runSpacing: gap, children: [
           for (var i = 0; i < n; i++)
             SizedBox(
@@ -2388,7 +2427,7 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
               }, compact: compact, height: h),
             ),
         ]),
-        if (compact && sel >= 0) ...[
+        if (tileH == null && compact && sel >= 0) ...[
           const SizedBox(height: 6.0),
           Text(
               '$key${opts[sel].startsWith('C') ? 'C' : opts[sel].substring(1, 2)} ${short[sel]}',
@@ -4116,16 +4155,6 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
       );
     }
 
-    void toggleAct(String a) => setState(() {
-          if (a == 'ไม่มี') {
-            final was = _triAct.contains('ไม่มี');
-            _triAct.clear();
-            if (!was) _triAct.add('ไม่มี');
-          } else {
-            _triAct.remove('ไม่มี');
-            _triAct.contains(a) ? _triAct.remove(a) : _triAct.add(a);
-          }
-        });
     final acts = _triAct.where((a) => a != 'ไม่มี').length +
         (_triAct.contains('หัตถการใหญ่') ? 1 : 0);
     // ยืนยันไม่ยกระดับ (ESI v5): ติ๊กแล้วระบบไม่นับข้อนั้นเป็น ESI 2
@@ -4331,7 +4360,8 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           grid(5, [
             for (final a in _triActOpts)
-              _qOpt(a, null, _triAct.contains(a), () => toggleAct(a), h: 44.0),
+              _qOpt(a, null, _triAct.contains(a), () => _triActToggle(a),
+                  h: 44.0),
           ]),
           const SizedBox(height: 6.0),
           Text(
@@ -4340,7 +4370,7 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
               style: _t(10.5, color: _ink3, weight: FontWeight.w500)),
           const SizedBox(height: 8.0),
           _qOpt('ไม่มีกิจกรรม (มาตามนัด ขอใบรับรองแพทย์)', null,
-              _triAct.contains('ไม่มี'), () => toggleAct('ไม่มี'),
+              _triAct.contains('ไม่มี'), () => _triActToggle('ไม่มี'),
               h: 44.0),
         ]),
       ),
@@ -4367,17 +4397,56 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
     return why;
   }
 
+  /// ติ๊กกิจกรรมที่คาดว่าต้องทำ · "ไม่มี" กับข้ออื่นเลือกพร้อมกันไม่ได้
+  void _triActToggle(String a) => setState(() {
+        if (a == 'ไม่มี') {
+          final was = _triAct.contains('ไม่มี');
+          _triAct.clear();
+          if (!was) _triAct.add('ไม่มี');
+        } else {
+          _triAct.remove('ไม่มี');
+          _triAct.contains(a) ? _triAct.remove(a) : _triAct.add(a);
+        }
+      });
+
+  /// เปิด/ปิดแฟ้ม fast track · ปิด = ล้างเกณฑ์ที่ติ๊กไว้ (ไม่ค้างแบบมองไม่เห็นแล้วยังดัน ESI)
+  void _triFtToggle(String id, bool v) {
+    HapticFeedback.selectionClick();
+    final g = _triFtGroup[id];
+    setState(() {
+      if (v) {
+        _triFt[id] = DateTime.now();
+      } else {
+        _triFt.remove(id);
+        if (g != null) _triRed.removeWhere((k) => k.startsWith('$g:'));
+        if (id == 'stroke') _triLkw = null;
+      }
+    });
+  }
+
+  /// เลือกเวลาปกติครั้งสุดท้าย (LKW): วงล้อเวลาของ ER แทนนาฬิกาของระบบ
+  Future<void> _triLkwPick() async {
+    final now = DateTime.now();
+    final init = _triLkw == null
+        ? now
+        : DateTime(
+            now.year, now.month, now.day, _triLkw!.hour, _triLkw!.minute);
+    final d = await _dtSheet(
+      title: 'เวลาปกติครั้งสุดท้าย (LKW)',
+      initial: init.isAfter(now) ? now : init,
+      first: now.subtract(const Duration(days: 1)),
+      last: now,
+      timeOnly: true,
+    );
+    if (d != null && mounted) {
+      setState(() => _triLkw = TimeOfDay.fromDateTime(d));
+    }
+  }
+
   Widget _triRedCard() {
     final auto = _triRedAuto();
     final why = _triFtWhy();
     final lift = why.keys.toSet();
-    const order = ['trauma', 'stroke', 'stemi', 'sepsis', 'head'];
-    const groupOf = {
-      'stroke': 'Stroke',
-      'stemi': 'STEMI',
-      'sepsis': 'Sepsis',
-      'head': 'TBI'
-    };
     const icons = {
       'stroke': Icons.psychology_outlined,
       'stemi': Icons.monitor_heart_outlined,
@@ -4424,24 +4493,7 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(8.0)),
           visualDensity: VisualDensity.compact,
-          // เวลาเท่านั้น: วงล้อเวลาของ ER (_dtSheet timeOnly) แทนนาฬิกาของระบบ
-          onPressed: () async {
-            final now = DateTime.now();
-            final init = _triLkw == null
-                ? now
-                : DateTime(now.year, now.month, now.day, _triLkw!.hour,
-                    _triLkw!.minute);
-            final d = await _dtSheet(
-              title: 'เวลาปกติครั้งสุดท้าย (LKW)',
-              initial: init.isAfter(now) ? now : init,
-              first: now.subtract(const Duration(days: 1)),
-              last: now,
-              timeOnly: true,
-            );
-            if (d != null && mounted) {
-              setState(() => _triLkw = TimeOfDay.fromDateTime(d));
-            }
-          },
+          onPressed: _triLkwPick,
         );
 
     Widget row(String id, {bool first = false}) {
@@ -4449,20 +4501,8 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
       final at = _triFt[id];
       final on = at != null;
       final hint = why[id];
-      final g = groupOf[id];
-      void toggle(bool v) {
-        HapticFeedback.selectionClick();
-        setState(() {
-          if (v) {
-            _triFt[id] = DateTime.now();
-          } else {
-            // ปิดแฟ้ม = ล้างเกณฑ์ที่ติ๊กไว้ (ไม่ค้างแบบมองไม่เห็นแล้วยังดัน ESI)
-            _triFt.remove(id);
-            if (g != null) _triRed.removeWhere((k) => k.startsWith('$g:'));
-            if (id == 'stroke') _triLkw = null;
-          }
-        });
-      }
+      final g = _triFtGroup[id];
+      void toggle(bool v) => _triFtToggle(id, v);
 
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (!first) const Divider(height: 1.0, color: Color(0xFFE8EAED)),
@@ -4618,8 +4658,8 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
           // ที่ระบบแนะนำ (จากอาการ ประเภท ค่าที่คำนวณ) ขึ้นก่อน
           // กดสวิตช์หรือติ๊กเกณฑ์ในการ์ดนี้แล้วแถวไม่ย้ายที่
           for (final (k, id) in [
-            ...order.where(lift.contains),
-            ...order.where((id) => !lift.contains(id)),
+            ..._triFtOrder.where(lift.contains),
+            ..._triFtOrder.where((id) => !lift.contains(id)),
           ].indexed)
             row(id, first: k == 0),
         ]),

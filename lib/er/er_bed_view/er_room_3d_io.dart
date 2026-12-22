@@ -158,6 +158,10 @@ class ErRoomDrawCtl {
   void undo() => _s?._js('window.erDrawUndo && window.erDrawUndo()');
   void clear() => _s?._js('window.erDrawClear && window.erDrawClear()');
 
+  /// นิ้วนี้แตะโดนแผ่น/แถบเครื่องมือที่ลอยทับฉาก ไม่ใช่หุ่น: ฉากเลิกรับนิ้วนี้
+  /// (iOS ปล่อยสัมผัสรั่วถึง WebView ใต้ widget: ลากแผ่นแล้วหุ่นเอียงตาม)
+  void touchOff() => _s?._js('window.erTouchOff && window.erTouchOff()');
+
   /// ไปมุมมองรายละเอียดทันที (ไม่เล่นกล้องบินจากห้อง)
   void instant() => _s?._js('window.erInstant && window.erInstant()');
 
@@ -1113,8 +1117,9 @@ function centerOnFocus(target, topE) {
   const halfW = halfH * camera.aspect;
   _right.setFromMatrixColumn(camera.matrixWorld, 0);
   _up.setFromMatrixColumn(camera.matrixWorld, 1);
-  const off = _right.multiplyScalar(v.x * halfW)
-      .add(_up.multiplyScalar(v.y * halfH * topE));
+  // aimX/aimY: ให้จุดเล็งไปอยู่ตรงไหนของจอ (−1..1) แทนกึ่งกลาง · studio มือถือดันหุ่นชิดซ้าย/พ้นแผ่นล่าง
+  const off = _right.multiplyScalar((v.x - aimX * topE) * halfW)
+      .add(_up.multiplyScalar((v.y - aimY) * halfH * topE));
   camera.position.add(off);
   target.add(off);
   camera.lookAt(target);
@@ -4062,7 +4067,24 @@ const ndc = new THREE.Vector2();
 let downAt = null;
 let lastTap = 0;
 
+// นิ้วที่โดนแผ่น/แถบเครื่องมือของแอปซึ่งลอยทับฉาก (แอปบอกผ่าน erTouchOff): ทิ้งนิ้วนั้นจนยก
+// คำสั่งอาจมาก่อนหรือหลัง pointerdown เล็กน้อย จึงรับทั้งสองลำดับ
+let offAt = -1e9;
+let muted = false;
+window.erTouchOff = function () {
+  offAt = performance.now();
+  if (!pointers.size) return;
+  muted = true;
+  if (curStroke) { strokeRemove(curStroke); curStroke = null; }
+  erasing = null;
+  pointers.clear();
+  downAt = null; dragX = null; dragY = null; pinchBase = null;
+  dragging = false; spinVel = 0;
+};
+
 renderer.domElement.addEventListener('pointerdown', function (e) {
+  if (e.isPrimary) muted = performance.now() - offAt < 120;
+  if (muted) return;
   // นิ้วค้าง (ไม่ได้รับ pointerup) จะทำให้แตะครั้งถัดไปกลายเป็นหุบสองนิ้ว
   if (e.isPrimary) pointers.clear();
   downAt = { x: e.clientX, y: e.clientY };
@@ -4085,6 +4107,7 @@ renderer.domElement.addEventListener('pointerleave', dropPointer);
 
 renderer.domElement.addEventListener('pointerup', function (e) {
   dropPointer(e);
+  if (muted) return;
   if (drawUp()) { downAt = null; return; }
   if (!downAt) return;
   const moved = Math.abs(e.clientX - downAt.x) + Math.abs(e.clientY - downAt.y);
@@ -4098,6 +4121,7 @@ renderer.domElement.addEventListener('pointerup', function (e) {
   if (detailMode()) {
     const now = performance.now();
     if (now - lastTap < 320) {
+      if (homeAim && drawCfg) { window.erFocus(homeAim); lastTap = 0; return; }
       if (focusAim) { window.erFocus(null); lastTap = 0; return; }
       spinWant = 0; tiltWant = 0; zoomWant = 1; spinVel = 0;
       markDirty(30);
@@ -4219,6 +4243,7 @@ function pickBody(e) {
 // สองนิ้ว = ซูม (ยกเลิกเส้นที่กำลังวาด) · ยางลบ = แตะใกล้เส้นเพื่อลบทั้งเส้น
 let drawCfg = null;        // null = ปิด · {tool:'pen'|'eraser', color:'#rrggbb', r: รัศมีเส้น ม.}
 let curStroke = null;      // เส้นที่กำลังวาด
+let erasing = null;        // กำลังลากยางลบ {at: จุดแรกที่ยังไม่ลบ, t: เวลาเริ่ม}
 let strokes = [];          // {id, color, r, pts:[Vector3 ในพิกัดหุ่น], mesh, fig}
 window.erDrawMode = function (cfg) { drawCfg = cfg || null; };
 
@@ -5203,6 +5228,22 @@ function worldPerCm(fig, body) {
   }
   return fig.userData.wpc;
 }
+// ลบเส้นที่ใกล้จุดแตะที่สุด (ภายใน 3 ซม. จากขอบรอย)
+function eraseAt(h) {
+  const p = h.hit.point;
+  let hitSt = null, bestD = 0.03;
+  strokes.forEach(function (st) {
+    const edge = st.paint ? st.r : 0;
+    st.pts.forEach(function (q) {
+      const d = st.fig.localToWorld(q.clone()).distanceTo(p) - edge;
+      if (d < bestD) { bestD = d; hitSt = st; }
+    });
+  });
+  if (!hitSt) return;
+  strokeRemove(hitSt);
+  strokes = strokes.filter(function (s) { return s !== hitSt; });
+  send({ type: 'drawErase', id: hitSt.id });
+}
 function drawDown(e) {
   if (!detailMode() || !drawCfg || !e.isPrimary) return false;
   // ปักหมุด/เลือกบริเวณทำตอนยกนิ้ว · ลาก = หมุน/ซูมอย่างเดียว ไม่ปัก ไม่วาด
@@ -5210,20 +5251,8 @@ function drawDown(e) {
   const h = skinHit(e);
   if (!h) return false;
   if (drawCfg.tool === 'eraser') {
-    // ลบเส้นที่ใกล้จุดแตะที่สุด (ภายใน 3 ซม.)
-    const p = h.hit.point;
-    let hitSt = null, bestD = 0.03;
-    strokes.forEach(function (st) {
-      st.pts.forEach(function (q) {
-        const d = st.fig.localToWorld(q.clone()).distanceTo(p);
-        if (d < bestD) { bestD = d; hitSt = st; }
-      });
-    });
-    if (hitSt) {
-      strokeRemove(hitSt);
-      strokes = strokes.filter(function (s) { return s !== hitSt; });
-      send({ type: 'drawErase', id: hitSt.id });
-    }
+    // ลบตอนลากหรือยกนิ้ว ไม่ลบทันทีที่แตะ (เผื่อเป็นนิ้วที่โดนแผ่นทับฉาก ดู erTouchOff)
+    erasing = { at: h, t: performance.now() };
     return true;
   }
   let reg0 = null;
@@ -5249,6 +5278,15 @@ function drawDown(e) {
 }
 
 function drawMove(e) {
+  // ยางลบ: ลากถูลบได้ต่อเนื่อง (เริ่มบนตัวหุ่น) · นิ้วที่สองลง = ซูม เลิกลบ
+  if (erasing) {
+    if (pointers.size > 1) { erasing = null; return false; }
+    if (performance.now() - erasing.t < 80) return true;
+    if (erasing.at) { eraseAt(erasing.at); erasing.at = null; }
+    const on = skinHit(e);
+    if (on) eraseAt(on);
+    return true;
+  }
   if (!curStroke) return false;
   if (pointers.size > 1) {        // นิ้วที่สองลง = ซูม ยกเลิกเส้นนี้
     strokeRemove(curStroke);
@@ -5262,8 +5300,20 @@ function drawMove(e) {
     const ws = curStroke.fig.getWorldScale(new THREE.Vector3()).x || 1;
     const step = curStroke.paint ? curStroke.r * 0.35 : 0.003;
     if (p.distanceTo(last) * ws > step) {
+      const nm = curStroke.paint ? skinNormal(h) : null;
+      // ลากเร็ว นิ้วส่งจุดมาห่าง: เติมจุดระหว่างทางให้รอยระบายต่อเนื่อง ไม่ขาดเป็นดวง
+      // (ห่างเกินไป = ข้ามช่องว่าง เช่น จากลำตัวไปแขน ไม่เติม)
+      if (nm) {
+        const gap = p.distanceTo(last) * ws;
+        const n0 = curStroke.nrm[curStroke.nrm.length - 1];
+        const n = gap < curStroke.r * 8 ? Math.min(24, Math.floor(gap / step)) : 0;
+        for (let k = 1; k < n; k++) {
+          curStroke.pts.push(last.clone().lerp(p, k / n));
+          curStroke.nrm.push(n0.clone().lerp(nm, k / n).normalize());
+        }
+      }
       curStroke.pts.push(p);
-      if (curStroke.paint) curStroke.nrm.push(skinNormal(h));
+      if (nm) curStroke.nrm.push(nm);
       strokeBuild(curStroke);
     }
   }
@@ -5271,6 +5321,11 @@ function drawMove(e) {
 }
 
 function drawUp() {
+  if (erasing) {
+    if (erasing.at) eraseAt(erasing.at);
+    erasing = null;
+    return true;
+  }
   if (!curStroke) return false;
   const st = curStroke;
   curStroke = null;
@@ -5297,8 +5352,12 @@ function drawUp() {
 // มุมมองสำเร็จรูป: เลื่อนกล้องไปที่บริเวณหนึ่งบนหุ่น (จุดระหว่างข้อต่อ a→b ที่สัดส่วน t)
 // แล้วหมุน/เอียง/ซูมตามที่ระบุ · กล้องตามจุดนั้นทุกเฟรมระหว่างหุ่นหมุน · null = กลับทั้งตัว
 let focusAim = null;
+let homeAim = null;        // มุมทั้งตัวล่าสุดของ studio (f.home) · แตะสองครั้ง = กลับมุมนี้
 window.erFocus = function (f) {
   spinVel = 0;
+  aimXWant = (f && f.ox) || 0;
+  aimYWant = (f && f.oy) || 0;
+  homeAim = f ? (f.home ? Object.assign({}, f, { keep: false }) : homeAim) : null;
   if (!f) {
     focusAim = null;
     spinWant = 0; tiltWant = 0; zoomWant = 1;
@@ -5309,7 +5368,8 @@ window.erFocus = function (f) {
   }
   focusAim = f;
   // เล็งจุดบนผิว: คงมุมหมุนที่ผู้ใช้หมุนไว้ (เห็นด้านเดิมที่แตะ)
-  if (!f.pt) {
+  // f.keep = เปลี่ยนแค่ระยะ/ตำแหน่งบนจอ (แผ่นล่างขยับ) ไม่หมุนหุ่นกลับ
+  if (!f.keep && (!f.pt || f.spin != null)) {
     spinWant = f.spin || 0;
     tiltWant = f.tilt || 0;
   }
@@ -5453,6 +5513,7 @@ let zoomK = 1;
 let spinWant = 0;
 let tiltWant = 0;
 let zoomWant = 1;
+let aimX = 0, aimY = 0, aimXWant = 0, aimYWant = 0;
 window.erSetZoom = function (k) {
   zoomWant = Math.min(2.0, Math.max(0.42, k));
   markDirty(30);
@@ -5472,6 +5533,7 @@ function pinchDist() {
 }
 
 renderer.domElement.addEventListener('pointermove', function (e) {
+  if (muted) return;
   if (pointers.has(e.pointerId)) {
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   }
@@ -5606,8 +5668,10 @@ function reportPositions(moving) {
     });
     // หมุดที่ปัก (studio): ตำแหน่งบนจอ ไว้วางป้ายสิ่งที่พบแบบป้าย CC
     strokes.forEach(function (st) {
-      if (st.pts.length !== 1 || !st.fig) return;
-      const w = st.fig.localToWorld(st.pts[0].clone());
+      // รอยระบาย: จุดกลางรอย (เฉพาะตอนเปิด studio) ส่งเป็น paint: ไว้วางเลขบริเวณ
+      const paint = st.pts.length > 1 && st.paint && drawCfg;
+      if ((st.pts.length !== 1 && !paint) || !st.fig) return;
+      const w = st.fig.localToWorld(st.pts[Math.floor(st.pts.length / 2)].clone());
       let facing = true;
       // ทิศพุ่งออกจากผิว (พิกัดหุ่น): จากแกนกระดูกไปยังหมุด · หมุนไปด้านหลังแล้วซ่อนป้าย
       if (!st.n && st.body) {
@@ -5621,7 +5685,7 @@ function reportPositions(moving) {
       }
       w.project(camera);
       hotspots.push({
-        key: 'pin:' + st.id,
+        key: (paint ? 'paint:' : 'pin:') + st.id,
         x: (w.x + 1) / 2 * window.innerWidth,
         y: (-w.y + 1) / 2 * window.innerHeight,
         visible: w.z < 1 && facing,
@@ -5702,15 +5766,19 @@ function stepBody() {
   const ds = (spinWant - bodySpin) * 0.22;
   const dt = (tiltWant - bodyTilt) * 0.22;
   const dz = (zoomWant - zoomK) * 0.20;
+  const dax = (aimXWant - aimX) * 0.20, day = (aimYWant - aimY) * 0.20;
   const moving = Math.abs(ds) > 0.00015 || Math.abs(dt) > 0.00015 ||
-      Math.abs(dz) > 0.0004 || Math.abs(spinVel) > 0.0004;
+      Math.abs(dz) > 0.0004 || Math.abs(spinVel) > 0.0004 ||
+      Math.abs(dax) > 0.0002 || Math.abs(day) > 0.0002;
   if (!moving) {
     bodySpin = spinWant; bodyTilt = tiltWant; zoomK = zoomWant;
+    aimX = aimXWant; aimY = aimYWant;
     return false;
   }
   bodySpin += ds;
   bodyTilt += dt;
   zoomK += dz;
+  aimX += dax; aimY += day;
   applyBodySpin();
   return true;
 }

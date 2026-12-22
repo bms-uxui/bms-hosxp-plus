@@ -276,7 +276,9 @@ extension _FeaturesWorkflowWorkflowBlocksPart on _ErFlowHomeWidgetState {
             height: _flipFill ?? 560.0,
             child: ListView(
               key: ValueKey('disp-$f-$_dispPickNested'),
-              padding: const EdgeInsets.fromLTRB(0.0, 4.0, 0.0, 96.0),
+              // มือถือ: ขอบบน 16 มาจากแผงแล้ว (hero ↔ แถวแรก เท่าทุกหน้า)
+              padding:
+                  EdgeInsets.fromLTRB(0.0, _ptPhone ? 0.0 : 4.0, 0.0, 96.0),
               children: [_dispFormCard(f, items, _filled[_speechStep])],
             ),
           );
@@ -611,6 +613,7 @@ extension _FeaturesWorkflowWorkflowBlocksPart on _ErFlowHomeWidgetState {
   /// สภาพผู้ป่วย (+ SBAR เมื่อพยาบาลเลือก Admit) · วันเวลาออกจากห้อง
   Widget _dispFormCard(
       String f, Map<String, String> items, Map<String, String> known) {
+    if (_ptPhone) return _dispPhone(f, _fieldOptions(f, items[f] ?? ''));
     if (f == _dispLabel && _dispPickNested) {
       return _dispPickPage(_fieldOptions(f, items[f] ?? ''));
     }

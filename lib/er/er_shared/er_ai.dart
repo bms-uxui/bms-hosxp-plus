@@ -17,6 +17,7 @@ import 'package:posthog_flutter/posthog_flutter.dart';
 
 export 'er_so_import.dart';
 export 'er_pdf_view.dart';
+export 'er_baimon_figure.dart';
 
 class ErAi {
   ErAi._();

@@ -2249,7 +2249,7 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                                                             alignment: Alignment
                                                                 .topCenter,
                                                             maxHeight: 290.0,
-                                                            child: _AiNurseFlat(
+                                                            child: _BmFigure(
                                                                 height: 290.0,
                                                                 thinking:
                                                                     firstWait),
@@ -4636,6 +4636,8 @@ $_csPickRule
                       key: ValueKey(
                           'plot-${p.hn}-${plots.map((x) => x.code).join()}'),
                       paused: fold ||
+                          // วาดภาพอยู่ = ใช้กล้องตัวเดียวกัน ห้ามวนซูมทับ
+                          _studioOn ||
                           (_speechOpen && !_ptWfMini.value) ||
                           _timelineOpen ||
                           _f9Open,
@@ -5222,8 +5224,7 @@ $_csPickRule
         : (kind == 1 ? drSteps : nurseSteps);
     bool isDone(int i) {
       if (i <= _ptMcCard) return false;
-      final (ok, n) = _clyStep(i);
-      return n > 0 && ok == n;
+      return _wfStepSaved(i);
     }
 
     const fab = 56.0, cardH = 320.0;
@@ -6459,10 +6460,7 @@ $_csPickRule
     HapticFeedback.selectionClick();
     // ทุกขั้นรวมขั้นย่อยในกลุ่ม (ชุดเดียวกับการ์ดเมนูตรวจรักษา ผู้ใช้ 2026-12-11 "ไม่ครบ")
     final steps = [for (final i in _stepOrder) i];
-    bool isDone(int i) {
-      final (ok, n) = _clyStep(i);
-      return n > 0 && ok == n;
-    }
+    bool isDone(int i) => _wfStepSaved(i);
 
     final doneN = steps.where(isDone).length;
     final nextAt = steps.indexWhere((i) => !isDone(i));
@@ -6516,11 +6514,12 @@ $_csPickRule
 
     String status(int i) {
       final (ok, n) = _clyStep(i);
+      final saved = _wfStepSaved(i);
       return n == 0
-          ? 'ยังไม่มีรายการ'
-          : ok == n
-              ? 'บันทึกครบแล้ว'
-              : ok == 0
+          ? (saved ? 'บันทึกแล้ว' : 'ยังไม่มีรายการ')
+          : saved
+              ? (ok == n ? 'บันทึกครบแล้ว' : 'บันทึกแล้ว')
+              : ok == 0 || ok == n
                   ? 'ยังไม่ได้บันทึก'
                   : 'บันทึกแล้ว $ok จาก $n รายการ';
     }
@@ -6731,24 +6730,32 @@ $_csPickRule
     // ซักประวัติ (มือถือ): หน้าตามหัวข้อของซักประวัติ 3 หน้า + สรุป ชุดเดียวกับจุดบนแผ่นกรอก
     // (ไม่ใช่หน้าของ _uiSeq 8 หน้า ผู้ใช้ 2026-12-17)
     final hxMode = _ptPhone && label == 'ซักประวัติ' && _hxPhoneMeta.isNotEmpty;
-    final shown = hxMode
+    // คัดกรอง (มือถือ): 3 หน้า + สรุป เช่นเดียวกัน
+    final admMode = _admPhoneOn;
+    final shown = admMode
         ? <(int, (String, bool))>[
-            for (final (i, m) in _hxPhoneMeta.indexed) (i, m),
-            (
-              _hxPhoneMeta.length,
-              ('สรุปก่อนบันทึก', _hxPhoneMeta.every((x) => x.$2))
-            ),
+            for (final (i, m) in _admPhoneMeta.indexed) (i, m),
           ]
-        : seq.isEmpty
-            ? const <(int, (String, bool))>[]
-            : _wfStepperMeta(seq);
-    final cur = hxMode
-        ? (_uiIdx == 2
-            ? _hxPhoneMeta.length
-            : _hxPage.clamp(0, _hxPhoneMeta.length - 1))
-        : seq.isEmpty
-            ? -1
-            : _pageAt(seq);
+        : hxMode
+            ? <(int, (String, bool))>[
+                for (final (i, m) in _hxPhoneMeta.indexed) (i, m),
+                (
+                  _hxPhoneMeta.length,
+                  ('สรุปก่อนบันทึก', _hxPhoneMeta.every((x) => x.$2))
+                ),
+              ]
+            : seq.isEmpty
+                ? const <(int, (String, bool))>[]
+                : _wfStepperMeta(seq);
+    final cur = admMode
+        ? _admPage.clamp(0, 3)
+        : hxMode
+            ? (_uiIdx == 2
+                ? _hxPhoneMeta.length
+                : _hxPage.clamp(0, _hxPhoneMeta.length - 1))
+            : seq.isEmpty
+                ? -1
+                : _pageAt(seq);
     // หน้าเยอะ (เช่น 7 หน้า) = ย่อวงให้พอดีความกว้าง ไม่ล้นขวา (วัดใน LayoutBuilder ของแถว)
     var dot = 28.0;
     Widget pageDot(int k) {
@@ -6770,7 +6777,9 @@ $_csPickRule
         // แตะเลข = ไปหน้านั้น (หน้าสรุปด้วย) แล้วขยายแผ่นกรอก
         onTap: () {
           HapticFeedback.selectionClick();
-          if (hxMode) {
+          if (admMode) {
+            _admPage = page;
+          } else if (hxMode) {
             // หน้าหัวข้อ = เปิดหน้านั้น · หน้าสรุป = ขยายกลับที่หน้าเดิม (สรุปต้องผ่านการเช็กปุ่มตรวจทาน)
             if (page < _hxPhoneMeta.length) {
               _uiIdx = 1;
@@ -6895,9 +6904,11 @@ $_csPickRule
                               children: [
                                   const SizedBox(height: 1.0),
                                   Text(
-                                      n == 0
-                                          ? 'กำลังบันทึก ${p.name}'
-                                          : 'บันทึกแล้ว $ok จาก $n รายการ',
+                                      admMode
+                                          ? 'กรอกครบ ${shown.take(3).where((x) => x.$2.$2).length} จาก 3 หน้า'
+                                          : n == 0
+                                              ? 'กำลังบันทึก ${p.name}'
+                                              : 'บันทึกแล้ว $ok จาก $n รายการ',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: _t(12.5, color: _ink3)),
@@ -7107,11 +7118,21 @@ $_csPickRule
         // ตรวจร่างกาย: ภาพวาดแพทย์ตรวจ (_ExamHero ตัวเดียวกับการ์ด PE แท็บเล็ต) ไม่ใช่ไฟล์ภาพ
         'ตรวจร่างกาย' => 'exam',
         'สังเกตอาการ' => 'assets/images/er_obs_bed.png',
+        // คัดกรอง (มือถือ): ภาพตามหน้า · คลิปบอร์ดอาการ (หน้าแรกและสรุป) · ใบหน้า · เตียงเข็นด่วน
+        'คัดกรอง' when _ptPhone => switch (_admPage) {
+            1 => 'assets/images/er_face3d_3.png',
+            2 => 'assets/images/er_ov_emergent_fig.png',
+            _ => 'cc',
+          },
         // ซักประวัติ: ภาพคลิปบอร์ดอาการสำคัญ (ชุดเดียวกับหน้าอาการสำคัญและ HPI) · ภาพถุงมือหัตถการไม่ตรงเรื่อง
         // (ผู้ใช้ 2026-12-17 "รูปประกอบไม่ใช่อันนี้")
         'ซักประวัติ' => 'cc',
         // สั่งการรักษา: ภาพใบ Standing Order (ชุดเดียวกับการ์ดแท็บเล็ต) แทนป้ายแขวน (ผู้ใช้ 2026-12-15 "mobile principle")
         'สั่งการรักษา' => 'assets/images/er_hero_standing_order.png',
+        // จำหน่าย (มือถือ): ภาพของการ์ดในหน้านั้น เตียง = สภาพผู้ป่วย · ปฏิทิน = วันเวลาออก
+        'ออกจาก ER' || 'จำหน่าย' when _ptPhone => _formAt == 1
+            ? 'assets/images/er_os_calendar.png'
+            : 'assets/images/er_obs_bed.png',
         _ => null,
       };
 
@@ -7152,6 +7173,11 @@ $_csPickRule
           _hxPage = k;
         });
       });
+    }
+    // คัดกรอง (พยาบาล): จุด = 3 หน้า + หน้าสรุป
+    if (_admPhoneOn) {
+      return _ptStepDots(_admPhoneMeta, _admPage.clamp(0, 3),
+          (k) => setState(() => _admPage = k));
     }
     // สังเกตอาการ (พยาบาล): จุดตามหน้าของ flow ตัวเอง (รับเข้า กิจกรรม สรุป) แทนหน้าของ _uiSeq
     if (_obsPhoneDots case (final meta, final now)) {
@@ -7382,6 +7408,19 @@ $_csPickRule
         }
       );
     }
+    // คัดกรอง (พยาบาล): ชื่อหน้า + คำอธิบายคงที่ของหน้า
+    if (_admPhoneOn) {
+      final i = _admPage.clamp(0, 3);
+      return (
+        _admPhoneMeta[i].$1,
+        const [
+          'ประเภทผู้ป่วยและอาการที่มา',
+          'GCS รูม่านตา และความปวด',
+          'ประเมิน ESI ตามลำดับ',
+          'แตะรายการเพื่อแก้',
+        ][i]
+      );
+    }
     // สังเกตอาการ (พยาบาล): flow ของตัวเอง = ชื่อหน้าตามช่วงของ flow (ไม่ใช่หน้าของ _uiSeq)
     if (_obsPhoneHero case final h?) return h;
     final seq = _wfReady ? _uiSeq : const <ErUiBlock>[];
@@ -7410,7 +7449,10 @@ $_csPickRule
       return (
         'สรุปก่อนบันทึก',
         missing.isEmpty
-            ? 'ตรวจทานข้อมูล${_stepShown(label)} แตะรายการเพื่อแก้'
+            // มือถือ: บรรทัดเดียว (คำเดียวกับหน้าสรุป Observe) ยาวกว่านี้ตัดบรรทัดเพราะภาพ
+            ? (_ptPhone
+                ? 'แตะรายการเพื่อแก้'
+                : 'ตรวจทานข้อมูล${_stepShown(label)} แตะรายการเพื่อแก้')
             : 'ยังขาด ${missing.length} ช่อง แตะรายการเพื่อกรอก'
       );
     }
@@ -7427,6 +7469,8 @@ $_csPickRule
           : switch (name) {
               'One Day' => 'เลือกรายการที่ทำครั้งเดียววันนี้',
               'Continuation' => 'เลือกรายการที่ทำซ้ำตามรอบ',
+              'สภาพผู้ป่วย' => _formAllSub(_dispLabel),
+              'วันเวลาออก' => _formAllSub(_outTimeLabel),
               _ => fill,
             };
       return (name, sub);
@@ -7594,10 +7638,18 @@ $_csPickRule
                                       child: Transform.flip(
                                           flipX: true,
                                           child: _CcArt(paths: _ptCcArtPaper6)))
-                                  : Image.asset(art,
-                                      fit: BoxFit.contain,
-                                      alignment: Alignment.bottomRight,
-                                      filterQuality: FilterQuality.medium),
+                                  : Padding(
+                                      // ปฏิทินเป็นภาพทรงสูง: ย่อลงไม่ให้ห่วงชนปุ่มย่อมุมขวาบน
+                                      padding: EdgeInsets.only(
+                                          top:
+                                              art.endsWith('er_os_calendar.png')
+                                                  ? 36.0
+                                                  : 0.0),
+                                      child: Image.asset(art,
+                                          fit: BoxFit.contain,
+                                          alignment: Alignment.bottomRight,
+                                          filterQuality: FilterQuality.medium),
+                                    ),
                         ),
                       ),
                     ),
@@ -7715,6 +7767,9 @@ $_csPickRule
     final sig = [
       _speechStep,
       _uiIdx,
+      // จำหน่าย: ฟอร์มบล็อกเดียวหลายหน้า (หน้า SBAR ยาว) เปลี่ยนหน้า = เริ่มบนสุดเหมือนกัน
+      if (_stepLabels(_speechStep).contains(_dispLabel)) _formAt,
+      if (_admPhoneOn) _admPage,
       heroOnIntro,
       if (_wfReady) _wfNestedNav()?.$1,
       _procEdit,
@@ -17867,48 +17922,15 @@ class _AiThinkAvatarState extends State<_AiThinkAvatar>
   }
 }
 
-class _AiNurseFlat extends StatefulWidget {
-  const _AiNurseFlat({this.height = 180.0, this.thinking = false});
+/// ใบหม่อนเต็มตัว idle / ท่าคิด · สลับท่าแบบหันหน้าไปจริง (er_baimon_figure.dart)
+class _BmFigure extends StatelessWidget {
+  const _BmFigure({this.height = 180.0, this.thinking = false});
   final double height;
-
-  /// true = ท่าคิด (Figma 1908:2) แทน idle · สลับแบบจางข้าม
   final bool thinking;
-  @override
-  State<_AiNurseFlat> createState() => _AiNurseFlatState();
-}
 
-class _AiNurseFlatState extends State<_AiNurseFlat> {
   @override
-  Widget build(BuildContext context) {
-    // idle ของ Figma 1899:68 (ผู้ใช้ 2026-12-18): หันหัว 3D เหลือบตา แขนขยับ วน 2 วิ · ภาพเฟรม 225 × 450
-    final h = widget.height;
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 260),
-      child: widget.thinking
-          ? _AiSprite(
-              key: const ValueKey('think'),
-              asset: 'assets/images/er_baitoey_think_body.png',
-              cols: 10,
-              rows: 7,
-              frames: 68,
-              cellW: 225.0,
-              cellH: 450.0,
-              ms: 3400,
-              width: h / 2.0,
-              height: h)
-          : _AiSprite(
-              key: const ValueKey('idle'),
-              asset: 'assets/images/er_baitoey_idle_body.png',
-              cols: 10,
-              rows: 4,
-              frames: 40,
-              cellW: 225.0,
-              cellH: 450.0,
-              ms: 2000,
-              width: h / 2.0,
-              height: h),
-    );
-  }
+  Widget build(BuildContext context) =>
+      ErBaimonFigure(height: height, thinking: thinking);
 }
 
 /// ป้ายประกาย AI ห้อยมุมรูปใบหม่อน (แถบหัวแท็บเล็ต = ซ้ายล่าง · ปุ่มมือถือ = ขวาล่าง)

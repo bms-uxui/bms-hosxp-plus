@@ -3969,6 +3969,13 @@ const Map<String, String> _peBoneLoc = {
 const double _pi = 3.14159265;
 const Map<String, Object?> _peWhole = {'a': 'Pelvis', 'zoom': 1.4};
 
+/// studio มือถือ: ซูมที่หุ่นทั้งตัวเต็มส่วนที่เห็น = fit / สัดส่วนที่เห็นเหนือแผ่น + base
+/// (base ชดเชยความสูงของตัวหุ่นบนเตียงจากพื้น: ขนาดบนจอแปรตามระยะกล้องถึงหุ่น ไม่ใช่ถึงพื้น)
+/// และระยะดันเชิงกรานขึ้นจากกึ่งกลาง (ขายาวกว่าช่วงบน) ให้หัวกับเท้าเว้นขอบเท่ากัน
+const double _peWholeFit = 0.93;
+const double _peWholeBase = 0.3;
+const double _peWholeLift = 0.08;
+
 /// บริเวณร่างกาย (taxonomy เดียวกับ CIS body map: bms-uxui/cis-redesign-2026)
 /// id → (ชื่อไทย, ตำแหน่งใน _peLocs สำหรับไฮไลต์หุ่น 3D, ซูมกล้อง)
 /// r/l = ขวา/ซ้ายของผู้ป่วย · ขึ้นต้น b = ด้านหลัง
@@ -4122,16 +4129,18 @@ extension _FeaturesWorkflowPeStudioPart on _ErFlowHomeWidgetState {
       LayoutBuilder(builder: (context, box) {
         // มือถือ เลือกบริเวณหัตถการ: หุ่นเต็มกว้างระหว่างแถบบนกับแผงล่าง (ไม่มีแผงขวา)
         final sitePh = _ptPhone && _studioSite != null;
-        // มือถือ studio วาดภาพ: หุ่นครึ่งบน (48% ของพื้นที่ใต้แถบบน) · แผงครึ่งล่าง
+        // มือถือ studio วาดภาพ: ฉากสูงถึงขอบล่างจอ แผ่นรายการลอยทับ
+        // ตอนพักหุ่นเห็น 64% ของพื้นที่ใต้แถบบน (ผู้ใช้ 2026-12-22 "ตัวหุ่นซ้ายใหญ่ ๆ เต็ม ๆ")
+        // กล้องย่อ/ขยายหุ่นให้เต็มส่วนที่เห็นเอง = ไม่ resize WebView ตอนลากแผ่น
         final studioPh = _ptPhone && _studioSite == null;
         final pad = MediaQuery.paddingOf(context);
-        final sceneH = (box.maxHeight - pad.top - 64.0) * 0.48;
+        final sceneH = (box.maxHeight - pad.top - 64.0) * 0.64;
         final to = sitePh
             ? Rect.fromLTRB(0.0, pad.top + 64.0, box.maxWidth,
                 box.maxHeight - _sitePickPanelH - pad.bottom)
             : studioPh
                 ? Rect.fromLTRB(
-                    0.0, pad.top + 64.0, box.maxWidth, pad.top + 64.0 + sceneH)
+                    0.0, pad.top + 64.0, box.maxWidth, box.maxHeight)
                 : Rect.fromLTRB(
                     0.0, pad.top + 64.0, box.maxWidth - 380.0, box.maxHeight);
         // กรอบเริ่ม: ขนาดสัดส่วนเดียวกับ to ย่อให้สูงเท่ากรอบเดิม วางกลางกรอบเดิม
@@ -4165,6 +4174,7 @@ extension _FeaturesWorkflowPeStudioPart on _ErFlowHomeWidgetState {
                 onClose: _peCloseStudio)
             : _PeStudio(
                 sceneH: studioPh ? sceneH : null,
+                canvas: studioPh ? to.size : Size.zero,
                 ctl: _sceneCtl,
                 canvasKey: _studioCanvasKey,
                 ready: _studioReady,
@@ -4251,9 +4261,13 @@ extension _FeaturesWorkflowPeStudioPart on _ErFlowHomeWidgetState {
                       child: ColoredBox(color: Color(0xFFF1F3F4))),
                 ),
               Positioned.fill(
-                child: IgnorePointer(
-                  ignoring: t < 0.98,
-                  child: _StudioChromeSlide(t: t, child: child!),
+                // นิ้วโดนแผ่น/แถบเครื่องมือ = ฉากข้างใต้ไม่รับนิ้วนี้ (พื้นที่ว่างไม่นับ)
+                child: Listener(
+                  onPointerDown: (_) => _sceneCtl.touchOff(),
+                  child: IgnorePointer(
+                    ignoring: t < 0.98,
+                    child: _StudioChromeSlide(t: t, child: child!),
+                  ),
                 ),
               ),
             ]);
@@ -4576,11 +4590,15 @@ class _PeStudio extends StatefulWidget {
       this.others = const [],
       this.labs = const [],
       this.imaging = const [],
-      this.sceneH})
+      this.sceneH,
+      this.canvas = Size.zero})
       : anim = null;
 
-  /// มือถือ: ความสูงพื้นที่หุ่น (ครึ่งบน) · แผงเนื้อหาอยู่ครึ่งล่าง · null = แท็บเล็ต (แผงขวา 380)
+  /// มือถือ: ความสูงของหุ่นที่เห็นเหนือแผ่นรายการตอนพัก · null = แท็บเล็ต (แผงขวา 380)
   final double? sceneH;
+
+  /// มือถือ: ขนาดฉากทั้งผืน (ใต้แถบบนถึงขอบล่างจอ รวมส่วนที่แผ่นทับ)
+  final Size canvas;
 
   /// ภาพของแพทย์คนอื่น (และภาพเก่าของตัวเอง): แสดงรวมบนหุ่นเดียวกัน ดู/อ่านได้ แก้ไม่ได้
   final List<_PeShot> others;
@@ -4688,6 +4706,180 @@ class _PeStudioState extends State<_PeStudio> {
   /// บริเวณที่เลือกอยู่ (id แบบ CIS) · null = ภาพรวม
   String? _region;
 
+  // ------------------------------------------------ มือถือ: แผ่นรายการ + กล้อง
+
+  bool get _ph => widget.sceneH != null;
+
+  /// แถบเครื่องมือข้างขวา: 76 + ระยะขอบ 12 · ดูอย่างเดียว = ไม่มีแถบ
+  double get _railW => widget.readOnly ? 0.0 : 88.0;
+
+  final DraggableScrollableController _sheet = DraggableScrollableController();
+  ScrollController? _sheetScroll;
+
+  /// จุดพักของแผ่นที่กล้องจัดหุ่นให้อยู่ (สัดส่วนความสูงฉาก): หุบ หรือ พัก
+  late double _ext = _rest;
+
+  /// ช่วงที่แอปเลื่อนแผ่นเอง: ไม่อ่านตำแหน่งแผ่นกลับมาจัดกล้องซ้ำ
+  DateTime _sheetAuto = DateTime(2000);
+
+  /// แผ่นหลบลงเองตอนเลือกระบาย/ยางลบ (กลับปักหมุด/สำรวจ = ขึ้นมาที่เดิม)
+  bool _autoPeek = false;
+
+  /// เส้น/หมุดที่เพิ่มรอบนี้ ตามลำดับ (ปุ่มย้อน)
+  final List<String> _added = [];
+
+  /// หุบ = เหลือที่จับ + หัวข้อ · พัก = ภาพรวมหุ่นใหญ่ / หน้าบริเวณครึ่งจอ (มีช่องกรอก + ปุ่ม)
+  double get _peek => widget.canvas.height <= 0.0
+      ? 0.12
+      : ((62.0 + MediaQuery.paddingOf(context).bottom * 0.5) /
+              widget.canvas.height)
+          .clamp(0.08, 0.24);
+  double get _rest => !_ph || widget.canvas.height <= 0.0
+      ? 0.36
+      : _region != null
+          ? 0.5
+          : 1.0 - widget.sceneH! / widget.canvas.height;
+
+  /// ความสูงของหุ่นที่เห็นเหนือแผ่น
+  double get _seeH => widget.canvas.height * (1.0 - _ext);
+
+  /// ตำแหน่งบนจอที่ให้กล้องวางจุดเล็ง: กลางพื้นที่ว่างซ้ายของแถบเครื่องมือ เหนือแผ่น (หน่วย −1..1)
+  Map<String, Object?> get _aim => {
+        'ox': -_railW / widget.canvas.width,
+        'oy': _ext,
+      };
+
+  /// ทั้งตัว: มือถือ = หัวถึงเท้าเต็มส่วนที่เห็น · แท็บเล็ต = ค่าเดิม
+  Map<String, Object?> get _whole => !_ph
+      ? _peWhole
+      : {
+          ..._peWhole,
+          ..._aim,
+          'oy': _ext + _peWholeLift * (1.0 - _ext),
+          'zoom': (_peWholeFit / (1.0 - _ext) + _peWholeBase).clamp(0.3, 2.0),
+          'home': true,
+        };
+
+  /// จัดหุ่นให้เต็มส่วนที่เห็นใหม่ (แผ่นขยับ) โดยไม่หมุนหุ่นกลับ
+  void _fit() {
+    if (!_ph) return;
+    if (_region == null) {
+      _ctl.focus({..._whole, 'spin': _peTurns[_turn].$2, 'keep': true});
+    } else {
+      _aimRegion(_region!, null, keep: true);
+    }
+  }
+
+  /// จุดดีดของแผ่น: ต้องเป็น list ตัวเดิมเมื่อค่าเท่าเดิม
+  /// (list ใหม่ทุก build = DraggableScrollableSheet ตัดการลากแล้วดีดกลับจุดพัก)
+  List<double> _snaps = const [];
+  List<double> _snapAt(double v) =>
+      _snaps.length == 1 && _snaps.first == v ? _snaps : _snaps = [v];
+
+  /// พื้นขาวหลังท้ายแผ่น (ช่วงที่เนื้อหาจางใต้ปุ่ม) สูงไม่เกินตัวแผ่นที่เห็นอยู่
+  Widget _sheetBacking() => IgnorePointer(
+        child: ListenableBuilder(
+          listenable: _sheet,
+          builder: (context, _) {
+            final v = _sheet.isAttached ? _sheet.size : _rest;
+            return Align(
+              alignment: Alignment.bottomCenter,
+              child: SizedBox(
+                width: double.infinity,
+                height: (v * widget.canvas.height - 24.0).clamp(0.0, 120.0),
+                child: const ColoredBox(color: _panel),
+              ),
+            );
+          },
+        ),
+      );
+
+  /// ขนาดแผ่นตอนนิ้วลง (null = ไม่ได้ลาก)
+  double? _dragFrom;
+
+  /// ปล่อยนิ้ว: ลากเกิน 8% ของจอ = ไปจุดถัดไปตามทิศที่ลาก แม้ปล่อยช้า
+  /// (ค่าเดิมของ Flutter ดีดเข้าจุดใกล้สุด ลากช้า ๆ ขึ้นแล้วเด้งกลับ เหมือนลากไม่ขึ้น)
+  void _sheetDrop(double top) {
+    final from = _dragFrom;
+    _dragFrom = null;
+    if (from == null || !_sheet.isAttached) return;
+    final at = _sheet.size, d = at - from;
+    if (d.abs() < 0.08) return;
+    final stops = [_peek, _rest, if (top > _rest + 0.005) top];
+    final to = d > 0.0
+        ? stops.firstWhere((v) => v >= at - 0.001, orElse: () => stops.last)
+        : stops.lastWhere((v) => v <= at + 0.001, orElse: () => stops.first);
+    // รอให้การลากจบก่อน แล้วค่อยเลื่อน (ทับการดีดของแผ่นเอง)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_sheet.isAttached || _dragFrom != null) return;
+      _sheet.animateTo(to,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic);
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  /// เลื่อนแผ่นไปจุดพัก [v] แล้วจัดกล้องตาม · เนื้อหาเริ่มบนสุดเสมอ
+  void _sheetTo(double v) {
+    if (!_ph) return;
+    _sheetAuto = DateTime.now().add(const Duration(milliseconds: 420));
+    setState(() => _ext = v);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_sheet.isAttached) return;
+      final sc = _sheetScroll;
+      if (sc != null && sc.hasClients && sc.offset > 0.0) sc.jumpTo(0.0);
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _sheet.jumpTo(v);
+      } else {
+        _sheet.animateTo(v,
+            duration: const Duration(milliseconds: 340),
+            curve: Curves.easeOutCubic);
+      }
+    });
+  }
+
+  /// ผู้ใช้ลากแผ่นเอง: ข้ามครึ่งทางระหว่างหุบกับพัก = หุ่นขยาย/ย่อตาม
+  bool _onSheet(DraggableScrollableNotification n) {
+    if (DateTime.now().isBefore(_sheetAuto)) return false;
+    final v = n.extent < (_peek + _rest) / 2.0 ? _peek : _rest;
+    if ((v - _ext).abs() < 0.001) return false;
+    HapticFeedback.selectionClick();
+    _autoPeek = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() => _ext = v);
+      _fit();
+    });
+    return false;
+  }
+
+  /// เลือกเครื่องมือ · มือถือ: ระบาย/ยางลบต้องเล็ง แผ่นจึงหลบลงให้หุ่นใหญ่ขึ้น
+  void _pickTool(String id) {
+    if (_tool == id) return;
+    setState(() => _tool = id);
+    if (!_ph) return;
+    HapticFeedback.selectionClick();
+    final fine = id == 'pen' || id == 'eraser';
+    if (fine && _ext > _peek + 0.01) {
+      _autoPeek = true;
+      _sheetTo(_peek);
+      _fit();
+    } else if (!fine && _autoPeek) {
+      _autoPeek = false;
+      _sheetTo(_rest);
+      _fit();
+    }
+  }
+
+  /// ย้อนหมุด/รอยล่าสุดของรอบนี้ · บริเวณไม่เหลือข้อมูล = กลับภาพรวม
+  void _undoLast() {
+    if (_added.isEmpty) return;
+    HapticFeedback.lightImpact();
+    final id = _added.removeLast();
+    setState(() => _strokes.removeWhere((s) => s['id'] == id));
+    if (_region != null && !_used.contains(_region)) _overview();
+  }
+
   /// มุมกล้องปัจจุบัน (ดัชนีใน _peTurns)
   int _turn = 0;
 
@@ -4731,12 +4923,16 @@ class _PeStudioState extends State<_PeStudio> {
   /// ไม่ให้ป้ายไปทับแผ่นลอย (อวัยวะภายในซ้าย · เครื่องมือขวา)
   List<Widget> _labels(Size area) {
     // focus บริเวณอยู่ = แสดงป้ายเฉพาะหมุดของบริเวณนั้น (หมุดที่เพิ่งปัก) ไม่มี plot อื่น/CC/Dx
-    const h = 32.0, gap = 6.0, lead = 22.0;
-    const leftLimit = 176.0; // ขอบขวาของรายการอวัยวะภายใน + ระยะ
+    const h = 32.0, gap = 6.0;
+    final lead = _ph ? 16.0 : 22.0;
+    // ขอบขวาของรายการอวัยวะภายใน + ระยะ · มือถือไม่มีรายการนี้
+    final leftLimit = _ph ? 12.0 : 176.0;
     final rightLimit = area.width - 96.0; // ขอบซ้ายของแถบเครื่องมือ
-    const top0 = 64.0; // ใต้แถบมุมมอง
+    final top0 = _ph ? 12.0 : 64.0; // ใต้แถบมุมมอง
     final bottom0 = area.height - 24.0;
-    final style = _t(13.5, color: _inkTitle, weight: FontWeight.w700);
+    final style =
+        _t(_ph ? 12.5 : 13.5, color: _inkTitle, weight: FontWeight.w700)
+            .copyWith(height: _ph ? 1.3 : null);
     double textW(String t) {
       final tp = TextPainter(
           text: TextSpan(text: t, style: style),
@@ -4841,25 +5037,15 @@ class _PeStudioState extends State<_PeStudio> {
       }
     }
 
-    // เรียงตามความสูง ดันไม่ให้ทับกัน
-    void stack(List<_StudioLabel> l) {
-      l.sort((a, b) => a.at.dy.compareTo(b.at.dy));
-      var y = top0 - gap;
-      for (final it in l) {
-        it.y = math.max(it.at.dy - h / 2, y + gap);
-        y = it.y + h;
-      }
-      var lim = bottom0;
-      for (final it in l.reversed) {
-        if (it.y + h > lim) it.y = lim - h;
-        lim = it.y - gap;
-      }
+    // มือถือ: ซ้ายเป็นแถบมุมมอง ป้ายอยู่คอลัมน์เดียวระหว่างหุ่นกับแถบเครื่องมือ
+    if (_ph) {
+      right
+        ..addAll(left)
+        ..sort((a, b) => a.at.dy.compareTo(b.at.dy));
+      left.clear();
     }
-
-    stack(left);
-    stack(right);
-    // คอลัมน์ต้องเหลือที่ให้ป้ายอย่างน้อย 140 ไม่ล้นไปทับแผ่นลอย
-    const minW = 140.0;
+    // คอลัมน์ต้องเหลือที่ให้ป้าย ไม่ล้นไปทับแผ่นลอย
+    final minW = _ph ? 122.0 : 140.0;
     final xl = left.isEmpty
         ? 0.0
         : colL(left)
@@ -4868,6 +5054,27 @@ class _PeStudioState extends State<_PeStudio> {
     final xr = right.isEmpty
         ? 0.0
         : colR(right).clamp(0.0, math.max(0.0, rightLimit - minW)).toDouble();
+    // มือถือ: ข้อความยาวขึ้นสองบรรทัด ไม่ตัดท้าย
+    double hOf(_StudioLabel it) =>
+        _ph && it.w - 6.0 > rightLimit - xr ? 44.0 : h;
+
+    // เรียงตามความสูง ดันไม่ให้ทับกัน
+    void stack(List<_StudioLabel> l) {
+      l.sort((a, b) => a.at.dy.compareTo(b.at.dy));
+      var y = top0 - gap;
+      for (final it in l) {
+        it.y = math.max(it.at.dy - hOf(it) / 2, y + gap);
+        y = it.y + hOf(it);
+      }
+      var lim = bottom0;
+      for (final it in l.reversed) {
+        if (it.y + hOf(it) > lim) it.y = lim - hOf(it);
+        lim = it.y - gap;
+      }
+    }
+
+    stack(left);
+    stack(right);
 
     final out = <Widget>[
       // เส้นนำทั้งหมดในชั้นเดียว
@@ -4876,9 +5083,17 @@ class _PeStudioState extends State<_PeStudio> {
           child: CustomPaint(
               painter: _StudioLeadPainter([
             for (final it in left)
-              (it.at, Offset(xl, it.y + h / 2), it.tag == null ? _red : _blue),
+              (
+                it.at,
+                Offset(xl, it.y + hOf(it) / 2),
+                it.tag == null ? _red : _blue
+              ),
             for (final it in right)
-              (it.at, Offset(xr, it.y + h / 2), it.tag == null ? _red : _blue),
+              (
+                it.at,
+                Offset(xr, it.y + hOf(it) / 2),
+                it.tag == null ? _red : _blue
+              ),
           ])),
         ),
       ),
@@ -4923,11 +5138,11 @@ class _PeStudioState extends State<_PeStudio> {
     Widget chip(_StudioLabel it, double maxW) {
       final pin = it.tag == null;
       final box = Container(
-        height: h,
+        height: hOf(it),
         padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 0.0),
         decoration: BoxDecoration(
           color: _panel,
-          borderRadius: BorderRadius.circular(100.0),
+          borderRadius: BorderRadius.circular(_ph ? 16.0 : 100.0),
           border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -4957,10 +5172,12 @@ class _PeStudioState extends State<_PeStudio> {
             )
           else
             _tagBadge(it.tag!),
-          const SizedBox(width: 8.0),
+          SizedBox(width: _ph ? 6.0 : 8.0),
           Flexible(
             child: Text(it.text,
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+                maxLines: _ph ? 2 : 1,
+                overflow: TextOverflow.ellipsis,
+                style: style),
           ),
           if (pin) ...[
             const SizedBox(width: 2.0),
@@ -5052,6 +5269,7 @@ class _PeStudioState extends State<_PeStudio> {
     for (final c in _notes.values) {
       c.dispose();
     }
+    _sheet.dispose();
     super.dispose();
   }
 
@@ -5136,6 +5354,14 @@ class _PeStudioState extends State<_PeStudio> {
 
   void _focusRegion(String r, List<double>? pt) {
     setState(() => _region = r);
+    if (_ph) {
+      // เปิดจากรายการ/หมุด: หันด้านที่มีหมุดเข้าหา (id ขึ้นต้น b = ด้านหลัง)
+      if (pt == null && !_organ) _turn = r.startsWith('b') ? 2 : 0;
+      _autoPeek = false;
+      _sheetTo(_rest);
+      _aimRegion(r, pt);
+      return;
+    }
     final z = _peRegions[r]?.$3 ?? 0.7;
     if (pt != null) {
       _ctl.focus({'pt': pt, 'zoom': z});
@@ -5151,8 +5377,36 @@ class _PeStudioState extends State<_PeStudio> {
     }
   }
 
+  /// มือถือ: กล้องไปที่บริเวณ วางกลางส่วนที่เห็นเหนือแผ่น · กำลังบันทึก = กลางภาพ (ถ่ายภาพย่อ)
+  void _aimRegion(String r, List<double>? pt, {bool keep = false}) {
+    final p = pt ??
+        () {
+          final v = _strokes.lastWhere((s) => s['region'] == r,
+              orElse: () => const {})['pts'];
+          return v is List && v.isNotEmpty
+              ? [for (final x in v.first as List) (x as num).toDouble()]
+              : null;
+        }();
+    if (p == null) return;
+    final z = _peRegions[r]?.$3 ?? 0.7;
+    final k = _saving
+        ? widget.canvas.height / widget.canvas.width
+        : 0.8 / (1.0 - _ext);
+    _ctl.focus({
+      'pt': p,
+      'zoom': (z * k).clamp(0.3, 2.0),
+      if (!_saving) ..._aim,
+      if (keep) 'keep': true else if (pt == null) 'spin': _peTurns[_turn].$2,
+    });
+  }
+
   void _overview() {
     setState(() => _region = null);
+    if (_ph) {
+      _sheetTo(_rest);
+      _ctl.focus({..._whole, 'spin': _peTurns[_turn].$2, 'keep': true});
+      return;
+    }
     _ctl.focus({..._peWhole, 'spin': _peTurns[_turn].$2});
   }
 
@@ -5161,7 +5415,9 @@ class _PeStudioState extends State<_PeStudio> {
       _turn = i;
       _region = null;
     });
-    _ctl.focus({..._peWhole, 'spin': _peTurns[i].$2});
+    // ภาพรวมพักเตี้ยกว่าหน้าบริเวณ: แผ่นกลับจุดพักของภาพรวม (หุบอยู่ = หุบต่อ)
+    if (_ph && _ext > _rest) _sheetTo(_rest);
+    _ctl.focus({..._whole, 'spin': _peTurns[i].$2});
   }
 
   /// ปุ่มบันทึกล่างแผงขวา: บันทึกแล้วอยู่หน้าวาดภาพต่อ (กลับภาพรวม)
@@ -5239,10 +5495,17 @@ class _PeStudioState extends State<_PeStudio> {
   /// เล่นคำแนะนำการปักหมุดซ้ำ (เปลี่ยน key ให้แอนิเมชันเริ่มใหม่)
   int _coachTick = 0;
 
-  void _startPin() => setState(() {
-        _tool = 'pin';
-        _coachTick++;
-      });
+  void _startPin() {
+    setState(() {
+      _tool = 'pin';
+      _coachTick++;
+    });
+    // มือถือ: แผ่นหลบลง ให้หุ่นเต็มจอพร้อมแตะ
+    if (_ph) {
+      _sheetTo(_peek);
+      _fit();
+    }
+  }
 
   Future<void> _save() async {
     if (_saving || _ownUsed.isEmpty || !_dirty) return;
@@ -5273,7 +5536,8 @@ class _PeStudioState extends State<_PeStudio> {
     // ภาพย่อ: ซูมที่แต่ละบริเวณแล้วถ่ายทีละภาพ (หลายบริเวณ = สไลด์บนการ์ด)
     final focus = <String, Uint8List>{};
     for (final r in regs) {
-      if (_region != r) {
+      // มือถือ: เล็งกลางภาพเสมอ (ตอนดูบริเวณ หุ่นชิดซ้ายเหนือแผ่น ภาพย่อจะเบี้ยว)
+      if (_region != r || _ph) {
         _focusRegion(r, null);
         await Future.delayed(const Duration(milliseconds: 700));
         if (!mounted) return;
@@ -5550,8 +5814,10 @@ class _PeStudioState extends State<_PeStudio> {
         padding: EdgeInsets.fromLTRB(4.0, top, 4.0, 8.0),
         child: Row(children: [
           Expanded(
+            // มือถือ: ขนาดเดียวกับหัวข้อส่วนอื่นในแผ่น (_secCard)
             child: Text(t,
-                style: _t(14.0, color: _inkTitle, weight: FontWeight.w700)),
+                style: _t(_ph ? 16.0 : 14.0,
+                    color: _inkTitle, weight: FontWeight.w700)),
           ),
           if (trail != null) trail,
         ]),
@@ -5654,61 +5920,144 @@ class _PeStudioState extends State<_PeStudio> {
         ),
       );
 
-  /// เครื่องมือบนหุ่น: สำรวจ · ปักหมุด (หลัก) · เลือกปักหมุดแล้วมีเมนูย่อย วาด · ลบเส้น
-  /// เมนูย่อยเป็นแผ่นพื้น surface ใต้ปักหมุด (เล็กกว่า) · วาด = เลือกรูปทรง + สีในแผ่นเดียวกัน
-  /// มือถือ: ปุ่มไอคอนกลม 40 ลอยบนหุ่น (ชื่อใน tooltip)
-  Widget _roundTool(IconData ic, String tip, VoidCallback onTap) => Tooltip(
-        message: tip,
-        child: _Press(
-          radius: 100.0,
+  /// มือถือ ซ้ายบนหุ่น: พลิกหน้า/หลัง · รีเซ็ต · ย้อน (มีเมื่อเพิ่งเพิ่มหมุด/รอย)
+  /// หน้าตาชุดเดียวกับแถบเครื่องมือขวา (ไอคอน + ชื่อ)
+  Widget _viewTools() {
+    Widget item(IconData ic, String label, VoidCallback onTap) => _Press(
           child: GestureDetector(
-            onTap: onTap,
-            child: Container(
-              width: 40.0,
-              height: 40.0,
-              decoration: BoxDecoration(
-                color: _panel,
-                shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
+            child: SizedBox(
+              width: 56.0,
+              height: 48.0,
+              child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(ic, size: 20.0, color: _ink2),
+                    const SizedBox(height: 2.0),
+                    Text(label,
+                        maxLines: 1,
+                        style: _t(11.0, color: _ink2, weight: FontWeight.w600)),
+                  ]),
+            ),
+          ),
+        );
+    final back = _turn == 2;
+    final items = [
+      if (_region == null) ...[
+        item(Icons.threesixty_rounded, back ? 'ด้านหน้า' : 'ด้านหลัง',
+            () => _turnTo(back ? 0 : 2)),
+        item(Icons.restart_alt_rounded, 'รีเซ็ต', () => _turnTo(0)),
+      ],
+      if (_added.isNotEmpty) item(Icons.undo_rounded, 'ย้อน', _undoLast),
+    ];
+    if (items.isEmpty) return const SizedBox.shrink();
+    return _floatPanel(AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: Column(mainAxisSize: MainAxisSize.min, children: items),
+    ));
+  }
+
+  /// มือถือ: เลขบริเวณ (ตรงกับเลขในรายการ) · หมุด = ปลายเข็มอยู่ที่จุดจริง · รอยระบาย = วงกลมกลางรอย
+  /// แตะ = เปิดบริเวณนั้น · ถือระบาย/ยางลบอยู่ = ปล่อยให้แตะทะลุถึงหุ่น
+  List<Widget> _numPins() {
+    final used = _used;
+    final pinned = {
+      for (final x in _strokes)
+        if (x['paint'] != true) x['region']
+    };
+    final tap = _region == null && (_tool == 'pin' || _tool == 'move');
+    final still = MediaQuery.disableAnimationsOf(context);
+    final painted = <Object?>{};
+    final out = <Widget>[];
+    for (final p in _pinPos) {
+      final paint = p.code.startsWith('paint:');
+      if (!paint && !p.code.startsWith('pin:')) continue;
+      if (!p.visible || p.dy < 0.0 || p.dy > _seeH) continue;
+      final id = p.code.substring(paint ? 6 : 4);
+      final st = _strokes.where((x) => x['id'] == id).firstOrNull;
+      final r = st?['region'] as String?;
+      if (r == null || (_region != null && r != _region)) continue;
+      // บริเวณเดียวกันระบายหลายรอย = เลขเดียว · มีหมุดแล้ว = ใช้เลขที่หมุด
+      if (paint && (pinned.contains(r) || !painted.add(r))) continue;
+      final n = used.indexOf(r) + 1;
+      final mark = CustomPaint(
+        size: const Size(26.0, 32.0),
+        painter: _NumPinPainter(tip: !paint),
+        child: SizedBox(
+          width: 26.0,
+          height: paint ? 26.0 : 32.0,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox.square(
+              dimension: 26.0,
+              child: Center(
+                child: Text('$n',
+                    textScaler: TextScaler.noScaling,
+                    style: _num(12.0,
+                        color: Colors.white, weight: FontWeight.w600)),
               ),
-              child: Icon(ic, size: 20.0, color: _inkTitle),
             ),
           ),
         ),
       );
-
-  /// มือถือ: เครื่องมือวาดเป็นแถบแนวนอนลอยล่างพื้นที่หุ่น (สำรวจ · ปักหมุด · ระบาย · ยางลบ)
-  /// เลือกอยู่ = พื้นฟ้าอ่อน ไอคอน/ชื่อกรมท่า · ระบายใช้ความหนาพู่กันที่ตั้งไว้
-  Widget _drawToolsRow() =>
-      _floatPanel(Row(mainAxisSize: MainAxisSize.min, children: [
-        for (final (id, ic, label) in _peStudioTools)
-          _Press(
+      out.add(Positioned(
+        key: ValueKey('num-$id'),
+        left: p.dx - 22.0,
+        top: p.dy - (paint ? 22.0 : 38.0),
+        width: 44.0,
+        height: 44.0,
+        child: IgnorePointer(
+          ignoring: !tap,
+          child: Semantics(
+            button: tap,
+            label: 'บริเวณที่ $n ${_name(r)}',
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => _tool = id),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                width: 60.0,
-                padding: const EdgeInsets.symmetric(vertical: 6.0),
-                decoration: BoxDecoration(
-                  color: _tool == id
-                      ? const Color(0xFFE2EAF8)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(12.0),
-                ),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(ic, size: 20.0, color: _tool == id ? _blue : _ink2),
-                  const SizedBox(height: 2.0),
-                  Text(label,
-                      style: _t(11.0,
-                          color: _tool == id ? _blue : _ink2,
-                          weight: FontWeight.w600)),
-                ]),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                _focusRegion(r, null);
+              },
+              child: Align(
+                alignment: paint ? Alignment.center : const Alignment(0.0, 0.0),
+                // หมุดใหม่ = ปักลงบนผิว · หมุดเดิมไม่ขยับ
+                child: still || !_added.contains(id)
+                    ? mark
+                    : TweenAnimationBuilder<double>(
+                        tween: Tween(begin: -22.0, end: 0.0),
+                        duration: const Duration(milliseconds: 420),
+                        curve: Curves.bounceOut,
+                        builder: (_, dy, c) => Transform.translate(
+                            offset: Offset(0.0, dy), child: c),
+                        child: mark),
               ),
             ),
           ),
-      ]));
+        ),
+      ));
+    }
+    return out;
+  }
 
+  /// เลขบริเวณในรายการ/หัวหน้าบริเวณ (คู่กับเลขบนหุ่น)
+  Widget _numDot(String r) => Container(
+        width: 20.0,
+        height: 20.0,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: _red),
+        child: Text('${_used.indexOf(r) + 1}',
+            textScaler: TextScaler.noScaling,
+            style: _num(11.5, color: Colors.white, weight: FontWeight.w600)),
+      );
+
+  /// เครื่องมือบนหุ่น: สำรวจ · ปักหมุด (หลัก) · เลือกปักหมุดแล้วมีเมนูย่อย วาด · ลบเส้น
+  /// เมนูย่อยเป็นแผ่นพื้น surface ใต้ปักหมุด (เล็กกว่า) · วาด = เลือกรูปทรง + สีในแผ่นเดียวกัน
+  /// มือถือใช้แถบเดียวกัน (ข้างขวาของหุ่น)
   Widget _drawTools() {
     final sub = _tool != 'move';
     Widget item(String id, IconData ic, String label,
@@ -5718,7 +6067,7 @@ class _PeStudioState extends State<_PeStudio> {
       return _Press(
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () => setState(() => _tool = id),
+          onTap: () => _pickTool(id),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
             width: small ? 56.0 : 64.0,
@@ -5786,7 +6135,7 @@ class _PeStudioState extends State<_PeStudio> {
                       // ความหนาพู่กัน: แถบเลื่อนแนวตั้ง (บาง ↓ · หนา ↑)
                       SizedBox(
                         width: 40.0,
-                        height: 64.0,
+                        height: _ph ? 96.0 : 64.0,
                         child: RotatedBox(
                           quarterTurns: 3,
                           child: SliderTheme(
@@ -5822,8 +6171,8 @@ class _PeStudioState extends State<_PeStudio> {
                             GestureDetector(
                               onTap: () => setState(() => _color = c),
                               child: Container(
-                                width: 20.0,
-                                height: 20.0,
+                                width: _ph ? 24.0 : 20.0,
+                                height: _ph ? 24.0 : 20.0,
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   color: c,
@@ -5915,9 +6264,9 @@ class _PeStudioState extends State<_PeStudio> {
 
   /// รายการในแผง · มือถือ (sceneH): แผ่นขาวเริ่มใต้หุ่น ดึงขึ้นทับหุ่นได้
   /// (ผู้ใช้ 2026-12-14 "พอ scroll ส่วนล่างก็ให้ body section มันโดนทับ" แล้ว "ใช้ยาก")
-  /// แผ่นดีดเข้า 2 จุดเท่านั้น: ใต้หุ่น / เต็มจอ (ไม่ค้างครึ่งทาง) · เต็มจอแล้วค่อยเลื่อนรายการ
-  /// เหนือแผ่นว่าง = แตะ/หมุนหุ่นได้ตามเดิม · หน้าใหม่เริ่มที่ใต้หุ่นเสมอ
-  /// เนื้อหาพอดีใต้หุ่นแล้ว = ไม่ต้องดึง (ไม่มีขีดจับ)
+  /// แผ่นดีดเข้าจุดเท่านั้น (ไม่ค้างครึ่งทาง): หุบ เหลือหัวข้อ หุ่นเกือบเต็มจอ (2026-12-22) /
+  /// พัก ใต้หุ่น / เต็มจอ แล้วค่อยเลื่อนรายการ · หน้าใหม่เริ่มที่จุดพักเสมอ
+  /// เหนือแผ่นว่าง = แตะ/หมุนหุ่นได้ตามเดิม
   Widget _panelList(
       {required String id,
       required EdgeInsets padding,
@@ -5925,10 +6274,8 @@ class _PeStudioState extends State<_PeStudio> {
     final sh = widget.sceneH;
     if (sh == null) return ListView(padding: padding, children: children);
     return LayoutBuilder(builder: (context, box) {
-      final rest = box.maxHeight <= 0.0
-          ? 1.0
-          : ((box.maxHeight - sh) / box.maxHeight).clamp(0.2, 1.0);
-      // เนื้อหาพอดีใต้หุ่น = แผ่นอยู่กับที่ · ไม่พอดี = ดึงขึ้นทับหุ่นได้จนเต็มจอเสมอ
+      final rest = _rest;
+      // เนื้อหาพอดีจุดพัก = ดึงขึ้นไม่ได้ (มีแค่หุบ/พัก) · ไม่พอดี = ดึงขึ้นทับหุ่นได้จนเต็มจอเสมอ
       // (ผู้ใช้ 2026-12-14 หน้าบริเวณ "ให้มันเลื่อนไปทับได้ด้วยสิ" · เดิมหยุดแค่พอดีเนื้อหา)
       final h = _panelH[id];
       final top = h != null &&
@@ -5936,83 +6283,134 @@ class _PeStudioState extends State<_PeStudio> {
               (h + padding.bottom) / box.maxHeight <= rest + 0.005
           ? rest
           : 1.0;
-      return DraggableScrollableSheet(
-        initialChildSize: rest,
-        minChildSize: rest,
-        maxChildSize: top,
-        snap: true,
-        builder: (context, ctl) => Container(
-          decoration: const BoxDecoration(
-            color: _panel,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20.0)),
-            boxShadow: [
-              BoxShadow(
-                  color: Color(0x14000000),
-                  blurRadius: 16.0,
-                  offset: Offset(0.0, -2.0)),
-            ],
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: ListView(
-            controller: ctl,
-            padding: EdgeInsets.fromLTRB(
-                padding.left, 0.0, padding.right, padding.bottom),
-            children: [
-              _MeasureSize(
-                onChange: (z) {
-                  if (mounted && _panelH[id] != z.height) {
-                    setState(() => _panelH[id] = z.height);
-                  }
-                },
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // ที่จับ: บอกว่าแผ่นนี้ดึงขึ้นได้ (ซ่อนเมื่อเนื้อหาพอดีใต้หุ่น)
-                      Center(
-                        child: Container(
-                          width: 36.0,
-                          height: 4.0,
-                          margin: const EdgeInsets.only(top: 8.0),
-                          decoration: BoxDecoration(
-                            color: top > rest + 0.01
-                                ? const Color(0xFFDADCE0)
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(2.0),
+      return NotificationListener<DraggableScrollableNotification>(
+        onNotification: _onSheet,
+        child: DraggableScrollableSheet(
+          controller: _sheet,
+          initialChildSize: rest,
+          minChildSize: _peek,
+          maxChildSize: top,
+          snap: true,
+          snapSizes: top > rest + 0.005 ? _snapAt(rest) : null,
+          builder: (context, ctl) => Container(
+            decoration: const BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(20.0)),
+              boxShadow: [
+                BoxShadow(
+                    color: Color(0x14000000),
+                    blurRadius: 16.0,
+                    offset: Offset(0.0, -2.0)),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Listener(
+              onPointerDown: (_) =>
+                  _dragFrom = _sheet.isAttached ? _sheet.size : null,
+              onPointerUp: (_) => _sheetDrop(top),
+              onPointerCancel: (_) => _dragFrom = null,
+              child: ListView(
+                controller: _sheetScroll = ctl,
+                padding: EdgeInsets.fromLTRB(
+                    padding.left, 0.0, padding.right, padding.bottom),
+                children: [
+                  _MeasureSize(
+                    onChange: (z) {
+                      if (mounted && _panelH[id] != z.height) {
+                        setState(() => _panelH[id] = z.height);
+                      }
+                    },
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // ที่จับ: ลาก = หุบ/พัก/เต็มจอ · แตะ = สลับหุบ ↔ พัก
+                          Semantics(
+                            button: true,
+                            label: _ext <= _peek + 0.01
+                                ? 'เปิดรายการ'
+                                : 'หุบรายการ ดูหุ่นเต็มจอ',
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                _autoPeek = false;
+                                _sheetTo(_ext <= _peek + 0.01 ? _rest : _peek);
+                                _fit();
+                              },
+                              child: SizedBox(
+                                height: 20.0,
+                                child: Center(
+                                  child: Container(
+                                    width: 36.0,
+                                    height: 4.0,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFDADCE0),
+                                      borderRadius: BorderRadius.circular(2.0),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                      SizedBox(height: math.max(0.0, padding.top - 6.0)),
-                      ...children,
-                    ]),
+                          SizedBox(height: math.max(0.0, padding.top - 14.0)),
+                          ...children,
+                        ]),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       );
     });
   }
 
-  /// ช่องรายละเอียดบนมือถือ: แบบ _ptQuickField (กล่อง _panelSoft มุม 16 สูงขั้นต่ำ 96)
-  Widget _noteBoxPhone(String r, String hint) {
+  /// มือถือ: รายละเอียด = แถวรายการมีลูกศรขวา แบบเดียวกับแถว "ข้อความ" ของ Consult ([_gListRow])
+  /// (ผู้ใช้ 2026-12-22 "เปลี่ยนเป็นรายการ list ที่มี chevron ขวา") · แตะ = แผ่นพิมพ์ติดคีย์บอร์ด
+  Widget _noteRowPhone(String r) {
+    const eg = 'เช่น ขนาดแผล ความลึก ลักษณะขอบแผล';
     final c = _noteCtl(r);
     final v = c.text.trim();
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () async {
-        final out = await _ptQuickSheet(context, c.text, hint);
-        if (out == null || !mounted) return;
-        setState(() => c.text = out.trim());
-      },
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 96.0),
-        padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 14.0),
-        decoration: BoxDecoration(
-          color: _panelSoft,
-          borderRadius: BorderRadius.circular(16.0),
+    final more = (_noteLog[r] ?? const []).isNotEmpty;
+    return _Press(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () async {
+          HapticFeedback.selectionClick();
+          final out = await _ptQuickSheet(context, c.text, eg);
+          if (out == null || !mounted) return;
+          setState(() => c.text = out.trim());
+        },
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12.0, 12.0, 8.0, 12.0),
+          child: Row(children: [
+            const _McGIcon(Icons.description_rounded, on: true),
+            const SizedBox(width: 14.0),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(v.isEmpty ? 'เพิ่มรายละเอียด' : 'รายละเอียดใหม่',
+                        style: _t(14.5,
+                            color: _inkTitle, weight: FontWeight.w500)),
+                    const SizedBox(height: 2.0),
+                    Text(
+                        v.isNotEmpty
+                            ? v
+                            : more
+                                ? 'บันทึกแยกเวลาจากรายการเดิม'
+                                : eg,
+                        maxLines: 4,
+                        overflow: TextOverflow.ellipsis,
+                        style: _t(13.0,
+                            color: v.isEmpty ? _ink3 : _inkTitle,
+                            weight: FontWeight.w500)),
+                  ]),
+            ),
+            const SizedBox(width: 8.0),
+            const Icon(Icons.chevron_right_rounded, size: 22.0, color: _ink3),
+          ]),
         ),
-        child: v.isEmpty
-            ? Text(hint, style: _t(15.0, color: _ink3))
-            : Text(v, style: _t(15.0, color: _inkTitle).copyWith(height: 1.6)),
       ),
     );
   }
@@ -6119,7 +6517,10 @@ class _PeStudioState extends State<_PeStudio> {
     ]..sort((a, b) => _peStampKey(a).compareTo(_peStampKey(b)));
     return _Press(
       child: GestureDetector(
-        onTap: () => _focusRegion(r, null),
+        onTap: () {
+          if (_ph) HapticFeedback.selectionClick();
+          _focusRegion(r, null);
+        },
         behavior: HitTestBehavior.opaque,
         child: Container(
           padding: const EdgeInsets.fromLTRB(10.0, 10.0, 8.0, 10.0),
@@ -6131,9 +6532,15 @@ class _PeStudioState extends State<_PeStudio> {
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(_name(r),
-                        style: _t(14.5,
-                            color: _inkTitle, weight: FontWeight.w700)),
+                    Row(children: [
+                      // มือถือ: เลขเดียวกับหมุดบนหุ่น
+                      if (_ph) ...[_numDot(r), const SizedBox(width: 6.0)],
+                      Flexible(
+                        child: Text(_name(r),
+                            style: _t(14.5,
+                                color: _inkTitle, weight: FontWeight.w700)),
+                      ),
+                    ]),
                     Text(
                         [
                           if (labels.isNotEmpty) labels.join(', '),
@@ -6320,31 +6727,37 @@ class _PeStudioState extends State<_PeStudio> {
     final photos = _photos[r] ?? const <Uint8List>[];
     return _panelList(
       id: 'region-$r',
-      padding: const EdgeInsets.fromLTRB(16.0, 4.0, 16.0, 96.0),
+      padding: EdgeInsets.fromLTRB(16.0, _ph ? 14.0 : 4.0, 16.0, 96.0),
       children: [
         // breadcrumb (หลักเดียวกับทุกหน้าย่อย): ส่วนหน้าเป็น pill เส้นบาง / ส่วนปัจจุบันตัวเข้ม
-        // แตะส่วนแรก = กลับภาพรวม
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4.0, 10.0, 0.0, 10.0),
-          child: Row(children: [
-            _CrumbPrev('ภาพตรวจร่างกาย', onTap: _overview),
-            const _CrumbSep(),
-            Expanded(
-              child: Text(_name(r),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: _t(14.0, color: _inkTitle, weight: FontWeight.w600)),
-            ),
-          ]),
-        ),
+        // แตะส่วนแรก = กลับภาพรวม · มือถือ: ปุ่มกลับ + ชื่ออยู่แถบบนแล้ว
+        if (!_ph)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4.0, 10.0, 0.0, 10.0),
+            child: Row(children: [
+              _CrumbPrev('ภาพตรวจร่างกาย', onTap: _overview),
+              const _CrumbSep(),
+              Expanded(
+                child: Text(_name(r),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _t(14.0, color: _inkTitle, weight: FontWeight.w600)),
+              ),
+            ]),
+          ),
         // รายละเอียด (บันทึก) อยู่เหนือรูปประกอบ
         _sectionTitle('รายละเอียด', top: 2.0),
         // แยกตามเวลา: รายการที่บันทึกแล้ว (เวลา + ผู้บันทึก) เก่า → ใหม่ แล้วช่องเพิ่มรายการใหม่
-        if ((_noteLog[r] ?? const []).isNotEmpty)
+        // มือถือ: แถวเพิ่มรายละเอียดอยู่บนสุดของการ์ดเดียวกัน
+        if ((_noteLog[r] ?? const []).isNotEmpty || (_ph && !widget.readOnly))
           _listBox([
+            if (_ph && !widget.readOnly) _noteRowPhone(r),
             // ล่าสุดขึ้นก่อน · วันที่ + เวลา + ผู้บันทึก · แก้/ลบได้เฉพาะของตัวเอง
             for (final (i, (t, hm, who))
-                in _noteLog[r]!.indexed.toList().reversed)
+                in (_noteLog[r] ?? const <(String, String, String)>[])
+                    .indexed
+                    .toList()
+                    .reversed)
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.fromLTRB(14.0, 10.0, 4.0, 10.0),
@@ -6391,14 +6804,7 @@ class _PeStudioState extends State<_PeStudio> {
         else if (widget.readOnly)
           Text('ไม่มีรายละเอียด',
               style: _t(13.5, color: _ink3, weight: FontWeight.w500)),
-        // มือถือ: กล่องเทาแตะแล้วเปิดแผ่นพิมพ์ติดคีย์บอร์ดแบบ HPI (ไม่พิมพ์ในหน้า)
-        if (!widget.readOnly && widget.sceneH != null)
-          _noteBoxPhone(
-              r,
-              (_noteLog[r] ?? const []).isEmpty
-                  ? 'เช่น ขนาดแผล ความลึก ลักษณะขอบแผล'
-                  : 'เพิ่มรายละเอียดใหม่ (บันทึกเวลาแยก)')
-        else if (!widget.readOnly)
+        if (!widget.readOnly && !_ph)
           TextField(
             controller: _noteCtl(r),
             readOnly: true,
@@ -6423,7 +6829,8 @@ class _PeStudioState extends State<_PeStudio> {
           ),
         // รูปประกอบ: การ์ดแบบเมนูวินิจฉัย (หัวข้อ คำอธิบาย แผ่นในขาวขอบบาง)
         const SizedBox(height: 16.0),
-        widget.card(
+        // มือถือ: หัวข้อ + เนื้อหา ไม่มีกรอบซ้อนกรอบ
+        _secCard(
           'รูปประกอบ',
           photos.isEmpty
               ? (widget.readOnly
@@ -6641,8 +7048,21 @@ class _PeStudioState extends State<_PeStudio> {
         drawings: [
           for (final s in _strokes)
             if ((s['pts'] as List).isNotEmpty &&
-                (_region == null || s['region'] == _region))
-              {'id': s['id'], 'color': s['color'], 'r': s['r'], 'pts': s['pts']}
+                (_region == null ||
+                    s['region'] == _region ||
+                    // มือถือ: กำลังระบาย/ลบ = เห็นทุกรอย (รอยข้ามบริเวณไม่หาย)
+                    (_ph && (_tool == 'pen' || _tool == 'eraser'))))
+              {
+                'id': s['id'],
+                'color': s['color'],
+                'r': s['r'],
+                'pts': s['pts'],
+                // รอยระบาย: ส่งแนวผิวไปด้วย ไม่งั้นฉากวาดกลับเป็นเส้นท่อ
+                if (s['paint'] == true && s['nrm'] != null) ...{
+                  'paint': true,
+                  'nrm': s['nrm'],
+                },
+              }
         ],
         draw: widget.readOnly
             ? null
@@ -6665,11 +7085,16 @@ class _PeStudioState extends State<_PeStudio> {
             setState(() => _strokes[at] = m);
             return;
           }
-          setState(() => _strokes.add(m));
+          setState(() {
+            _strokes.add(m);
+            _added.add('${m['id']}');
+          });
+          if (_ph) HapticFeedback.mediumImpact();
           final r = m['region'] as String?;
           // ระบาย = เลือกบริเวณที่เริ่มระบาย (ไม่ย้ายกล้องกลางการระบาย)
+          // มือถือ: อยู่ภาพรวมต่อ ระบายหลายที่ได้ต่อเนื่อง (แตะเลข/รายการเพื่อลงรายละเอียด)
           if (r != null && m['paint'] == true) {
-            if (_region == null) setState(() => _region = r);
+            if (_region == null && !_ph) setState(() => _region = r);
             return;
           }
           // ปักหมุด = เลือกบริเวณนั้น + ซูมไปที่จุด
@@ -6683,15 +7108,20 @@ class _PeStudioState extends State<_PeStudio> {
         onErase: (id) {
           if (!mounted) return;
           // หมุดของคนอื่นลบไม่ได้: คงไว้ (ฉากวาดกลับจาก drawings)
-          setState(() =>
-              _strokes.removeWhere((s) => s['id'] == id && s['ro'] != true));
+          setState(() {
+            _strokes.removeWhere((s) => s['id'] == id && s['ro'] != true);
+            _added.remove(id);
+          });
         },
         onHotspots: (list) {
           if (!mounted) return;
           final caseCodes = {for (final c in widget.caseMarks) c.$1};
           final pins = [
             for (final p in list)
-              if (p.code.startsWith('pin:') || caseCodes.contains(p.code)) p
+              if (p.code.startsWith('pin:') ||
+                  (_ph && p.code.startsWith('paint:')) ||
+                  caseCodes.contains(p.code))
+                p
           ];
           if (!_samePins(pins)) setState(() => _pinPos = pins);
         },
@@ -6768,7 +7198,7 @@ class _PeStudioState extends State<_PeStudio> {
         _peScene.value = _cfg();
         // ฉากยังอยู่มุมห้อง (เพิ่งโหลด) = ไปที่ตัวหุ่นทันที ไม่บินจากห้อง
         _ctl.instant();
-        _ctl.focus(_peWhole);
+        _ctl.focus(_whole);
       });
     }
   }
@@ -6781,7 +7211,7 @@ class _PeStudioState extends State<_PeStudio> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _peScene.value = _cfg();
-        _ctl.focus(_peWhole);
+        _ctl.focus(_whole);
       });
     }
   }
@@ -6809,36 +7239,30 @@ class _PeStudioState extends State<_PeStudio> {
             Positioned.fill(
               child: LayoutBuilder(
                   builder: (context, box) => Stack(
-                      clipBehavior: Clip.none, children: _labels(box.biggest))),
+                      clipBehavior: Clip.none,
+                      children: _labels(ph
+                          ? Size(box.maxWidth, math.max(0.0, _seeH))
+                          : box.biggest))),
             ),
           // ลอยซ้ายบนหุ่น: มุมมอง (ทั้งตัว · เฉพาะส่วน) + อวัยวะภายใน
           if (_StudioT.of(context) > 0.98) ...[
-            // มือถือ (ผู้ใช้ 2026-12-14 "mobile"): พื้นที่หุ่นเล็ก = ของลอยน้อยและเล็ก
-            // ซ้ายบน: ปุ่มกลม เทมเพลต · รีเซ็ตตำแหน่ง · ขวาบน: CC/Dx · ล่างกลาง: แถบเครื่องมือแนวนอน
-            // ดูบริเวณอยู่: แถวบนเหลือป้ายบริเวณอย่างเดียว (ป้ายมีปุ่ม "ทั้งตัว" กลับแล้ว
-            // CC/Dx ไม่แสดงตอนดูบริเวณ) · กันป้ายทับสวิตช์ (ผู้ใช้ 2026-12-14)
-            if (ph && _region == null) ...[
-              Positioned(
-                left: 12.0,
-                top: 12.0,
-                // เหลือปุ่มเดียวบนหุ่น: เทมเพลตไปแถบบน · CC/Dx ไปหัวข้ออาการของเคสในแผง
-                child: _roundTool(Icons.restart_alt_rounded, 'รีเซ็ตตำแหน่ง',
-                    () => _turnTo(0)),
-              ),
+            // มือถือ (ผู้ใช้ 2026-12-22 "เครื่องมืออยู่ข้างขวา ตัวหุ่นซ้ายใหญ่ ๆ เต็ม ๆ"):
+            // แถบเครื่องมือชุดเดียวกับแท็บเล็ตอยู่ขวา · มุมมอง/ย้อนอยู่ซ้ายบน · ก้นหุ่นโล่ง เห็นถึงเท้า
+            // ทุกชิ้นอยู่ในส่วนที่เห็นเหนือแผ่น (_seeH) ขยับตามเมื่อแผ่นหุบ/ขึ้น
+            if (ph) ...[
+              // เปิดดูอาการของเคสอยู่ = ป้าย CC/Dx อย่างเดียว เลขไม่ทับป้าย
+              if (!_caseOn || _region != null) ..._numPins(),
+              Positioned(left: 12.0, top: 12.0, child: _viewTools()),
               if (!widget.readOnly)
-                Positioned(
-                  left: 0.0,
-                  right: 0.0,
-                  bottom: 10.0,
-                  child: Center(child: _drawToolsRow()),
-                ),
-            ] else if (ph) ...[
-              if (!widget.readOnly)
-                Positioned(
-                  left: 0.0,
-                  right: 0.0,
-                  bottom: 10.0,
-                  child: Center(child: _drawToolsRow()),
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.easeOutCubic,
+                  right: 12.0,
+                  top: 12.0,
+                  height: math.max(0.0, _seeH - 24.0),
+                  child: Center(
+                      child: FittedBox(
+                          fit: BoxFit.scaleDown, child: _drawTools())),
                 ),
             ] else ...[
               // ซ้ายบน: มุมมอง
@@ -6872,14 +7296,15 @@ class _PeStudioState extends State<_PeStudio> {
                 child: Center(child: _organList()),
               ),
           ],
+          // มือถือ: ชื่อบริเวณ + ปุ่มกลับอยู่แถบบนแล้ว ไม่ซ้ำบนหุ่น
           Positioned(
-            top: ph ? 12.0 : 16.0,
-            left: ph ? 12.0 : 0.0,
-            right: ph ? 12.0 : 0.0,
+            top: 16.0,
+            left: 0.0,
+            right: 0.0,
             child: Center(
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 200),
-                child: _region == null
+                child: _region == null || ph
                     ? const SizedBox.shrink()
                     : KeyedSubtree(
                         key: ValueKey(_region), child: _regionChip()),
@@ -6888,14 +7313,21 @@ class _PeStudioState extends State<_PeStudio> {
           ),
           // ยังไม่มีหมุด: คำแนะนำบนหุ่น (มือแตะ + วงกระเพื่อม) บอกวิธีปักหมุด
           if (_tool != 'pen' &&
+              _tool != 'eraser' &&
               _region == null &&
               _used.isEmpty &&
+              !(ph && _caseOn) &&
               !widget.readOnly &&
               _StudioT.of(context) > 0.98)
             // ภาพนำบนตัวหุ่น: มือเลื่อนลงไปแตะหน้าอก วงกระเพื่อม + หมุดปักลง
-            Positioned.fill(
+            Positioned(
+              left: 0.0,
+              top: 0.0,
+              right: ph ? _railW : 0.0,
+              bottom: ph ? widget.canvas.height - _seeH : 0.0,
               child: IgnorePointer(
-                child: _TapCoach(key: ValueKey(_coachTick)),
+                child: _TapCoach(
+                    key: ValueKey(_coachTick), chest: ph ? 0.27 : 0.36),
               ),
             ),
           // มือถือ: ไม่มีลูกศรลากหมุน (แถบเครื่องมืออยู่ตรงนั้น · พื้นที่หุ่นเล็ก)
@@ -6938,28 +7370,42 @@ class _PeStudioState extends State<_PeStudio> {
               ),
             ),
         ]));
-    final panel = AnimatedSwitcher(
-      duration: const Duration(milliseconds: 240),
-      transitionBuilder: (c, a) => FadeTransition(
-        opacity: a,
-        child: SlideTransition(
-            position: Tween(begin: const Offset(0.05, 0.0), end: Offset.zero)
-                .animate(a),
-            child: c),
-      ),
-      child: _region == null
-          ? KeyedSubtree(
-              key: const ValueKey('overview'), child: _overviewPanel())
-          : KeyedSubtree(
-              key: ValueKey('region-$_region'), child: _regionPanel()),
-      // footer: ยังไม่มีหมุด = เริ่มปักหมุด · ดูบริเวณอยู่ = บันทึก
-    ).withSaveFooter(widget.readOnly || (_used.isNotEmpty && _region == null)
-        ? const SizedBox.shrink()
-        : _saveFooter());
-    return Material(
+    // มือถือ: แผ่นเดียวตลอด (ภาพรวม ↔ บริเวณ เปลี่ยนแค่เนื้อหา) แผ่นเลื่อนไปจุดพักใหม่ต่อเนื่อง
+    final panel = (ph
+            ? (_region == null ? _overviewPanel() : _regionPanel())
+            : AnimatedSwitcher(
+                duration: const Duration(milliseconds: 240),
+                transitionBuilder: (c, a) => FadeTransition(
+                  opacity: a,
+                  child: SlideTransition(
+                      position: Tween(
+                              begin: const Offset(0.05, 0.0), end: Offset.zero)
+                          .animate(a),
+                      child: c),
+                ),
+                child: _region == null
+                    ? KeyedSubtree(
+                        key: const ValueKey('overview'),
+                        child: _overviewPanel())
+                    : KeyedSubtree(
+                        key: ValueKey('region-$_region'),
+                        child: _regionPanel()),
+              ))
+        // footer: ยังไม่มีหมุด = เริ่มปักหมุด · ดูบริเวณอยู่ = บันทึก
+        // มือถือ แผ่นหุบ = ไม่มีปุ่ม (ปุ่มจะทับหัวข้อแผ่น)
+        .withSaveFooter(
+            widget.readOnly ||
+                    (_used.isNotEmpty && _region == null) ||
+                    (ph && _ext <= _peek + 0.01)
+                ? const SizedBox.shrink()
+                : _saveFooter(),
+            backing: ph ? _sheetBacking() : null);
+    final body = Material(
       type: MaterialType.transparency,
       // ไม่เว้น safe area ล่าง: แผงลงถึงขอบล่างจอ (ปุ่มลอยมีระยะล่างของตัวเองแล้ว)
+      // มือถือ: แถบบนขาวยาวถึงขอบบนจอ (เว้นระยะแถบสถานะในตัวเอง)
       child: SafeArea(
+        top: !ph,
         bottom: false,
         child: Column(children: [
           _StudioSlide(
@@ -6973,7 +7419,7 @@ class _PeStudioState extends State<_PeStudio> {
                         left: 0.0,
                         right: 0.0,
                         top: 0.0,
-                        height: widget.sceneH,
+                        bottom: 0.0,
                         child: canvas),
                     Positioned.fill(
                       child: _StudioSlide(
@@ -6999,31 +7445,50 @@ class _PeStudioState extends State<_PeStudio> {
         ]),
       ),
     );
+    // มือถือ: แถบบนขาว = ไอคอนแถบสถานะสีเข้ม (หน้าผู้ป่วยข้างใต้ใช้สีขาว อ่านไม่ออก)
+    return ph
+        ? AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle.dark, child: body)
+        : body;
   }
 
   /// แถบบนมือถือ: ปิด · ชื่อ + สถานะ · หน้าเปล่า (ไอคอน) · บันทึก (แคปซูลสั้น)
   Widget _topBarPhone() {
     final canSave = !_saving && _used.isNotEmpty && _dirty;
+    final r = _region;
+    final inset = MediaQuery.paddingOf(context).top;
     return Container(
-      height: 64.0,
-      padding: const EdgeInsets.symmetric(horizontal: 8.0),
+      height: 64.0 + inset,
+      padding: EdgeInsets.fromLTRB(8.0, inset, 8.0, 0.0),
       decoration: const BoxDecoration(
         color: _panel,
         border:
             Border(bottom: BorderSide(color: Color(0xFFDADCE0), width: 0.5)),
       ),
       child: Row(children: [
+        // ดูบริเวณอยู่ = หน้าย่อย: ย้อนกลับ + เลข + ชื่อบริเวณ (หลักหน้าย่อยของมือถือ)
         IconButton(
-            tooltip: 'ปิด',
-            onPressed: _askClose,
-            icon:
-                const Icon(Icons.close_rounded, size: 24.0, color: _inkTitle)),
+            tooltip: r == null ? 'ปิด' : 'กลับไปทั้งตัว',
+            onPressed: r == null ? _askClose : _overview,
+            icon: Icon(
+                r == null ? Icons.close_rounded : Icons.arrow_back_rounded,
+                size: 24.0,
+                color: _inkTitle)),
+        if (r != null && _used.contains(r)) ...[
+          _numDot(r),
+          const SizedBox(width: 8.0),
+        ],
         Expanded(
           child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(widget.readOnly ? 'ภาพตรวจร่างกาย' : 'วาดภาพตรวจร่างกาย',
+                Text(
+                    r != null
+                        ? _name(r)
+                        : widget.readOnly
+                            ? 'ภาพตรวจร่างกาย'
+                            : 'วาดภาพตรวจร่างกาย',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: _t(16.0, color: _inkTitle, weight: FontWeight.w700)),
@@ -7035,7 +7500,8 @@ class _PeStudioState extends State<_PeStudio> {
                       style: _t(12.0, color: _ink3, weight: FontWeight.w500)),
               ]),
         ),
-        if (!widget.readOnly) ...[
+        // หน้าบริเวณมีปุ่มบันทึกรายละเอียดล่างแผ่นแล้ว · แถบบนจึงไม่มีปุ่มบันทึกซ้อน
+        if (!widget.readOnly && r == null) ...[
           // เทมเพลต (รวมหน้าเปล่า) ย้ายจากปุ่มลอยบนหุ่นมาที่แถบบน
           IconButton(
               tooltip: 'เทมเพลต',
@@ -7414,7 +7880,9 @@ extension _PeSaveFooterExt on Widget {
   /// แผงขวา: เนื้อหาเลื่อนได้ + ปุ่มบันทึกติดล่าง
   /// footer แบบ workflow panel: ปุ่มลอยทับเนื้อหา (ไม่มีพื้นขาว/เส้นคั่น)
   /// เนื้อหาเลื่อนลอดใต้ปุ่ม จางบาง ๆ ช่วงปุ่ม (เหมือน _wfFadePage)
-  Widget withSaveFooter(Widget footer) => Stack(children: [
+  /// [backing] = พื้นใต้ช่วงที่จาง (มือถือ: แผ่นลอยทับฉาก 3D ไม่ให้หุ่นทะลุขึ้นมาใต้ปุ่ม)
+  Widget withSaveFooter(Widget footer, {Widget? backing}) => Stack(children: [
+        if (backing != null) Positioned.fill(child: backing),
         Positioned.fill(
           child: ShaderMask(
             blendMode: BlendMode.dstIn,
@@ -7803,10 +8271,46 @@ class _StudioLeadPainter extends CustomPainter {
   bool shouldRepaint(_StudioLeadPainter old) => true;
 }
 
+/// หมุดเลขบนหุ่น (studio มือถือ): หยดน้ำแดงขอบขาว ปลายเข็ม = จุดจริง · [tip] false = วงกลม (รอยระบาย)
+class _NumPinPainter extends CustomPainter {
+  const _NumPinPainter({required this.tip});
+  final bool tip;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const c = Offset(13.0, 13.0);
+    final p = Path()..addOval(Rect.fromCircle(center: c, radius: 11.5));
+    final shape = !tip
+        ? p
+        : Path.combine(
+            PathOperation.union,
+            p,
+            Path()
+              ..moveTo(5.2, 20.5)
+              ..quadraticBezierTo(11.0, 25.0, 13.0, 31.0)
+              ..quadraticBezierTo(15.0, 25.0, 20.8, 20.5)
+              ..close());
+    canvas.drawShadow(shape, const Color(0x80000000), 2.0, true);
+    canvas.drawPath(shape, Paint()..color = _red);
+    canvas.drawPath(
+        shape,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5);
+  }
+
+  @override
+  bool shouldRepaint(_NumPinPainter old) => old.tip != tip;
+}
+
 /// ภาพนำการปักหมุดบนตัวหุ่น: มือนิ่งที่หน้าอก + วงกระเพื่อมเบา ๆ · ป้ายสั้นใต้นิ้ว
 /// วาดสีโปร่งทั้งหมด (ไม่ใช้ Opacity ทับ WebView)
 class _TapCoach extends StatefulWidget {
-  const _TapCoach({super.key});
+  const _TapCoach({super.key, this.chest = 0.36});
+
+  /// ความสูงของหน้าอกหุ่นในพื้นที่ (สัดส่วนจากขอบบน)
+  final double chest;
   @override
   State<_TapCoach> createState() => _TapCoachState();
 }
@@ -7829,7 +8333,8 @@ class _TapCoachState extends State<_TapCoach>
           animation: _a,
           builder: (_, __) {
             // จุดเป้าหมาย: หน้าอกซ้ายของหุ่น (หุ่นอยู่กลางพื้นที่)
-            final target = Offset(box.maxWidth * 0.5, box.maxHeight * 0.36);
+            final target =
+                Offset(box.maxWidth * 0.5, box.maxHeight * widget.chest);
             // เรียบง่าย: มือนิ่งที่จุด + วงกระเพื่อมเบา ๆ วนเรื่อย ๆ (ไม่เลื่อน ไม่ปักหมุด)
             final t = _a.value;
             const fade = 1.0;

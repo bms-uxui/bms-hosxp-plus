@@ -10833,11 +10833,19 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
 
     // อุบัติเหตุ: ถามต่อว่าเป็นอุบัติเหตุหมู่ไหม (MCI ใช้ขั้นตอนต่างออกไป)
     Widget mci() => Container(
-          padding: const EdgeInsets.fromLTRB(12.0, 10.0, 10.0, 10.0),
-          margin: const EdgeInsets.only(bottom: 10.0),
+          // มือถือ: การ์ดขาวแบบเดียวกับแถวอื่นของหน้า (พื้นหน้าเป็นเทาอยู่แล้ว)
+          padding: _ptPhone
+              ? const EdgeInsets.fromLTRB(16.0, 12.0, 12.0, 12.0)
+              : const EdgeInsets.fromLTRB(12.0, 10.0, 10.0, 10.0),
+          margin:
+              _ptPhone ? EdgeInsets.zero : const EdgeInsets.only(bottom: 10.0),
           decoration: BoxDecoration(
-            color: _qMci == true ? _red.withValues(alpha: 0.06) : _panelSoft,
-            borderRadius: BorderRadius.circular(12.0),
+            color: _qMci == true
+                ? Color.alphaBlend(_red.withValues(alpha: 0.06), _panel)
+                : _ptPhone
+                    ? _panel
+                    : _panelSoft,
+            borderRadius: BorderRadius.circular(_ptPhone ? 16.0 : 12.0),
             border: Border.all(
                 color: _qMci == true
                     ? _red.withValues(alpha: 0.4)
@@ -10849,7 +10857,8 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
             const SizedBox(width: 8.0),
             Expanded(
               child: Text('เป็นอุบัติเหตุหมู่ (MCI) ไหม',
-                  style: _t(12.5, color: _inkTitle, weight: FontWeight.w600)),
+                  style: _t(_ptPhone ? 14.5 : 12.5,
+                      color: _inkTitle, weight: FontWeight.w600)),
             ),
             for (final (l, v) in const [('ไม่ใช่', false), ('ใช่', true)])
               Padding(
@@ -10863,8 +10872,8 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                       },
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 160),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14.0, vertical: 6.0),
+                        padding: EdgeInsets.symmetric(
+                            horizontal: 14.0, vertical: _ptPhone ? 10.0 : 6.0),
                         decoration: BoxDecoration(
                           color: _qMci == v ? (v ? _red : _blue) : _panel,
                           borderRadius: BorderRadius.circular(100.0),

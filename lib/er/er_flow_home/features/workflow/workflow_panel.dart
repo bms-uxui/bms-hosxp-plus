@@ -73,6 +73,8 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
     final prevStep = _speechOpen ? _speechStep : null;
     // เปลี่ยนขั้นระหว่างหน้าพิมพ์เปิดค้าง = บันทึกข้อความแล้วปิด (หน้าพิมพ์ของขั้นเดิมไม่โผล่ในขั้นใหม่)
     if (step != null && step != _speechStep && _wfText != null) _wfTextCommit();
+    // ฟอร์มกิจกรรมสังเกตอาการยืมช่องของคัดกรองอยู่ = คืนก่อนเข้าขั้นอื่น
+    _obsTriSwap(toObserve: _steps[step ?? _firstStep].$2 == 'สังเกตอาการ');
     setState(() {
       _speechOpen = true;
       _wfShown = true;
@@ -310,6 +312,15 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
       ]);
     } else if (rest.isNotEmpty) {
       secs.insert(0, (stepName, rest));
+    }
+    // มือถือ จำหน่ายแบบ Admit: ทวนการส่งต่อให้วอร์ดที่เขียนไว้ก่อนบันทึกด้วย (เฉพาะช่องที่กรอก)
+    if (_ptPhone && labels.contains(_dispLabel) && _dispSbarOn) {
+      final sbar = [
+        for (final l in [_sbarWard, for (final (l, _) in _sbarParts) l])
+          if ((known[l] ?? '').trim().isNotEmpty)
+            (l, known[l]!.trim(), true, _dispLabel),
+      ];
+      if (sbar.isNotEmpty) secs.add(('การส่งต่อ (SBAR)', sbar));
     }
 
     // มือถือ (ผู้ใช้ 2026-12-10 "ไม่เลิศ" รอบสอง): กล่องพื้นอ่อนต่อหมวด แบบกล่อง HPI ในหน้ากรอก
@@ -2573,8 +2584,11 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
                   children: [
                     if (total > 1)
                       Row(mainAxisSize: MainAxisSize.min, children: [
-                        _dockArrow(Icons.chevron_left_rounded,
-                            page > 0 ? () => _pageGo(seq, page - 1) : null),
+                        _dockArrow(
+                            Icons.chevron_left_rounded,
+                            page > 0
+                                ? () => _pageGo(seq, _prevPage(seq, page))
+                                : null),
                         Text('${page + 1}/$total',
                             style: _num(10.5,
                                 color: _ink2, weight: FontWeight.w700)),
@@ -2925,6 +2939,16 @@ extension _FeaturesWorkflowWorkflowPanelPart on _ErFlowHomeWidgetState {
       _blockPageOf(seq, 'appt_review') ??
       _blockPageOf(seq, 'appt_advice') ??
       _apptPageOf(seq);
+
+  /// หน้าที่ปุ่มย้อนกลับพาไป: หน้าก่อนหน้า
+  /// ขั้นจำหน่าย: หน้าสรุปของขั้นย้อนไปหน้าสุดท้ายของฟอร์ม (วันเวลาออก) ข้ามเมนูย่อยนัดหมายที่คั่นอยู่
+  /// ให้ตรงกับขาไป (ผู้ใช้ 2026-12-22 "กด back มาจากหน้าสรุปแล้วกลายเป็นหน้าพวกนี้")
+  int _prevPage(List<ErUiBlock> seq, int page) {
+    final a = _apptIntroPageOf(seq);
+    return a != null && a > 0 && !_inApptSub(seq, page) && page > a
+        ? a - 1
+        : page - 1;
+  }
 
   /// อยู่ในเมนูย่อยนัดหมาย (หน้าแนะนำ · นัดติดตาม · คำแนะนำ)
   bool _inApptSub(List<ErUiBlock> seq, int page) {

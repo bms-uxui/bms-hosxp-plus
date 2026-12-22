@@ -873,6 +873,7 @@ extension _FeaturesPatientPatientPagePart on _ErFlowHomeWidgetState {
     }
     _glow = const {};
     _speechDone.clear();
+    _sbarAi = null;
     _speechStep = _firstStep;
     _chatLog.clear();
     _reviewJson = null;

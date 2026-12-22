@@ -8,8 +8,11 @@ bool _wfVsReqShow = false;
 int _hxPage = 0;
 
 /// การรับเข้าห้อง ER (ขั้นคัดกรองพยาบาล) แบบ stepper: หน้าที่เปิดอยู่
-/// (0 อาการสำคัญ 1 ระดับความรู้สึกตัว 2 ความเร่งด่วน)
+/// (0 อาการสำคัญ 1 ระดับความรู้สึกตัว 2 ความเร่งด่วน · มือถือมี 3 สรุปก่อนบันทึก)
 int _admPage = 0;
+
+/// เคส (HN) เจ้าของผลประเมินคัดกรองที่กรอกค้างอยู่ · เปลี่ยนเคส = ล้างก่อนเริ่ม (_admFresh)
+String? _admFor;
 
 /// มือถือ ซักประวัติ: (ชื่อหน้า, กรอกครบ) ของแต่ละหน้าจากรอบ build ล่าสุด · hero/จุดบอกหน้าอ่าน
 List<(String, bool)> _hxPhoneMeta = const [];
@@ -103,6 +106,17 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
     final ls = _stepLabels(i);
     if (_speechHn != _caseP().hn) return (0, ls.length);
     return (ls.where((l) => _fieldDone(i, l)).length, ls.length);
+  }
+
+  /// ขั้น i บันทึกแล้วหรือยัง (เมนูมือถือ): กดบันทึกแล้ว หรือกรอกครบโดยมีค่าที่กรอกจริง
+  /// ขั้นที่ทุกช่องไม่บังคับ (ตรวจร่างกาย) ยังไม่แตะ = ยังไม่บันทึก
+  bool _wfStepSaved(int i) {
+    if (_speechHn != _caseP().hn) return false;
+    if (_speechDone.contains(i)) return true;
+    final (ok, n) = _clyStep(i);
+    return n > 0 &&
+        ok == n &&
+        _filled[i].values.any((v) => v.trim().isNotEmpty);
   }
 
   /// รางซ้าย = workflow: ไอคอนขั้น + วงความคืบหน้า · แตะเพื่อเปิดผู้ช่วยที่ขั้นนั้น
@@ -1711,6 +1725,8 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
     if (_wfVsFor != hn) {
       // เปิดขั้นนี้ครั้งแรกของเคส: ล้างค่าที่ค้างจากหน้าคัดกรอง เริ่มรอบวัดใหม่
       _wfVsFor = hn;
+      // ช่องอาการ/สัญญาณชีพใช้ร่วมกับขั้นคัดกรอง: เป็นของเคสนี้แล้ว = คัดกรองของเคสอื่นเริ่มใหม่
+      if (_admFor != hn) _admFor = null;
       // รอบเอว/เส้นรอบศีรษะด้วย (เคยค้างจากเคสก่อน ผู้ใช้ 2026-12-17)
       for (final k in const [
         'sbp',
@@ -1935,7 +1951,9 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
 
   /// หน้าใน workflow: รายการเลื่อนได้ + ปุ่มลอยด้านล่าง (ไม่มีแถบพื้นขาว)
   /// ขอบล่างจางบาง ๆ ช่วงปุ่ม เนื้อหาเลื่อนผ่านใต้ปุ่มได้ · ใช้ทุกหน้าให้เหมือนกัน
-  Widget _wfFadePage(Widget list, Widget footer) => Stack(children: [
+  /// [top] > 0 = ขอบบนจางเข้าใต้ hero ตามระยะนั้น (มือถือ)
+  Widget _wfFadePage(Widget list, Widget footer, {double top = 0.0}) =>
+      Stack(children: [
         Positioned.fill(
           child: ShaderMask(
             blendMode: BlendMode.dstIn,
@@ -1946,12 +1964,19 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
+                  if (top > 0.0) Colors.white.withValues(alpha: 0.0),
                   Colors.white,
                   Colors.white,
                   Colors.white.withValues(alpha: 0.6),
                   Colors.white.withValues(alpha: 0.3),
                 ],
-                stops: [0.0, at(110.0), at(70.0), 1.0],
+                stops: [
+                  if (top > 0.0) 0.0,
+                  (top / h).clamp(0.0, 1.0),
+                  at(110.0),
+                  at(70.0),
+                  1.0
+                ],
               ).createShader(r);
             },
             child: list,
@@ -2319,6 +2344,8 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
   /// แบ่งเป็น stepper 3 หน้า (2026-10-20): อาการสำคัญ · ระดับความรู้สึกตัว · ความเร่งด่วน
   /// footer ย้อนกลับ | ถัดไป แบบซักประวัติ · หน้าสุดท้าย = บันทึก (แอนิเมชันสำเร็จ)
   Widget _wfTriageBody() {
+    _admFresh(_caseP().hn);
+    if (_ptPhone) return _admPhoneBody();
     _qCardNarrow = true;
     final tri = _triAssessCards();
     final pages = <(String, bool, List<Widget>)>[
@@ -4086,7 +4113,8 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                                           child: _wfIconBtn(
                                               Icons.arrow_back_rounded,
                                               'ย้อนกลับ',
-                                              () => _pageGo(seq, page - 1)),
+                                              () => _pageGo(
+                                                  seq, _prevPage(seq, page))),
                                         )
                                       : const SizedBox.shrink()),
                         ),

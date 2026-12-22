@@ -169,6 +169,7 @@ class _ObsDraft {
   void vsRestoreOnLeave() {
     triUndo?.call();
     triUndo = null;
+    triRedo = null;
     actIdx = null;
     composing = false;
     ending = false;
@@ -188,6 +189,9 @@ class _ObsDraft {
 
   /// คืนค่าของหน้าคัดกรอง (V/S Pain GCS รูม่านตา) ที่ค้างไว้ก่อนเปิดฟอร์มกิจกรรม · null = ไม่ได้ยืม
   VoidCallback? triUndo;
+
+  /// ค่าของฟอร์มกิจกรรมที่พักไว้ตอนสลับไปขั้นอื่น · กลับมาขั้นนี้ = ใส่คืน
+  VoidCallback? triRedo;
 
   /// เวลาของกิจกรรมถัดไปที่จะเพิ่ม (ตั้งต้น = ตอนเปิดฟอร์ม)
   TimeOfDay actAt = TimeOfDay.now();
@@ -2760,6 +2764,67 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
     return [(Icons.add_rounded, 'เพิ่มกิจกรรมใหม่', () => _obsAddNew?.call())];
   }
 
+  // ช่อง V/S Pain GCS รูม่านตา ใช้ร่วมกับหน้าคัดกรอง: ฟอร์มกิจกรรมยืมไปใช้แล้วต้องคืน
+  static const _obsVsKeys = ['sbp', 'dbp', 'hr', 'rr', 'bt', 'spo2', 'gcs'];
+
+  /// จำค่าชุดนี้ไว้ · เรียกฟังก์ชันที่ได้ = ใส่ค่ากลับ
+  VoidCallback _obsTriSnap() {
+    final vs = {for (final k in _obsVsKeys) k: _triCtl(k).text};
+    final pain = _triPain, e = _triE, v = _triV, m = _triM, loc = _triLoc;
+    final pupil = {..._triPupil};
+    final link = _triPupilLink;
+    return () {
+      for (final k in _obsVsKeys) {
+        _triCtl(k).text = vs[k] ?? '';
+      }
+      _triPain = pain;
+      _triE = e;
+      _triV = v;
+      _triM = m;
+      _triLoc = loc;
+      _triPupil
+        ..clear()
+        ..addAll(pupil);
+      _triPupilLink = link;
+    };
+  }
+
+  /// เปิดหน้ากิจกรรม = เก็บค่าของคัดกรองไว้แล้วล้างให้ฟอร์มกิจกรรมเริ่มว่าง
+  void _obsTriTake(_ObsDraft d) {
+    if (d.triUndo != null) return;
+    d.triUndo = _obsTriSnap();
+    for (final k in _obsVsKeys) {
+      _triCtl(k).text = '';
+    }
+    _triPain = null;
+    _triE = _triV = _triM = _triLoc = null;
+    _triPupil.clear();
+    _triPupilLink = true;
+  }
+
+  /// สลับขั้น: ออกจากสังเกตอาการทั้งที่หน้ากิจกรรมค้างอยู่ = พักร่างกิจกรรม คืนค่าให้คัดกรอง/ซักประวัติ
+  /// กลับเข้ามา = ยืมใหม่แล้วใส่ร่างเดิม (ไม่คืน = GCS ของกิจกรรมไปโผล่ในคัดกรอง
+  /// หรือค่าของผู้ป่วยคนก่อนทับผู้ป่วยคนนี้ตอนออกจากหน้า)
+  void _obsTriSwap({required bool toObserve}) {
+    if (!toObserve) {
+      for (final d in _obsDrafts.values) {
+        final undo = d.triUndo;
+        if (undo == null) continue;
+        d.triRedo = _obsTriSnap();
+        d.triUndo = null;
+        undo();
+      }
+      return;
+    }
+    final d = _obsDrafts[_caseP().hn];
+    final redo = d?.triRedo;
+    if (d == null || redo == null) return;
+    d.triRedo = null;
+    if (d.actIdx == null) return;
+    _obsTriTake(d);
+    redo();
+  }
+
   /// ขั้น Observe ในแผง workflow: หน้าละหมวดแบบฟอร์มอุบัติเหตุ (stepper + การ์ดแบบเมนูแพทย์)
   /// _uiIdx 1 ข้อมูลทั่วไป · 2 สถานะและอาการ · 3 กิจกรรมพยาบาล · 4 วินิจฉัย · 5 สรุป
   /// ข้อมูลและการบันทึกเหมือนเดิม (_ObsDraft · _obsSave · ไม่มีช่องบังคับ)
@@ -2828,35 +2893,7 @@ extension _TabsPhaseObservePart on _ErFlowHomeWidgetState {
     // ฟอร์ม V/S Pain score Neuro sign = การ์ดชุดเดียวกับหน้าคัดกรอง (ใช้ค่าชุดเดียวกัน)
     // เปิดหน้ากิจกรรม = เก็บค่าคัดกรองไว้แล้วล้าง · ออกจากหน้ากิจกรรม = คืนค่า
     const triForms = {'สัญญาณชีพ', 'Pain score', 'Neuro sign'};
-    const vsKeys = ['sbp', 'dbp', 'hr', 'rr', 'bt', 'spo2', 'gcs'];
-    void vsTake() {
-      if (d.triUndo != null) return;
-      final vs = {for (final k in vsKeys) k: _triCtl(k).text};
-      final pain = _triPain, e = _triE, v = _triV, m = _triM, loc = _triLoc;
-      final pupil = {..._triPupil};
-      final link = _triPupilLink;
-      d.triUndo = () {
-        for (final k in vsKeys) {
-          _triCtl(k).text = vs[k] ?? '';
-        }
-        _triPain = pain;
-        _triE = e;
-        _triV = v;
-        _triM = m;
-        _triLoc = loc;
-        _triPupil
-          ..clear()
-          ..addAll(pupil);
-        _triPupilLink = link;
-      };
-      for (final k in vsKeys) {
-        _triCtl(k).text = '';
-      }
-      _triPain = null;
-      _triE = _triV = _triM = _triLoc = null;
-      _triPupil.clear();
-      _triPupilLink = true;
-    }
+    void vsTake() => _obsTriTake(d);
 
     void vsRestore() {
       d.triUndo?.call();
