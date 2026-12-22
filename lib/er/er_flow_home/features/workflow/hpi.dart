@@ -1137,6 +1137,10 @@ Path _arrowSignPath(Size s, double inset) {
 
 /// ขอบขาวด้านในของป้าย (แบบป้ายจราจร)
 class _ArrowSignBorder extends CustomPainter {
+  const _ArrowSignBorder({this.color = const Color(0xD9FFFFFF)});
+
+  final Color color;
+
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawPath(
@@ -1144,11 +1148,11 @@ class _ArrowSignBorder extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.2
-          ..color = Colors.white.withValues(alpha: 0.85));
+          ..color = color);
   }
 
   @override
-  bool shouldRepaint(_ArrowSignBorder old) => false;
+  bool shouldRepaint(_ArrowSignBorder old) => old.color != color;
 }
 
 /// พื้นหลังแบบ AI: blob สีนุ่ม ๆ ลอยวนช้า ๆ บนพื้นน้ำเงินเข้ม (ทำงานเฉพาะตอน on)

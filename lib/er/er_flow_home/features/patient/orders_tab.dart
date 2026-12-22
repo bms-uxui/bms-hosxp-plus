@@ -22282,17 +22282,6 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
         : '${dayLabel(d)} ${_clock(hm(d))}';
     final anyQuick = quick.any((q) => same(q.$2, st.sel));
     final customOn = st.custom || !anyQuick;
-    Widget radio(bool on) => AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          width: 22.0,
-          height: 22.0,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(
-                color: on ? _blue : const Color(0xFFBDC1C6),
-                width: on ? 6.5 : 1.5),
-          ),
-        );
     Widget optRow(String t, DateTime d) {
       final on = !st.custom && same(d, st.sel);
       return InkWell(
@@ -22307,7 +22296,7 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 14.0),
           child: Row(children: [
-            radio(on),
+            _radioRing(on),
             const SizedBox(width: 12.0),
             Expanded(
               child: Text(t,
@@ -22436,7 +22425,7 @@ extension _SoEditPart on _ErFlowHomeWidgetState {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16.0, 14.0, 12.0, 14.0),
                   child: Row(children: [
-                    radio(customOn),
+                    _radioRing(customOn),
                     const SizedBox(width: 12.0),
                     Expanded(
                       child: Text('กำหนดเอง',

@@ -1354,6 +1354,13 @@ class _LoginDoctorState extends State<_LoginDoctor>
   }
 
   @override
+  void initState() {
+    super.initState();
+    // สร้างตั้งแต่ต้น: โหมดนิ่ง (still) ไม่ได้ใช้ = เดิมไปสร้างตอน dispose แล้ว error
+    _c;
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _resolve();

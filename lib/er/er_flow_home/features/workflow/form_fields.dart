@@ -564,14 +564,8 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
   /// เก็บใน _filled ของขั้นนี้ ใต้ชื่อช่องเดียวกับฟอร์ม HOSxP
   /// [inCard] = อยู่ในการ์ดของตัวเอง (หัวการ์ดบอกชื่อแล้ว) · หัวช่องเยื้อง 8 ตรงหัวการ์ด
   Widget _handoverSbar({bool inCard = false}) {
-    const ward = 'Ward ที่รับ';
-    const parts = [
-      ('S : สถานการณ์', 'สถานการณ์ปัจจุบันของผู้ป่วย'),
-      ('B : ความเป็นมา', 'ประวัติ อาการสำคัญ การรักษาที่ได้รับ'),
-      ('A : การประเมิน', 'ผลประเมิน สัญญาณชีพ ปัญหาที่พบ'),
-      ('R : ข้อเสนอแนะ', 'สิ่งที่วอร์ดควรทำต่อ'),
-      ('งานค้าง', 'เช่น ผล Lab ที่ยังไม่ได้ดู ยาที่ยังไม่ได้ให้'),
-    ];
+    const ward = _sbarWard;
+    const parts = _sbarParts;
     final cur = _filled[_speechStep][ward];
     Widget head(String t) => Padding(
           padding:
