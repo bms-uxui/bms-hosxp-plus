@@ -110,6 +110,11 @@ extension _FeaturesPatientPatientHeaderPart on _ErFlowHomeWidgetState {
               ),
             ),
           const SizedBox(width: 10.0),
+          // ถามใบหม่อน หน้าปุ่มบันทึกส่งต่อ (ผู้ใช้ 2026-12-22) · ดูอย่างเดียว = ซ่อนเหมือนเดิม
+          if (_clyOn && !_viewOnly) ...[
+            _ptAiHeaderBtn(),
+            const SizedBox(width: 10.0),
+          ],
           // มุมขวาบน = ส่งต่อ flow ถัดไป (F9 แบบ HOSxP) · แจ้งเตือน/ประวัติย้ายไปมุมซ้ายล่าง
           _saveF9Btn(),
         ],

@@ -1049,12 +1049,17 @@ extension _FeaturesPatientMedCertPart on _ErFlowHomeWidgetState {
 
   /// แถวค่าแบบฟอร์มอุบัติเหตุ: เหรียญไอคอน · มีค่า = ค่า (ชื่อช่องใต้) · ว่าง = ชื่อช่อง + ยังไม่ได้เลือก
   Widget _mcRow(IconData icon, String label, String? value, VoidCallback onTap,
-      {bool must = false, bool first = false, Widget? trail, String? empty}) {
+      {bool must = false,
+      bool first = false,
+      bool tint = false,
+      Widget? trail,
+      String? empty}) {
     final has = value != null && value.trim().isNotEmpty;
     return _gListRow(
       first: first,
       inset: 8.0,
-      lead: _McGIcon(icon, on: has),
+      // tint = ไอคอนมีสีแม้ยังไม่กรอก (Consult)
+      lead: _McGIcon(icon, on: has || tint),
       title: has ? value.trim() : (must ? '$label *' : label),
       titleLines: 4,
       badge: !has && !must ? 'ถ้ามี' : null,
@@ -4562,4 +4567,499 @@ Uint8List _mcPdfFromRgba(Uint8List rgba, int w, int h) {
   }
   put('trailer\n<< /Size ${offs.length + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n');
   return out.toBytes();
+}
+
+// ====================== Consult (การ์ด ER-5254) ======================
+// อยู่ไฟล์เดียวกับใบรับรองแพทย์: ใช้แผงเอกสาร ตัวเลือก และแถวฟอร์มชุดเดียวกัน
+// (แยกไฟล์ใหม่ได้เมื่อแก้ part ใน er_flow_home_widget.dart)
+
+/// Consult ที่ส่งแล้ว: ส่งข้อมูลเคสปรึกษาแพทย์แผนก (ผู้ใช้ 2026-12-18 การ์ด ER-5254 · เริ่มทำบน iPad 2026-12-22)
+/// ช่องตามการ์ด: เวลาที่ส่ง ผู้ส่ง คำถาม ความเร่งด่วน (ปกติ/ด่วน) ส่วนตัว (private) เลือกแพทย์ เลือกแผนก
+/// ใช้ได้ทั้งแพทย์และพยาบาล · ส่งอย่างเดียว ไม่มีการเปิดรับอ่าน (ไม่มีสถานะอ่านแล้ว/ตอบกลับ)
+class _Consult {
+  _Consult({
+    required this.at,
+    required this.by,
+    required this.dept,
+    required this.doctor,
+    required this.q,
+    required this.urgent,
+    required this.private,
+  });
+  final DateTime at;
+  final String by;
+  final String dept;
+  final String? doctor;
+  final String q;
+  final bool urgent;
+  final bool private;
+}
+
+/// ร่าง Consult ที่กำลังกรอก (ต่อผู้ป่วย)
+class _CsDraft {
+  _CsDraft(this.hn);
+  final String hn;
+  String? dept;
+  String? doctor;
+  final TextEditingController q = TextEditingController();
+  bool urgent = false;
+  bool private = false;
+
+  /// หน้าฟอร์ม: 0 คำถาม · 1 ผู้รับ · -1 = หน้าแนะนำ (ร่างยังเก็บไว้ กลับมากรอกต่อได้)
+  int page = 0;
+  List<String> get missing => [
+        if (dept == null) 'แผนก',
+        if (q.text.trim().isEmpty) 'คำขอปรึกษา',
+      ];
+}
+
+final Map<String, List<_Consult>> _csStore = {};
+_CsDraft? _csDraft;
+
+/// แผงขวาแสดง Consult อยู่ (ใช้ช่อง _accPane ร่วมกับอุบัติเหตุ แบบใบรับรองแพทย์)
+bool _csPaneOn = false;
+
+/// แผนกที่ปรึกษาได้ ชื่อจากข้อมูล master: ตึกผู้ป่วยใน (er_ipd_ward) และรายการ Consult
+/// ในคำสั่งแพทย์ (er_order_item_procedure: Neuro, Cardiologist, ID, Surgery, Neurosurgery, Orthopedic)
+/// ชื่อไทยของ Neuro / Cardiologist / ID แปลจากชื่ออังกฤษใน master
+const List<String> _csDepts = [
+  'อายุรกรรม',
+  'อายุรกรรมประสาท',
+  'อายุรกรรมหัวใจ',
+  'อายุรกรรมโรคติดเชื้อ',
+  'ศัลยกรรม',
+  'ศัลยกรรมประสาท',
+  'ศัลยกรรมกระดูกและข้อ',
+  'สูติกรรม',
+  'นรีเวชกรรม',
+  'กุมารเวชกรรม',
+];
+
+/// แพทย์: ไม่ระบุชื่อ = ส่งถึงแพทย์เวรของแผนก
+const String _csAnyDoctor = 'แพทย์เวรของแผนก';
+
+extension _FeaturesPatientConsultPart on _ErFlowHomeWidgetState {
+  String _csClock(DateTime t) => _clock(
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}');
+
+  /// แถวในการ์ดซ้อน [_nestCard]: ขาวขอบ 0.5 ห่างขอบการ์ดนอก 8 ทับภาพประกอบ
+  /// ไม่ให้แถวลอยบนภาพ (ผู้ใช้ 2026-12-22 "nested card principal")
+  Widget _csNest(List<Widget> rows) =>
+      _nestCard(Column(mainAxisSize: MainAxisSize.min, children: rows));
+
+  /// หน้าแนะนำ (design rule: ทุกเมนูเปิดที่หน้าแนะนำก่อน แล้ว "เริ่มกรอก")
+  /// รายการที่ส่งแล้วอยู่แผงซ้าย [_csList]
+  Widget _csIntro() {
+    return _stepIntroView(
+      sign: _waySignHero(
+        name: 'Consult',
+        names: const ['Consult'],
+        icons: const [Icons.forum_rounded],
+        iconPaths: const [null],
+        done: const [false],
+        at: 0,
+      ),
+      mark: Icon(Icons.forum_rounded,
+          size: 112.0, color: _blue.withValues(alpha: 0.1)),
+      items: const [
+        // ลำดับและชื่อตรงกับการ์ดในฟอร์ม (ผู้ใช้ 2026-12-22 "step didnt match")
+        ('คำขอปรึกษา', 'สิ่งที่อยากให้ช่วยดู ความเร่งด่วน และส่วนตัว'),
+        ('แพทย์ผู้ให้คำปรึกษา', 'แพทย์และแผนกที่ต้องการปรึกษา'),
+      ],
+    );
+  }
+
+  /// แผงซ้าย: รายละเอียด Consult ที่ส่งจากเคสนี้ ล่าสุดก่อน (ผู้ใช้ 2026-12-22
+  /// "เพิ่มหน้ารายละเอียดการส่ง consult ในฝั่งซ้ายด้วยนะ") · โครงหน้าข้อมูลกลาง [_clyInfoPage]
+  Widget _csList() {
+    final sent = _csStore[_caseP().hn] ?? const <_Consult>[];
+    final last = sent.firstOrNull;
+    return _clyInfoPage(
+      'Consult',
+      'คำขอปรึกษาที่ส่งจากเคสนี้',
+      'consult',
+      [
+        for (final c in sent)
+          (
+            'ส่งเมื่อ ${_csClock(c.at)}',
+            [
+              (
+                'คำขอปรึกษา',
+                _csCanRead(c)
+                    ? c.q
+                    : 'ข้อมูลส่วนตัว มีเพียงแพทย์ผู้ให้คำปรึกษาที่อ่านได้',
+                false
+              ),
+              ('แพทย์', c.doctor ?? _csAnyDoctor, false),
+              ('แผนก', c.dept, false),
+              ('ความเร่งด่วน', c.urgent ? 'เร่งด่วน' : 'ปกติ', false),
+              ('ความเป็นส่วนตัว', c.private ? 'ส่วนตัว' : 'ไม่ส่วนตัว', false),
+              ('ผู้ส่ง', c.by, false),
+            ]
+          ),
+      ],
+      by: last?.by ?? '-',
+      at: last == null ? '' : _csClock(last.at),
+      heroArt: Image.asset('assets/images/er_login_doctor.png',
+          filterQuality: FilterQuality.medium),
+      empty: sent.isEmpty,
+      emptyTitle: 'ยังไม่มีคำขอปรึกษา',
+      emptySub: 'ส่งได้ที่เมนู "Consult" ทางขวา\n'
+          'ระบุเรื่องที่ปรึกษา แล้วเลือกแพทย์และแผนก',
+    );
+  }
+
+  /// คำขอส่วนตัว: อ่านได้เฉพาะแพทย์ผู้ให้คำปรึกษาที่ระบุชื่อ และผู้ส่งเอง (ผู้ใช้ 2026-12-22
+  /// "มีเพียงแพทย์ผู้ให้คำปรึกษาจะอ่านข้อมูลได้") · ซ่อนบนจอเท่านั้น สิทธิ์จริงต้องกันที่ HOSxP
+  bool _csCanRead(_Consult c) {
+    if (!c.private) return true;
+    // ชื่อเต็ม/ชื่อย่อนามสกุล = คนเดียวกัน เทียบคำนำหน้า + ชื่อต้น
+    String who(String n) => n.trim().split(RegExp(r'\s+')).take(2).join(' ');
+    final me = who(ErSession.instance.user?.name ?? '');
+    if (me.isEmpty) return false;
+    return me == who(c.by) || (c.doctor != null && me == who(c.doctor!));
+  }
+
+  /// แถวเปิด/ปิด: ไอคอน + คำถาม + สวิตช์ขวาแถว แตะได้ทั้งแถว · ปิด = ค่าปกติ
+  /// (ผู้ใช้ 2026-12-22 "เปลี่ยนปุ่มเป็น switch") สวิตช์ = [_CsSwitch] (Switch ของ Material "ไม่เลิศ")
+  Widget _csFlagRow(IconData icon, String label, String sub, bool on,
+      ValueChanged<bool> apply,
+      {bool first = false}) {
+    void flip() {
+      HapticFeedback.selectionClick();
+      setState(() => apply(!on));
+    }
+
+    return MergeSemantics(
+      child: _gListRow(
+        first: first,
+        inset: 8.0,
+        // มีสีตลอด (ผู้ใช้ 2026-12-22 "icon เอาแบบมีสีสิ") สถานะเปิด/ปิดดูที่สวิตช์
+        lead: _McGIcon(icon, on: true),
+        title: label,
+        sub: sub,
+        onTap: flip,
+        trail: _CsSwitch(on: on, icon: icon, onChanged: (_) => flip()),
+      ),
+    );
+  }
+
+  /// แผงขวา: หน้าแนะนำ → คำถาม → ผู้รับ → ส่ง (กลับหน้าแนะนำพร้อมรายการที่ส่งแล้ว)
+  Widget _csBody() {
+    final hn = _caseP().hn;
+    final d = _csDraft?.hn == hn ? _csDraft : null;
+    final pg = d?.page ?? -1;
+    final intro = pg < 0;
+    void go(int i) {
+      HapticFeedback.selectionClick();
+      FocusManager.instance.primaryFocus?.unfocus();
+      setState(() => (_csDraft ??= _CsDraft(hn)).page = i);
+    }
+
+    // หน้าพิมพ์คำถาม (_ftOpen inWorkflow) = หน้าย่อยในแผงนี้ แบบใบรับรองแพทย์
+    _wfTextRebuild = () {
+      if (mounted) setState(() {});
+    };
+    _wfConfirmDelete = (title) => _wfTextConfirmDelete(title);
+    final writing = _wfText;
+    if (writing != null) {
+      return ColoredBox(
+        key: ObjectKey(writing),
+        color: _panel,
+        child: Padding(
+            padding: const EdgeInsets.only(top: 6.0, bottom: 6.0),
+            child: _FtPage(req: writing)),
+      );
+    }
+    final me = ErSession.instance.user?.name ?? '';
+    String who(String n) => n.split(RegExp(r'\s+')).take(2).join(' ');
+    final doctors = [
+      _csAnyDoctor,
+      for (final x in _apptDoctors())
+        if (me.isEmpty || who(x) != who(me)) x,
+    ];
+    final missing = d?.missing ?? const <String>[];
+    // ส่งสำเร็จแบบเดียวกับทุกขั้น (พื้นเขียวแผ่จากปุ่ม + หน้าสำเร็จ) ไม่ใช่ snackbar
+    // ปิด = หุบแผง แผงซ้ายเปิดรายละเอียดที่ส่ง · "ดูข้อมูลที่บันทึก" = หน้าเดียวกัน
+    void send() {
+      final x = d!;
+      final sent = _Consult(
+        at: DateTime.now(),
+        by: me,
+        dept: x.dept!,
+        doctor: x.doctor == _csAnyDoctor ? null : x.doctor,
+        q: x.q.text.trim(),
+        urgent: x.urgent,
+        private: x.private,
+      );
+      FocusManager.instance.primaryFocus?.unfocus();
+      _wfSaveBurst('คำขอปรึกษา',
+          atFull: () => setState(() {
+                _csStore.putIfAbsent(hn, () => []).insert(0, sent);
+                _csDraft = null;
+              }),
+          onClose: () {
+            setState(() => _detailTab = _csTab);
+            _accPaneDrop();
+            _closeSpeech();
+          },
+          onView: () => setState(() => _detailTab = _csTab));
+    }
+
+    // ฟอร์ม 2 หน้า: คำถาม → ผู้รับ (ผู้ใช้ 2026-12-22 "แยกไปเป็นอีก stepper")
+    final form = d == null || intro
+        ? const <Widget>[]
+        : [
+            if (pg == 0)
+              // คำถามพิมพ์ได้ทันทีในการ์ด (ผู้ใช้ 2026-12-22 "ควรให้พิมพ์คำถามได้เลย")
+              // แยกการ์ดจากแถวตัวเลือก: หนึ่งการ์ดใช้แถวแบบเดียว (form rows consistent)
+              _mcCardOf(
+                'คำขอปรึกษา',
+                'สิ่งที่อยากให้แพทย์\nเฉพาะทางช่วยดู',
+// ภาพมือเขียนบนคลิปบอร์ดตัวเดียวกับการ์ด Doctor Note (ผู้ใช้ 2026-12-22)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24.0, 0.0, 10.0, 0.0),
+                  child: _dxArtFade(const _NoteArt()),
+                ),
+                [
+                  Padding(
+                    // บน 0: หัวการ์ดเว้น 16 ให้แล้ว · ล่าง 8 = ช่องระหว่างการ์ดใน
+                    padding: const EdgeInsets.only(bottom: 8.0),
+                    child: TextField(
+                      controller: d.q,
+                      minLines: 3,
+                      maxLines: 8,
+                      textInputAction: TextInputAction.newline,
+                      onChanged: (_) => setState(() {}),
+                      style: _t(15.0, color: _ink, height: 1.5),
+                      // ช่องในการ์ด = ขาว ขอบบาง 0.5 (nested card rule) ไม่ใช่กล่องเทา
+                      decoration: InputDecoration(
+                        // ผู้ใช้เลือกคำเอง 2026-12-22
+                        hintText: 'ระบุข้อความ',
+                        hintStyle: _t(15.0, color: _ink3, height: 1.5),
+                        filled: true,
+                        fillColor: _panel,
+                        contentPadding: const EdgeInsets.all(12.0),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16.0),
+                          borderSide: const BorderSide(
+                              color: Color(0xFFDADCE0), width: 0.5),
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16.0),
+                          borderSide: const BorderSide(
+                              color: Color(0xFFDADCE0), width: 0.5),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16.0),
+                          borderSide:
+                              const BorderSide(color: _blue, width: 1.5),
+                        ),
+                      ),
+                    ),
+                  ),
+                  // ความเร่งด่วนและส่วนตัว = ลักษณะของคำถาม อยู่การ์ดเดียวกัน
+                  // (ผู้ใช้ 2026-12-22 "เอาความเร่งด่วนกับ private ไปอยู่ในการ์ดคำถาม")
+                  _csNest([
+                    _csFlagRow(Icons.timer_rounded, 'ความเร่งด่วน',
+                        'ต้องการคำตอบโดยเร็ว', d.urgent, (v) => d.urgent = v,
+// ใต้ช่องพิมพ์ไม่มีเส้นคั่น (ผู้ใช้ 2026-12-22)
+                        first: true),
+                    _csFlagRow(
+                        Icons.lock_rounded,
+                        'ความเป็นส่วนตัว',
+                        'มีเพียงแพทย์ผู้ให้คำปรึกษาที่อ่านข้อมูลได้',
+                        d.private,
+                        (v) => d.private = v),
+                  ]),
+                ],
+              ),
+            // การ์ดผู้รับ: แผนก + แพทย์ (หัวข้อชุดเดียวกับหน้าแนะนำ)
+            if (pg == 1) ...[
+              _mcCardOf(
+                // ชื่อการ์ดตามที่ผู้ใช้เลือก (2026-12-22 "แพทย์ผู้ให้คำปรึกษา")
+                'แพทย์ผู้ให้คำปรึกษา',
+                'แพทย์และแผนก\nที่ต้องการปรึกษา',
+                // ภาพตัดขอบบน/ขวามาแล้ว = ชิดมุมการ์ดพอดี (ผู้ใช้ 2026-12-22 "เอาให้ชิดสิ")
+                _mcArt('assets/images/er_dx_doctor_t.png',
+                    whole: true, dx: 5.0, dy: -7.0),
+                [
+                  _csNest([
+                    // แพทย์ขึ้นก่อนแผนก (ผู้ใช้ 2026-12-22)
+                    _mcRow(
+                        Icons.person_rounded,
+                        'แพทย์',
+                        d.doctor,
+                        () => _mcPick('แพทย์', doctors, () => d.doctor,
+                            (v) => d.doctor = v,
+                            people: true),
+                        tint: true,
+                        first: true,
+                        empty: 'ไม่ระบุ จะส่งถึง$_csAnyDoctor'),
+                    _mcRow(
+                        Icons.local_hospital_rounded,
+                        'แผนก',
+                        d.dept,
+                        () => _mcPick(
+                            'แผนก', _csDepts, () => d.dept, (v) => d.dept = v),
+                        must: true,
+                        tint: true),
+                  ]),
+                ],
+              ),
+              // ผู้ส่งและเวลาที่ส่ง = ระบบใส่ให้ ไม่ต้องกรอก
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8.0, 4.0, 8.0, 0.0),
+                child: Text('ผู้ส่ง ${me.isEmpty ? 'ผู้ใช้ที่เข้าระบบ' : me}',
+                    style: _t(12.5, color: _ink3)),
+              ),
+            ],
+          ];
+    return Column(children: [
+      // stepper ไม่แสดงบนหน้าแนะนำ (design rules)
+      if (d == null || intro)
+        const SizedBox(height: 8.0)
+      else
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12.0),
+          child: _hxStepper([
+            ('คำขอปรึกษา', d.q.text.trim().isNotEmpty),
+            ('แพทย์ผู้ให้คำปรึกษา', d.dept != null),
+          ], pg, onTap: go),
+        ),
+      Expanded(
+        child: _wfFadePage(
+          ListView(
+            key: ValueKey('cs-pg-$pg'),
+            padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 96.0),
+            children: intro ? [_csIntro()] : form,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 16.0),
+            child: Row(children: [
+              // หน้าแนะนำ = ไม่มีปุ่มย้อน · หน้าแรก: ย้อนกลับ = หน้าแนะนำ (ร่างยังเก็บไว้)
+              _wfFootBack(intro ? null : () => go(pg - 1)),
+              Expanded(
+                child: intro || pg == 0
+                    ? _navBtn(
+                        !intro
+                            ? 'ถัดไป'
+                            : d == null
+                                ? 'เริ่มกรอก'
+                                : 'กรอกต่อ',
+                        Icons.chevron_right_rounded,
+                        () => go(pg + 1),
+                        trailing: true)
+                    : Tooltip(
+                        message: missing.isEmpty
+                            ? ''
+                            : 'ยังขาด: ${missing.join(', ')}',
+                        // key ปุ่มส่ง: จุดเริ่มแอนิเมชันสำเร็จ
+                        child: KeyedSubtree(
+                          key: _wfSaveBtnKey,
+                          child: _navBtn('ส่ง Consult', Icons.send_rounded,
+                              missing.isEmpty ? send : null),
+                        ),
+                      ),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    ]);
+  }
+}
+
+/// สวิตช์เปิด/ปิดของแถวฟอร์ม Consult (ผู้ใช้ 2026-12-22 "switch ไม่เลิศ" กับ Switch ของ Material)
+/// ท่าเดียวกับ [_FtSwitch]: วงขาวยืดออกกลางทางแล้วหดเมื่อถึงอีกฝั่ง
+/// ปิด = รางเทา วงว่าง · เปิด = รางกรมท่า ไอคอนของแถวขึ้นในวง · แตะหรือปัดได้
+class _CsSwitch extends StatefulWidget {
+  const _CsSwitch(
+      {required this.on, required this.icon, required this.onChanged});
+  final bool on;
+  final IconData icon;
+  final ValueChanged<bool> onChanged;
+  @override
+  State<_CsSwitch> createState() => _CsSwitchState();
+}
+
+class _CsSwitchState extends State<_CsSwitch>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+      value: widget.on ? 1.0 : 0.0);
+
+  @override
+  void didUpdateWidget(_CsSwitch old) {
+    super.didUpdateWidget(old);
+    if (old.on == widget.on) return;
+    final to = widget.on ? 1.0 : 0.0;
+    if (MediaQuery.of(context).disableAnimations) {
+      _c.value = to;
+    } else {
+      _c.animateTo(to, curve: Curves.easeInOutCubic);
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const w = 56.0, h = 32.0, pad = 3.0, knob = h - pad * 2;
+    return Semantics(
+      toggled: widget.on,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => widget.onChanged(!widget.on),
+        onHorizontalDragEnd: (d) {
+          final v = d.primaryVelocity ?? 0.0;
+          if (v > 0 && !widget.on) widget.onChanged(true);
+          if (v < 0 && widget.on) widget.onChanged(false);
+        },
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (context, _) {
+            final t = _c.value;
+            final kw = knob + 8.0 * math.sin(math.pi * t);
+            return Container(
+              width: w,
+              height: h,
+              decoration: BoxDecoration(
+                // เทา 3:1 บนการ์ดขาว (WCAG ส่วนประกอบ UI)
+                color: Color.lerp(const Color(0xFF8A9099), _blue, t),
+                borderRadius: BorderRadius.circular(100.0),
+              ),
+              child: Stack(children: [
+                Positioned(
+                  left: pad + (w - pad * 2 - kw) * t,
+                  top: pad,
+                  width: kw,
+                  height: knob,
+                  child: Container(
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(100.0),
+                    ),
+                    child: Opacity(
+                      opacity: t,
+                      child: Transform.scale(
+                        scale: 0.6 + 0.4 * t,
+                        child: Icon(widget.icon, size: 17.0, color: _blue),
+                      ),
+                    ),
+                  ),
+                ),
+              ]),
+            );
+          },
+        ),
+      ),
+    );
+  }
 }
