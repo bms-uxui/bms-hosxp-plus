@@ -23,7 +23,9 @@ class ItemPatientERModel extends FlutterFlowModel<ItemPatientERWidget> {
   // Model for IconButtonTertiary component.
   late IconButtonTertiaryModel iconButtonTertiaryModel;
   // State field(s) for Expandable widget.
-  late ExpandableController expandableExpandableController;
+  // มีค่าเริ่มต้น: หน้าหลักสร้าง model นี้ไว้แม้ไม่ได้เปิดรายการ ปิดหน้าแล้วต้อง dispose ได้
+  late ExpandableController expandableExpandableController =
+      ExpandableController();
 
   @override
   void initState(BuildContext context) {

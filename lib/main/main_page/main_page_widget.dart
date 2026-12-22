@@ -17,7 +17,10 @@ import 'main_page_model.dart';
 export 'main_page_model.dart';
 
 class MainPageWidget extends StatefulWidget {
-  const MainPageWidget({super.key});
+  const MainPageWidget({super.key, this.initialView});
+
+  /// แท็บที่เปิดก่อน (null = หน้าแรก) เช่น 'ฉุกเฉิน' = หน้าเข้าสู่ระบบ ER พร้อมแถบเมนูล่าง
+  final String? initialView;
 
   static String routeName = 'MainPage';
   static String routePath = 'mainPage';
@@ -35,6 +38,7 @@ class _MainPageWidgetState extends State<MainPageWidget> {
   void initState() {
     super.initState();
     _model = createModel(context, () => MainPageModel());
+    if (widget.initialView != null) _model.viewpage = widget.initialView!;
 
     WidgetsBinding.instance.addPostFrameCallback((_) => safeSetState(() {}));
   }
@@ -136,7 +140,12 @@ class _MainPageWidgetState extends State<MainPageWidget> {
                           // ทางเข้าโมดูล ER ใหม่ = หน้าเข้าสู่ระบบ ER ในแท็บนี้ แถบเมนูล่างเดิมยังอยู่
                           // (ผู้ใช้ 2026-12-15 "มันต้องเป็นหน้า login er ใหม่" + "ต้องยังมี nav เดิมด้วย")
                           // เลือกเจ้าหน้าที่ = เข้าโมดูล ER เต็มจอ
-                          return const ErLoginWidget(navReserve: 88.0);
+                          // ที่ว่างท้ายหน้า = ความสูงแถบเมนู (มือถือ 62 แท็บเล็ต 82) + ขอบล่าง 24
+                          return ErLoginWidget(
+                              navReserve: MediaQuery.sizeOf(context).width <
+                                      kBreakpointMedium
+                                  ? 88.0
+                                  : 108.0);
                         } else if (_model.viewpage == 'ฉุกเฉินเดิม') {
                           return ListView(
                             padding: EdgeInsets.fromLTRB(
@@ -424,7 +433,7 @@ class _MainPageWidgetState extends State<MainPageWidget> {
                                           updateCallback: () =>
                                               safeSetState(() {}),
                                           child: Hero(
-                                            tag: 'nab',
+                                            tag: 'nab-1',
                                             transitionOnUserGestures: true,
                                             child: Material(
                                               color: Colors.transparent,
@@ -456,7 +465,7 @@ class _MainPageWidgetState extends State<MainPageWidget> {
                                           updateCallback: () =>
                                               safeSetState(() {}),
                                           child: Hero(
-                                            tag: 'nab',
+                                            tag: 'nab-2',
                                             transitionOnUserGestures: true,
                                             child: Material(
                                               color: Colors.transparent,
@@ -490,7 +499,7 @@ class _MainPageWidgetState extends State<MainPageWidget> {
                                           updateCallback: () =>
                                               safeSetState(() {}),
                                           child: Hero(
-                                            tag: 'nab',
+                                            tag: 'nab-3',
                                             transitionOnUserGestures: true,
                                             child: Material(
                                               color: Colors.transparent,
@@ -522,7 +531,7 @@ class _MainPageWidgetState extends State<MainPageWidget> {
                                           updateCallback: () =>
                                               safeSetState(() {}),
                                           child: Hero(
-                                            tag: 'nab',
+                                            tag: 'nab-4',
                                             transitionOnUserGestures: true,
                                             child: Material(
                                               color: Colors.transparent,
@@ -554,7 +563,7 @@ class _MainPageWidgetState extends State<MainPageWidget> {
                                           updateCallback: () =>
                                               safeSetState(() {}),
                                           child: Hero(
-                                            tag: 'nab',
+                                            tag: 'nab-5',
                                             transitionOnUserGestures: true,
                                             child: Material(
                                               color: Colors.transparent,

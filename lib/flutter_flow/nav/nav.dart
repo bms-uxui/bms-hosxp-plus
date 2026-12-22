@@ -270,7 +270,10 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
             FFRoute(
               name: ErLoginWidget.routeName,
               path: ErLoginWidget.routePath,
-              builder: (context, params) => const ErLoginWidget(),
+              // หน้าเข้าสู่ระบบ ER อยู่ในแท็บฉุกเฉินของหน้าหลัก: แถบเมนู HOSxP ยังอยู่ทุกทางที่เข้ามา
+              // (เดิมออกจากระบบบนแท็บเล็ตแล้วกลับเมนูหลักไม่ได้)
+              builder: (context, params) =>
+                  const MainPageWidget(initialView: 'ฉุกเฉิน'),
             ),
             FFRoute(
               name: ErOverviewWidget.routeName,
