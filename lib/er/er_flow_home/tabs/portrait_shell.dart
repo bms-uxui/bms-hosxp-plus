@@ -1691,6 +1691,19 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
     // คำตอบล่าสุดที่ต้องเลื่อนไปหา (GlobalKey ติดเฉพาะคำตอบนี้ใบเดียว)
     final answerKey = GlobalKey();
     _AiMsg? scrollTo;
+    // เลื่อนแบบแอปแชตทั่วไป (ผู้ใช้ 2026-12-22 "improve scrolling behave to be more natural"):
+    // ส่งคำถาม = เลื่อนครั้งเดียวให้คำถามขึ้นไปอยู่บนสุด คำตอบไหลต่อลงมาใต้คำถาม ไม่เลื่อนซ้ำ
+    // ที่ว่างท้ายแชต = เท่าที่ต้องใช้ให้คำถามล่าสุดขึ้นบนสุดได้พอดี (เดิมเว้นตายตัว 55% ของจอ เลื่อนลงไปเจอที่ว่าง)
+    // เปิดแผ่น = อยู่ท้ายแชตทันที ไม่เลื่อนให้เห็น
+    final lastQKey = GlobalKey();
+    final colKey = GlobalKey();
+    // หัวแผ่นซ่อนระหว่างเลื่อนแชต แล้วกลับมาเมื่อหยุดเลื่อน (ผู้ใช้ 2026-12-22
+    // "header ไม่เอาฟุ้งแล้ว เอาให้มันหายไปตอนกำลัง scroll")
+    final hdrHide = ValueNotifier<bool>(false);
+    Timer? hdrT;
+    var tailOn = false;
+    var tailNeed = 0.0;
+    var padTopV = 0.0, padBotV = 0.0;
     // ข้อความที่เพิ่งคัดลอก (โชว์ "คัดลอกแล้ว")
     Object? copiedTag;
     // bubble ที่เปิด tooltip คัดลอกอยู่
@@ -1730,6 +1743,19 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
 
     ctl.addListener(syncMood);
     focus.addListener(syncMood);
+    // วัดใหม่หลังวาด: ความสูงตั้งแต่ขอบบนคำถามล่าสุดถึงท้ายเนื้อหา เทียบกับความสูงช่องแชต
+    void fitTail(StateSetter set) {
+      if (!tailOn || !scroll.hasClients) return;
+      final q = lastQKey.currentContext?.findRenderObject() as RenderBox?;
+      final col = colKey.currentContext?.findRenderObject() as RenderBox?;
+      if (q == null || col == null || !q.attached || !col.attached) return;
+      final qTop = q.localToGlobal(Offset.zero, ancestor: col).dy;
+      final below = col.size.height - qTop;
+      final view = scroll.position.viewportDimension - padTopV - padBotV;
+      final need = math.max(0.0, view - below);
+      if ((need - tailNeed).abs() > 0.5) set(() => tailNeed = need);
+    }
+
     Future<void> send(StateSetter set, [String? ask]) async {
       final q = (ask ?? ctl.text).trim();
       if (q.isEmpty || mood.value == _AiMood.think) return;
@@ -1738,7 +1764,9 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
       // สรุปภาพรวม = การ์ด AI Overview ตัวเดิม ไม่ถาม agent
       if (q == _ptAiOverviewAsk) {
         _FeaturesPatientAiSummaryPart._aovAsked.add(key);
-        final m = _AiMsg(q, overview: true)..a = '';
+        final m = _AiMsg(q, overview: true)
+          ..a = ''
+          ..aAt = DateTime.now();
         set(() {
           showHist = false;
           log.add(m);
@@ -1757,14 +1785,18 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
         mine.at = DateTime.now();
       });
       setMood(_AiMood.think);
-      void toEnd() => WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (scroll.hasClients) {
-              scroll.animateTo(scroll.position.maxScrollExtent,
-                  duration: const Duration(milliseconds: 300),
-                  curve: Curves.easeOutCubic);
-            }
-          });
-      toEnd();
+      // คำถามใหม่ขึ้นไปอยู่บนสุดของช่องแชต (เลื่อนครั้งเดียว): เปิดที่ว่างท้ายแชต วัดหลังวาด แล้วเลื่อนถึงท้าย
+      tailOn = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        fitTail(set);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (scroll.hasClients) {
+            scroll.animateTo(scroll.position.maxScrollExtent,
+                duration: const Duration(milliseconds: 420),
+                curve: Curves.easeOutCubic);
+          }
+        });
+      });
       try {
         final out = await ErAi.chat([
           {'role': 'system', 'content': _ptAiAgentSystem()},
@@ -1812,9 +1844,11 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
           if (data?['sources'] is List)
             for (final x in data!['sources'] as List) '$x'
         ];
+        msg.aAt = DateTime.now();
         setMood(_AiMood.idle);
       } catch (_) {
         msg.err = true;
+        msg.aAt = DateTime.now();
         setMood(_AiMood.error);
         Future.delayed(const Duration(milliseconds: 950), () {
           if (!closed && mood.value == _AiMood.error) setMood(_AiMood.idle);
@@ -1823,48 +1857,31 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
       mine.at = DateTime.now();
       _ptAiSave();
       if (closed) return;
-      // คำตอบมาแล้ว = เลื่อนให้รูปโปรไฟล์ของคำตอบอยู่บนสุด (ผู้ใช้ 2026-12-18 "avatar is at the top")
-      // รอความสูงขยายเสร็จก่อน (AnimatedSize 360 ms) แล้วค่อยเลื่อน
+      // คำตอบมาแล้ว: ไม่เลื่อนซ้ำ คำถามอยู่บนสุดแล้ว คำตอบไหลต่อลงมาใต้คำถาม
+      // (เดิมเลื่อนอีกรอบให้รูปโปรไฟล์คำตอบขึ้นบนสุด = เลื่อนสองจังหวะ ดูกระตุก)
       if (focus.context?.mounted ?? false) set(() => scrollTo = msg);
-      Future.delayed(const Duration(milliseconds: 400), () {
-        final c = answerKey.currentContext;
-        debugPrint('ErAi scroll: ctx=${c != null} closed=$closed');
-        if (closed || c == null || !c.mounted) return;
-        Scrollable.ensureVisible(c,
-            alignment: 0.0,
-            duration: const Duration(milliseconds: 420),
-            curve: Curves.easeOutCubic);
-      });
     }
 
-    // ที่ว่างใต้คำตอบล่าสุด (ให้เลื่อนรูปโปรไฟล์ของคำตอบขึ้นบนสุดได้) · หน้าประวัติแชต = ไม่มี
+    // ที่ว่างท้ายแชต: พอให้คำถามล่าสุดขึ้นไปอยู่บนสุดของช่องแชตได้พอดี (ไม่เกินนั้น) · หน้าประวัติ = ไม่มี
     // ไม่นับเป็นเนื้อหา: ปุ่มลูกศรลงดูเฉพาะเนื้อหาจริง (ผู้ใช้ 2026-12-18 "icon scroll มาได้ไง")
-    double tailPad() => !showHist &&
-            scrollTo != null &&
-            log.isNotEmpty &&
-            identical(scrollTo, log.last)
-        ? MediaQuery.sizeOf(context).height * 0.55
-        : 0.0;
+    double tailPad() => !showHist && tailOn && log.isNotEmpty ? tailNeed : 0.0;
 
     void toEndNow() => WidgetsBinding.instance.addPostFrameCallback((_) {
           if (scroll.hasClients) {
             scroll.jumpTo(scroll.position.maxScrollExtent);
           }
         });
-    // เปิดจาก chat bar หรือมีบทสนทนาเดิม = เลื่อนลงไปท้ายแชต
+    // เปิดจาก chat bar หรือมีบทสนทนาเดิม = อยู่ท้ายแชตตั้งแต่เฟรมแรก (ไม่เลื่อนให้เห็นตอนเปิด)
     if (chat || log.isNotEmpty) {
-      Future.delayed(const Duration(milliseconds: 450), () {
-        if (scroll.hasClients) {
-          scroll.animateTo(scroll.position.maxScrollExtent,
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeOutCubic);
-        }
-      });
+      Future.delayed(const Duration(milliseconds: 60), toEndNow);
     }
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: _ptWhite,
+      // จอกว้าง (แท็บเล็ต) = แผ่นกว้างไม่เกิน 1040 กลางจอ: sidebar 280 + ช่องแชต 760 อ่านสบาย
+      // (ผู้ใช้ 2026-12-22 "add maxWidth to this ai bottom sheet")
+      constraints: const BoxConstraints(maxWidth: 1040.0),
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20.0))),
       builder: (ctx) {
@@ -1892,7 +1909,7 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
 
           // ข้อความเรา: bubble เทาชิดขวา · แตะ (หรือกดค้าง) = tooltip "คัดลอก" เหนือ bubble
           // แตะ tooltip = คัดลอก แล้วขึ้น "คัดลอกแล้ว" (ผู้ใช้ 2026-12-18)
-          Widget mine(String t, Object tag) {
+          Widget mine(String t, Object tag, {DateTime? at}) {
             final tip = tipTag == tag || copiedTag == tag;
             void toggle() {
               HapticFeedback.selectionClick();
@@ -1960,17 +1977,32 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                     child: Text(t, style: _t(15.0, color: _ink, height: 1.5)),
                   ),
                 ),
+                // เวลาที่ถาม ใต้ bubble ชิดขวา
+                if (at != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4.0, right: 6.0),
+                    child: Text(_ptAiTime(at), style: _t(11.5, color: _ink3)),
+                  ),
               ],
             );
           }
 
           // คำตอบ AI = เต็มกว้าง ไม่มีกรอบ มี sparkle เล็กนำ (แบบ Claude/Notion ผู้ใช้ 2026-12-18)
-          Widget ai(List<Widget> body) => Padding(
+          Widget ai(List<Widget> body, {DateTime? at}) => Padding(
                 padding: const EdgeInsets.only(top: 16.0),
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     // ไม่มีรูปโปรไฟล์หัวคำตอบ (ผู้ใช้ 2026-12-18 "เอาหัวก่อน answer ออก") รูปอยู่บนหัวแผ่นแล้ว
-                    children: body),
+                    children: [
+                      ...body,
+                      // เวลาที่ตอบ ท้ายคำตอบชิดซ้าย
+                      if (at != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6.0),
+                          child: Text(_ptAiTime(at),
+                              style: _t(11.5, color: _ink3)),
+                        ),
+                    ]),
               );
           final c = _caseP();
           final kb = MediaQuery.viewInsetsOf(ctx).bottom;
@@ -1991,18 +2023,71 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
               ? math.min(fitH, scrH * 0.92)
               : scrH * (kb > 0 ? 0.92 : sheetF);
           // chip คำแนะนำที่ยังไม่ได้ถาม: แสดงเมื่อคุยแล้วและไม่ได้รอคำตอบ
-          final chips =
-              log.isEmpty || showHist || !(log.last.a != null || log.last.err)
-                  ? const <(IconData, String)>[]
-                  : [
-                      for (final x in _ptAiSuggest())
-                        if (!log.any((m) => m.q == x.$2)) x
-                    ];
+          // แสดงเฉพาะหลังคำถามแรกตอบแล้ว ถามต่อจากนั้น = ไม่แสดงอีก
+          // (ผู้ใช้ 2026-12-22 "chip แนะนำคำถามให้แสดงเฉพาะหลังคำถามแรก")
+          final chips = log.length != 1 ||
+                  showHist ||
+                  !(log.last.a != null || log.last.err)
+              ? const <(IconData, String)>[]
+              : [
+                  for (final x in _ptAiSuggest())
+                    if (!log.any((m) => m.q == x.$2)) x
+                ];
           final chipsH = chips.isEmpty ? 0.0 : 50.0;
           // รอคำตอบแรก: ใบหม่อนตรงกลางเล่นท่าคิดต่อเลย (ผู้ใช้ 2026-12-18) ไม่ใช้ไอคอนคิดเล็ก
           // ท่าคิดตรงกลางตอนรอคำตอบแรก: เอาออก (ผู้ใช้ 2026-12-18 "เอาท่าคิดแบบเมื่อกี้ออก")
           const firstWait = false;
           final typing = ctl.text.trim().isNotEmpty;
+          // ระยะบน/ล่างของช่องแชต (ตรงกับ padding ของรายการแชต ไม่นับที่ว่างท้ายแชต) ไว้คำนวณที่ว่างท้ายแชต
+          padTopV = 16.0 + (headH ?? 64.0);
+          padBotV = footH + 24.0 + chipsH;
+          // แท็บเล็ต (จอกว้าง ≥ 900) = ประวัติแชตเป็น sidebar ซ้ายตลอด ไม่มีปุ่ม/หน้าประวัติแยก
+          // (ผู้ใช้ 2026-12-22 "สำหรับ tablet เอาให้มันมี sidebar เป็นประวัติแชทสิ")
+          final wide = w >= 900.0;
+          if (wide) showHist = false;
+          void openSession(_AiSession x) {
+            set(() {
+              cur = x;
+              log = x.msgs;
+              showHist = false;
+            });
+            toEndNow();
+          }
+
+          void freshSession() {
+            set(() {
+              // session ว่างอยู่แล้ว = ใช้อันนั้น ไม่สร้างซ้ำ
+              cur = sessions.where((x) => x.msgs.isEmpty).firstOrNull ??
+                  newSession();
+              log = cur.msgs;
+              showHist = false;
+            });
+          }
+
+          Future<void> deleteSession(_AiSession x) async {
+            final ok = await _paperDialog<bool>(ctx,
+                heading: 'ลบแชตนี้?',
+                sub: x.msgs.first.q,
+                tone: _red,
+                actions: [
+                  ('ยกเลิก', false, false),
+                  ('ลบแชต', true, true),
+                ]);
+            if (ok != true || !ctx.mounted) return;
+            set(() {
+              sessions.remove(x);
+              if (identical(x, cur)) {
+                cur = sessions.isNotEmpty ? sessions.first : newSession();
+                log = cur.msgs;
+              }
+            });
+            _ptAiSave();
+          }
+
+          List<Widget> hist() => _ptAiHistory(
+              sessions, cur, openSession, freshSession, deleteSession);
+          Widget sidebar() => _ptAiSidebar(
+              sessions, cur, openSession, freshSession, deleteSession, inset);
           return Padding(
             padding: EdgeInsets.only(bottom: kb),
             child: AnimatedContainer(
@@ -2010,744 +2095,791 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                   sheetDrag ? Duration.zero : const Duration(milliseconds: 280),
               curve: Curves.easeOutCubic,
               height: math.max(320.0, full - kb),
-              child: Stack(children: [
-                // พื้นแผ่นแบบ mesh gradient จาง ๆ (ผู้ใช้ 2026-12-18 "AI mesh gradient simple bg")
-                // ตัดตามมุมโค้งบนของแผ่น (พื้นไม่ทับมุม ผู้ใช้ 2026-12-18)
-                // หัวแผ่นพื้นขาว gradient เริ่มใต้เส้นคั่นหัวแผ่น (ผู้ใช้ 2026-12-18)
-                Positioned.fill(
-                  child: ClipRRect(
-                    borderRadius:
-                        const BorderRadius.vertical(top: Radius.circular(20.0)),
-                    child: Stack(children: [
-                      const Positioned.fill(child: ColoredBox(color: _ptWhite)),
-                      Positioned(
-                          left: 0.0,
-                          right: 0.0,
-                          bottom: 0.0,
-                          top: 0.0,
-                          child: const _AiMeshBg()),
-                    ]),
-                  ),
-                ),
-                Column(children: [
-                  Expanded(
-                    child: Stack(children: [
+              child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (wide) sidebar(),
+                    Expanded(
+                        child: Stack(children: [
+                      // พื้นแผ่นแบบ mesh gradient จาง ๆ (ผู้ใช้ 2026-12-18 "AI mesh gradient simple bg")
+                      // ตัดตามมุมโค้งบนของแผ่น (พื้นไม่ทับมุม ผู้ใช้ 2026-12-18)
+                      // หัวแผ่นพื้นขาว gradient เริ่มใต้เส้นคั่นหัวแผ่น (ผู้ใช้ 2026-12-18)
                       Positioned.fill(
-                        child: ShaderMask(
-                          blendMode: BlendMode.dstIn,
-                          shaderCallback: (r) {
-                            final h = r.height;
-                            double at(double px) =>
-                                (1.0 - px / h).clamp(0.0, 1.0);
-                            return LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: const [
-                                Colors.white,
-                                Colors.white,
-                                Color(0x80FFFFFF),
-                                Color(0x33FFFFFF),
-                              ],
-                              stops: [
-                                0.0,
-                                at(footH + 16.0 + chipsH),
-                                at(barH / 2 + 12.0 + inset),
-                                1.0,
-                              ],
-                            ).createShader(r);
-                          },
-                          child: SingleChildScrollView(
-                            controller: scroll,
-                            padding: EdgeInsets.fromLTRB(
-                                16.0,
-                                16.0 + (headH ?? 64.0),
-                                16.0,
-                                footH +
-                                    24.0 +
-                                    chipsH +
-                                    // คำตอบล่าสุด = เว้นที่ใต้คำตอบให้เลื่อนรูปโปรไฟล์ขึ้นไปบนสุดได้เสมอ
-                                    // (ไม่งั้นเลื่อนได้แค่ถึงท้ายแชต คำตอบสั้นจะค้างอยู่ล่าง)
-                                    tailPad()),
-                            child: _MeasureSize(
-                              onChange: (sz) {
-                                if (bodyH != sz.height && ctx.mounted) {
-                                  set(() => bodyH = sz.height);
-                                }
-                              },
-                              child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    if (showHist)
-                                      ..._ptAiHistory(sessions, cur, (x) {
-                                        set(() {
-                                          cur = x;
-                                          log = x.msgs;
-                                          showHist = false;
-                                        });
-                                        toEndNow();
-                                      }, () {
-                                        set(() {
-                                          // session ว่างอยู่แล้ว = ใช้อันนั้น ไม่สร้างซ้ำ
-                                          cur = sessions
-                                                  .where((x) => x.msgs.isEmpty)
-                                                  .firstOrNull ??
-                                              newSession();
-                                          log = cur.msgs;
-                                          showHist = false;
-                                        });
-                                      }, (x) async {
-                                        final ok = await _paperDialog<bool>(ctx,
-                                            heading: 'ลบแชตนี้?',
-                                            sub: x.msgs.first.q,
-                                            tone: _red,
-                                            actions: [
-                                              ('ยกเลิก', false, false),
-                                              ('ลบแชต', true, true),
-                                            ]);
-                                        if (ok != true || !ctx.mounted) return;
-                                        set(() {
-                                          sessions.remove(x);
-                                          if (identical(x, cur)) {
-                                            cur = sessions.isNotEmpty
-                                                ? sessions.first
-                                                : newSession();
-                                            log = cur.msgs;
-                                          }
-                                        });
-                                        _ptAiSave();
-                                      })
-                                    else ...[
-                                      // ต้นบทสนทนา: ใบเตยทักทาย (ไม่แสดง AI Overview เอง ผู้ใช้ 2026-12-18)
-                                      // ไม่มีวงพื้นหลัง (ผู้ใช้ 2026-12-18 "เอาออก")
-                                      // เริ่มคุยแล้ว = ไม่มีใบเตย + คำทักทาย (ผู้ใช้ 2026-12-18)
-                                      if (log.isEmpty || firstWait) ...[
-                                        // ใบเตยแบบ flat เต็มตัว (Figma 1899:68 ผู้ใช้ 2026-12-18) แทนตัว 3D
-                                        // ตัวใหญ่ เห็นครึ่งตัวบน ล่างจางหายชิดหัวข้อ (ผู้ใช้ 2026-12-18)
-                                        Center(
-                                          child: SizedBox(
-                                            height: 190.0,
-                                            child: ShaderMask(
-                                              blendMode: BlendMode.dstIn,
-                                              shaderCallback: (r) =>
-                                                  const LinearGradient(
-                                                begin: Alignment.topCenter,
-                                                end: Alignment.bottomCenter,
-                                                colors: [
-                                                  Colors.white,
-                                                  Colors.white,
-                                                  Color(0xC0FFFFFF),
-                                                  Color(0x66FFFFFF),
-                                                  Color(0x1FFFFFFF),
-                                                  Color(0x00FFFFFF)
-                                                ],
-// ไล่จางหลายจุด ใสหมดก่อนขอบล่าง 6% ขอบตัดไม่เหลือภาพเป็นเส้น (ผู้ใช้ 2026-12-18 "มีเส้นอีกแล้ว")
-                                                stops: [
-                                                  0.0,
-                                                  0.68,
-                                                  0.8,
-                                                  0.88,
-                                                  0.94,
-                                                  0.98
-                                                ],
-                                              ).createShader(r),
-                                              child: ClipRect(
-                                                child: OverflowBox(
-                                                  alignment:
-                                                      Alignment.topCenter,
-                                                  maxHeight: 290.0,
-                                                  child: _AiNurseFlat(
-                                                      height: 290.0,
-                                                      thinking: firstWait),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        if (!firstWait) ...[
-                                          Text(
-                                              'สวัสดีค่ะ ${ErSession.instance.user?.name ?? ''}',
-                                              textAlign: TextAlign.center,
-                                              style: _t(14.0, color: _ink2)),
-                                          const SizedBox(height: 2.0),
-                                          // เน้นคำถามชวนคุย (ผู้ใช้ 2026-12-18 "สลับการเน้น")
-                                          Text('วันนี้ให้ใบหม่อนช่วยอะไรดีคะ',
-                                              textAlign: TextAlign.center,
-                                              style: _t(17.0, color: _ink)),
-                                        ],
-                                      ],
-                                      for (final m in log) ...[
-                                        mine(m.q, (m, 'q')),
-                                        if (m.err)
-                                          ai([
-                                            Text(
-                                                'ใบหม่อนตอบไม่ได้ตอนนี้ ลองถามใหม่อีกครั้งนะคะ',
-                                                style: _t(15.0, color: _red))
-                                          ])
-                                        else if (m.overview)
-                                          ai([_aiOverview()])
-                                        else
-                                          // กำลังคิด → คำตอบ ต่อเนื่อง (ผู้ใช้ 2026-12-18 "motion ไม่ continue"):
-                                          // ไอคอนคิดอยู่ตำแหน่งรูปโปรไฟล์ จางสลับเป็นโปรไฟล์ในที่เดิม ข้อความสถานะจางออก
-                                          // คำตอบค่อย ๆ ปรากฏต่อลงมา ความสูงขยายลื่น
-                                          AnimatedSize(
-                                            duration: const Duration(
-                                                milliseconds: 360),
-                                            curve: Curves.easeOutCubic,
-                                            alignment: Alignment.topCenter,
-                                            child: AnimatedSwitcher(
-                                              duration: const Duration(
-                                                  milliseconds: 320),
-                                              switchInCurve: Curves.easeOut,
-                                              switchOutCurve: Curves.easeIn,
-                                              layoutBuilder: (cur, prev) =>
-                                                  Stack(
-                                                      alignment:
-                                                          Alignment.topLeft,
-                                                      children: [
-                                                    ...prev,
-                                                    if (cur != null) cur
-                                                  ]),
-                                              child: m.a != null
-                                                  ? KeyedSubtree(
-                                                      key: ValueKey(('a', m)),
-                                                      child: _AiReveal(
-                                                          key: identical(
-                                                                  m, scrollTo)
-                                                              ? answerKey
-                                                              : ValueKey(m),
-                                                          animate: !shown
-                                                              .contains(m),
-                                                          onDone: () =>
-                                                              shown.add(m),
-                                                          child: ai([
-                                                            if (m.a!.isNotEmpty)
-                                                              GestureDetector(
-                                                                  onLongPress:
-                                                                      () => copy(
-                                                                          _baitoeyPolite(m
-                                                                              .a!),
-                                                                          m),
-                                                                  child: _aiMdText(
-                                                                      _baitoeyPolite(
-                                                                          m.a!),
-                                                                      _t(15.0,
-                                                                              color:
-                                                                                  _ink,
-                                                                              height:
-                                                                                  1.55)
-                                                                          .copyWith(
-                                                                              fontWeight: FontWeight
-                                                                                  .w400),
-                                                                      _t(15.0,
-                                                                              color: _ink,
-                                                                              height: 1.55)
-                                                                          .copyWith(fontWeight: FontWeight.w500))),
-                                                            for (final (ci, cd)
-                                                                in _ptAiEnsureChoices(
-                                                                        m.a,
-                                                                        m.cards)
-                                                                    .indexed)
-                                                              _ptAiCard(
-                                                                  ctx,
-                                                                  set,
-                                                                  m,
-                                                                  ci,
-                                                                  cd,
-                                                                  ask: (q) =>
-                                                                      send(
-                                                                          set, q),
-                                                                  // ตอบไปแล้ว = ข้อความถัดไปของเรา
-                                                                  answered: log.indexOf(m) <
-                                                                          log.length -
-                                                                              1
-                                                                      ? log[log.indexOf(m) + 1]
-                                                                          .q
-                                                                      : null,
-                                                                  typeOwn: () =>
-                                                                      focus.requestFocus()),
-                                                            // คำเตือนครั้งเดียวต่อคำตอบ (แทนข้อความซ้ำทุกการ์ด ผู้ใช้ 2026-12-18)
-                                                            if (m.cards.any((c) =>
-                                                                c['type'] ==
-                                                                    'draft' ||
-                                                                c['type'] ==
-                                                                    'doc' ||
-                                                                c['type'] ==
-                                                                    'medcert'))
-                                                              Padding(
-                                                                padding:
-                                                                    const EdgeInsets
-                                                                        .only(
-                                                                        top:
-                                                                            8.0),
-                                                                child: Text(
-                                                                    'ร่างโดย AI ตรวจก่อนใช้ทุกครั้งค่ะ',
-                                                                    style: _t(
-                                                                        12.0,
-                                                                        color:
-                                                                            _ink3)),
-                                                              ),
-                                                            // แถวท้ายคำตอบ (ผู้ใช้ 2026-12-18 "ปุ่มคัดลอกวางไม่เลิศ"): pill แหล่งข้อมูลซ้าย · ปุ่มคัดลอกไอคอนชิดขวา แถวเดียวกัน
-                                                            if (m.a!.isNotEmpty)
-                                                              _ptAiRefs(ctx, m,
-                                                                  copied:
-                                                                      copiedTag ==
-                                                                          m,
-                                                                  onCopy: () => copy(
-                                                                      _baitoeyPolite(
-                                                                          m.a!),
-                                                                      m)),
-                                                          ])))
-                                                  : firstWait
-                                                      ? const SizedBox(
-                                                          key: ValueKey('fw'))
-                                                      : KeyedSubtree(
-                                                          key: ValueKey(
-                                                              ('t', m)),
-                                                          child: _AiThinking(
-                                                              key: ValueKey(m),
-                                                              writing:
-                                                                  _ptAiWriting(
-                                                                      m.q, log),
-                                                              phases:
-                                                                  _ptAiPhases(
-                                                                      m.q),
-                                                              style: _t(14.0,
-                                                                  color:
-                                                                      _ink2))),
-                                            ),
-                                          ),
-                                      ],
-                                      // คำแนะนำ (แบบ Notion): ก่อนเริ่มคุย + ที่ยังไม่ได้ถามหลังคำตอบล่าสุด
-                                      // เริ่มคุยแล้ว = chip ลอยเหนือช่องพิมพ์แทน (ผู้ใช้ 2026-12-18)
-                                      if (log.isEmpty) ...[
-                                        const SizedBox(height: 16.0),
-                                        Text('แนะนำ',
-                                            style: _t(13.0, color: _ink3)),
-                                        const SizedBox(height: 4.0),
-                                        for (final (ic, q) in _ptAiSuggest())
-                                          if (!log.any((m) => m.q == q))
-                                            _Press(
-                                              child: GestureDetector(
-                                                behavior:
-                                                    HitTestBehavior.opaque,
-                                                onTap: () => send(set, q),
-                                                child: Padding(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                      vertical: 10.0),
-                                                  child: Row(children: [
-                                                    Icon(ic,
-                                                        size: 20.0,
-                                                        color: _blue),
-                                                    const SizedBox(width: 12.0),
-                                                    Expanded(
-                                                        child: Text(q,
-                                                            style: _t(15.0,
-                                                                color: _ink))),
-                                                  ]),
-                                                ),
-                                              ),
-                                            ),
-                                      ],
-                                    ],
-                                  ]),
-                            ),
-                          ),
-                        ),
-                      ),
-                      // ปุ่มลูกศรลง: มีเนื้อหาด้านล่าง (ผู้ใช้ 2026-12-18) แตะ = เลื่อนลงท้ายแชต
-                      Positioned(
-                        left: 0.0,
-                        right: 0.0,
-                        bottom: footH + 10.0 + chipsH,
-                        child: Center(
-                          child: ListenableBuilder(
-                            listenable: scroll,
-                            builder: (context, _) {
-                              final more = !showHist &&
-                                  scroll.hasClients &&
-                                  scroll.position.hasContentDimensions &&
-                                  scroll.position.extentAfter >
-                                      tailPad() + 48.0;
-                              return IgnorePointer(
-                                ignoring: !more,
-                                child: AnimatedOpacity(
-                                  opacity: more ? 1.0 : 0.0,
-                                  duration: const Duration(milliseconds: 180),
-                                  child: AnimatedScale(
-                                    scale: more ? 1.0 : 0.8,
-                                    duration: const Duration(milliseconds: 180),
-                                    child: _Press(
-                                      radius: 100.0,
-                                      child: GestureDetector(
-                                        onTap: () => scroll.animateTo(
-                                            math.max(
-                                                0.0,
-                                                scroll.position
-                                                        .maxScrollExtent -
-                                                    tailPad()),
-                                            duration: const Duration(
-                                                milliseconds: 360),
-                                            curve: Curves.easeOutCubic),
-                                        child: Container(
-                                          width: 38.0,
-                                          height: 38.0,
-                                          decoration: BoxDecoration(
-                                            color: _ptWhite,
-                                            shape: BoxShape.circle,
-                                            border: Border.all(
-                                                color: const Color(0xFFDADCE0),
-                                                width: 0.5),
-                                            boxShadow: const [
-                                              BoxShadow(
-                                                  color: Color(0x1F000A2E),
-                                                  blurRadius: 10.0,
-                                                  offset: Offset(0.0, 3.0)),
-                                            ],
-                                          ),
-                                          child: const Icon(
-                                              Icons.arrow_downward_rounded,
-                                              size: 20.0,
-                                              color: _ink2),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                      // chip คำแนะนำลอยเหนือช่องพิมพ์ (หลังข้อความแรก) เลื่อนแนวนอน แตะ = ถาม
-                      if (chips.isNotEmpty)
-                        Positioned(
-                          left: 0.0,
-                          right: 0.0,
-                          bottom: footH + 10.0,
-                          height: 40.0,
-                          child: ListView(
-                            scrollDirection: Axis.horizontal,
-                            padding:
-                                const EdgeInsets.symmetric(horizontal: 16.0),
-                            children: [
-                              for (final (i, (ic, q)) in chips.indexed) ...[
-                                if (i > 0) const SizedBox(width: 8.0),
-                                _Press(
-                                  radius: 100.0,
-                                  child: GestureDetector(
-                                    onTap: () => send(set, q),
-                                    child: Container(
-                                      height: 36.0,
-                                      padding: const EdgeInsets.fromLTRB(
-                                          10.0, 0.0, 14.0, 0.0),
-                                      decoration: BoxDecoration(
-                                        color: _ptWhite,
-                                        borderRadius:
-                                            BorderRadius.circular(100.0),
-                                        // ไม่มีเงา (โดนแถวเลื่อนตัดขอบ ผู้ใช้ 2026-12-18) ใช้เส้นขอบอย่างเดียว
-                                        border: Border.all(
-                                            color: const Color(0xFFD0D4DA),
-                                            width: 0.8),
-                                      ),
-                                      child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(ic, size: 17.0, color: _blue),
-                                            const SizedBox(width: 6.0),
-                                            Text(q,
-                                                style: _t(13.5, color: _ink)),
-                                          ]),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      // ช่องพิมพ์แบบ Notion: ขอบไล่สีฟ้า → ม่วงอ่อน · ปุ่มส่งเข้มเมื่อมีข้อความ
-                      // หน้าประวัติแชตไม่มีช่องพิมพ์ (ผู้ใช้ 2026-12-18)
-                      if (!showHist)
-                        Positioned(
-                          left: 16.0,
-                          right: 16.0,
-                          bottom: 12.0 + inset,
-                          child: Container(
-                            height: barH,
-                            padding: const EdgeInsets.all(1.5),
-                            decoration: BoxDecoration(
-                              // ขอบไล่สีจานสีใบหม่อน เขียวใบไม้ → ฟ้า (ผู้ใช้ 2026-12-18)
-                              gradient: const LinearGradient(colors: [
-                                Color(0xFFBDE6C9),
-                                Color(0xFFB9D3F6),
-                              ]),
-                              borderRadius: BorderRadius.circular(100.0),
-                              boxShadow: const [
-                                BoxShadow(
-                                    color: Color(0x1A2E7D6A),
-                                    blurRadius: 16.0,
-                                    offset: Offset(0.0, 4.0)),
-                              ],
-                            ),
-                            child: Container(
-                              // ไม่มี sparkle แล้ว (ผู้ใช้ 2026-12-18)
-                              padding: const EdgeInsets.fromLTRB(
-                                  18.0, 0.0, 5.0, 0.0),
-                              decoration: BoxDecoration(
-                                color: _ptWhite,
-                                borderRadius: BorderRadius.circular(100.0),
-                              ),
-                              child: Row(children: [
-                                Expanded(
-                                  child: TextField(
-                                    controller: ctl,
-                                    focusNode: focus,
-                                    autofocus: chat,
-                                    textInputAction: TextInputAction.send,
-                                    onChanged: (_) => set(() {}),
-                                    onSubmitted: (_) => send(set),
-                                    style: _t(15.0, color: _ink),
-                                    decoration: InputDecoration(
-                                      isDense: true,
-                                      border: InputBorder.none,
-                                      hintText: 'ถามใบหม่อนเรื่องผู้ป่วยคนนี้',
-                                      hintStyle: _t(15.0, color: _ink3),
-                                    ),
-                                  ),
-                                ),
-                                _Press(
-                                  radius: 100.0,
-                                  child: GestureDetector(
-                                    onTap: () => send(set),
-                                    child: AnimatedContainer(
-                                      duration:
-                                          const Duration(milliseconds: 180),
-                                      width: 38.0,
-                                      height: 38.0,
-                                      decoration: BoxDecoration(
-                                        color: typing ? _blue : _line,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: Icon(Icons.arrow_upward_rounded,
-                                          size: 20.0,
-                                          color: typing ? _ptWhite : _ink3),
-                                    ),
-                                  ),
-                                ),
-                              ]),
-                            ),
-                          ),
-                        ),
-
-// หัวแผ่นลอยโปร่งเบลอ ไม่กินพื้นที่ (ผู้ใช้ 2026-12-18) เนื้อหาเลื่อนลอดใต้หัวได้
-                      Positioned(
-                        left: 0.0,
-                        right: 0.0,
-                        top: 0.0,
                         child: ClipRRect(
-                          borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(20.0)),
-                          // ไม่เบลอ: เบลอดึงฉากหลังมืดเหนือแผ่นเข้ามาเป็นเงาดำ (ผู้ใช้ 2026-12-18 "เอาเงาดำออก")
-                          child: BackdropFilter(
-                            enabled: false,
-                            filter:
-                                ui.ImageFilter.blur(sigmaX: 18.0, sigmaY: 18.0),
-                            // ฟุ้งขาวเฉพาะตอนเนื้อหาเลื่อนลอดใต้หัวแผ่น (ผู้ใช้ 2026-12-18) บนสุด = โปร่ง
-                            child: ListenableBuilder(
-                              listenable: scroll,
-                              builder: (_, hdr) {
-                                final under =
-                                    scroll.hasClients && scroll.offset > 2.0;
-                                return AnimatedContainer(
-                                  duration: const Duration(milliseconds: 180),
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      begin: Alignment.topCenter,
-                                      end: Alignment.bottomCenter,
-                                      colors: under
-                                          ? const [
-                                              Color(0xFAFFFFFF),
-                                              Color(0xF2FFFFFF),
-                                              Color(0x00FFFFFF)
-                                            ]
-                                          : const [
-                                              Color(0x00FFFFFF),
-                                              Color(0x00FFFFFF),
-                                              Color(0x00FFFFFF)
-                                            ],
-                                      stops: const [0.0, 0.78, 1.0],
-                                    ),
-                                  ),
-                                  child: hdr,
-                                );
-                              },
-                              child: Padding(
-                                padding: const EdgeInsets.only(bottom: 20.0),
-                                child: // หัวแผ่นติดบน: โปรไฟล์ใบเตย + ผู้ป่วย + ประวัติ · ลากหัวแผ่นขึ้นลงได้
-                                    GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onVerticalDragStart: (_) => set(() {
-                                    sheetDrag = true;
-                                    // เริ่มลากจากความสูงที่เห็นอยู่ (แบบพอดีเนื้อหา)
-                                    if (!fitOff)
-                                      sheetF = (full / scrH).clamp(0.25, 0.92);
-                                    fitOff = true;
-                                  }),
-                                  onVerticalDragUpdate: (d) => set(() =>
-                                      sheetF = (sheetF - d.delta.dy / scrH)
-                                          .clamp(0.25, 0.92)),
-                                  onVerticalDragEnd: (d) {
-                                    final v = d.primaryVelocity ?? 0.0;
-                                    if (sheetF < 0.38 ||
-                                        (v > 900.0 && sheetF < 0.6)) {
-                                      Navigator.of(ctx).pop();
-                                      return;
-                                    }
-                                    set(() {
-                                      sheetDrag = false;
-                                      sheetF = v < -400.0
-                                          ? 0.92
-                                          : v > 400.0
-                                              ? 0.5
-                                              : (sheetF > 0.71 ? 0.92 : 0.5);
-                                    });
-                                  },
-                                  child: _MeasureSize(
-                                    onChange: (sz) {
-                                      if (headH != sz.height && ctx.mounted)
-                                        set(() => headH = sz.height);
+                          // มี sidebar = มุมบนซ้ายของพื้นที่แชตชิด sidebar ไม่โค้ง
+                          borderRadius: wide
+                              ? const BorderRadius.only(
+                                  topRight: Radius.circular(20.0))
+                              : const BorderRadius.vertical(
+                                  top: Radius.circular(20.0)),
+                          child: Stack(children: [
+                            const Positioned.fill(
+                                child: ColoredBox(color: _ptWhite)),
+                            Positioned(
+                                left: 0.0,
+                                right: 0.0,
+                                bottom: 0.0,
+                                top: 0.0,
+                                child: const _AiMeshBg()),
+                          ]),
+                        ),
+                      ),
+                      Column(children: [
+                        Expanded(
+                          child: Stack(children: [
+                            Positioned.fill(
+                              child: ShaderMask(
+                                blendMode: BlendMode.dstIn,
+                                shaderCallback: (r) {
+                                  final h = r.height;
+                                  double at(double px) =>
+                                      (1.0 - px / h).clamp(0.0, 1.0);
+                                  return LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: const [
+                                      Colors.white,
+                                      Colors.white,
+                                      Color(0x80FFFFFF),
+                                      Color(0x33FFFFFF),
+                                    ],
+                                    stops: [
+                                      0.0,
+                                      at(footH + 16.0 + chipsH),
+                                      at(barH / 2 + 12.0 + inset),
+                                      1.0,
+                                    ],
+                                  ).createShader(r);
+                                },
+                                child: NotificationListener<ScrollNotification>(
+                                    // เลื่อนแนวตั้งของแชตเท่านั้น (ไม่นับแถวการ์ดที่เลื่อนข้าง)
+                                    onNotification: (n) {
+                                      if (n.depth != 0 ||
+                                          n.metrics.axis != Axis.vertical) {
+                                        return false;
+                                      }
+                                      if (n is ScrollUpdateNotification &&
+                                          n.metrics.pixels > 2.0) {
+                                        hdrT?.cancel();
+                                        hdrHide.value = true;
+                                      } else if (n is ScrollEndNotification) {
+                                        hdrT?.cancel();
+                                        hdrT = Timer(
+                                            const Duration(milliseconds: 350),
+                                            () => hdrHide.value = false);
+                                      }
+                                      return false;
                                     },
-                                    child: Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                          16.0, 8.0, 12.0, 8.0),
-                                      child: Column(children: [
-                                        Container(
-                                          width: 36.0,
-                                          height: 4.0,
-                                          decoration: BoxDecoration(
-                                            color:
-                                                _ink3, // ติ่งแผ่นสีตัวอักษรรอง (ผู้ใช้ 2026-12-18)
-                                            borderRadius:
-                                                BorderRadius.circular(100.0),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 10.0),
-                                        Row(children: [
-                                          // โปรไฟล์ใบเตยแทน sparkle (ผู้ใช้ 2026-12-18)
-                                          // กำลังคิด = ท่าคิด (Figma 1908:2) หันมอง กะพริบตา · ตอบแล้ว = หน้าปกติ
-                                          _AiThinkAvatar(
-                                              size: 40.0, mood: mood),
-                                          const SizedBox(width: 10.0),
-                                          Expanded(
-                                            child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  // badge "AI" หลังชื่อ (ผู้ใช้ 2026-12-18)
-                                                  Row(children: [
-                                                    Text('ใบหม่อน',
-                                                        style: _t(17.0,
-                                                            color: _ink)),
-                                                    const SizedBox(width: 6.0),
-                                                    // เรียบ ๆ (ผู้ใช้ 2026-12-18 "metalic ไม่เลิศ อยากได้เรียบ ๆ")
-                                                    Container(
-                                                      padding: const EdgeInsets
-                                                          .symmetric(
-                                                          horizontal: 6.0,
-                                                          vertical: 1.0),
-                                                      decoration: BoxDecoration(
-                                                        // pill พื้นขาวขอบบาง ตัวอักษรไล่สีเขียวใบไม้ → ฟ้า (ผู้ใช้ 2026-12-18 "สี pills ไม่เลิศ")
-                                                        color: _ptWhite,
-                                                        border: Border.all(
-                                                            color: const Color(
-                                                                0xFFD6E4DA),
-                                                            width: 0.5),
-                                                        borderRadius:
-                                                            BorderRadius
-                                                                .circular(6.0),
-                                                      ),
+                                    child: SingleChildScrollView(
+                                      controller: scroll,
+                                      // เด้งที่ขอบแบบ iOS ทุกเครื่อง ลากได้แม้เนื้อหาสั้น
+                                      physics:
+                                          const AlwaysScrollableScrollPhysics(
+                                              parent: BouncingScrollPhysics()),
+                                      padding: EdgeInsets.fromLTRB(
+                                          16.0,
+                                          16.0 + (headH ?? 64.0),
+                                          16.0,
+                                          footH +
+                                              24.0 +
+                                              chipsH +
+                                              // คำตอบล่าสุด = เว้นที่ใต้คำตอบให้เลื่อนรูปโปรไฟล์ขึ้นไปบนสุดได้เสมอ
+                                              // (ไม่งั้นเลื่อนได้แค่ถึงท้ายแชต คำตอบสั้นจะค้างอยู่ล่าง)
+                                              tailPad()),
+                                      child: _MeasureSize(
+                                        onChange: (sz) {
+                                          if (bodyH != sz.height &&
+                                              ctx.mounted) {
+                                            set(() => bodyH = sz.height);
+                                            // คำตอบยาวขึ้น = ที่ว่างท้ายแชตลดลงตาม (คำถามยังอยู่บนสุด)
+                                            WidgetsBinding.instance
+                                                .addPostFrameCallback(
+                                                    (_) => fitTail(set));
+                                          }
+                                        },
+                                        child: Column(
+                                            key: colKey,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              if (showHist)
+                                                ...hist()
+                                              else ...[
+                                                // ต้นบทสนทนา: ใบเตยทักทาย (ไม่แสดง AI Overview เอง ผู้ใช้ 2026-12-18)
+                                                // ไม่มีวงพื้นหลัง (ผู้ใช้ 2026-12-18 "เอาออก")
+                                                // เริ่มคุยแล้ว = ไม่มีใบเตย + คำทักทาย (ผู้ใช้ 2026-12-18)
+                                                if (log.isEmpty ||
+                                                    firstWait) ...[
+                                                  // ใบเตยแบบ flat เต็มตัว (Figma 1899:68 ผู้ใช้ 2026-12-18) แทนตัว 3D
+                                                  // ตัวใหญ่ เห็นครึ่งตัวบน ล่างจางหายชิดหัวข้อ (ผู้ใช้ 2026-12-18)
+                                                  Center(
+                                                    child: SizedBox(
+                                                      height: 190.0,
                                                       child: ShaderMask(
                                                         blendMode:
-                                                            BlendMode.srcIn,
+                                                            BlendMode.dstIn,
                                                         shaderCallback: (r) =>
                                                             const LinearGradient(
-                                                                colors: [
-                                                              Color(0xFF2E9E5B),
-                                                              Color(0xFF2F6FE0)
-                                                            ]).createShader(r),
-                                                        child: Text(
-                                                            'AI Assistant',
-                                                            style: _t(11.0,
-                                                                color: _ink)),
+                                                          begin: Alignment
+                                                              .topCenter,
+                                                          end: Alignment
+                                                              .bottomCenter,
+                                                          colors: [
+                                                            Colors.white,
+                                                            Colors.white,
+                                                            Color(0xC0FFFFFF),
+                                                            Color(0x66FFFFFF),
+                                                            Color(0x1FFFFFFF),
+                                                            Color(0x00FFFFFF)
+                                                          ],
+// ไล่จางหลายจุด ใสหมดก่อนขอบล่าง 6% ขอบตัดไม่เหลือภาพเป็นเส้น (ผู้ใช้ 2026-12-18 "มีเส้นอีกแล้ว")
+                                                          stops: [
+                                                            0.0,
+                                                            0.68,
+                                                            0.8,
+                                                            0.88,
+                                                            0.94,
+                                                            0.98
+                                                          ],
+                                                        ).createShader(r),
+                                                        child: ClipRect(
+                                                          child: OverflowBox(
+                                                            alignment: Alignment
+                                                                .topCenter,
+                                                            maxHeight: 290.0,
+                                                            child: _AiNurseFlat(
+                                                                height: 290.0,
+                                                                thinking:
+                                                                    firstWait),
+                                                          ),
+                                                        ),
                                                       ),
                                                     ),
-                                                  ]),
-                                                  Text(c.name,
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: _t(12.5,
+                                                  ),
+                                                  if (!firstWait) ...[
+                                                    Text(
+                                                        'สวัสดีค่ะ ${ErSession.instance.user?.name ?? ''}',
+                                                        textAlign:
+                                                            TextAlign.center,
+                                                        style: _t(14.0,
+                                                            color: _ink2)),
+                                                    const SizedBox(height: 2.0),
+                                                    // เน้นคำถามชวนคุย (ผู้ใช้ 2026-12-18 "สลับการเน้น")
+                                                    Text(
+                                                        'วันนี้ให้ใบหม่อนช่วยอะไรดีคะ',
+                                                        textAlign:
+                                                            TextAlign.center,
+                                                        style: _t(17.0,
+                                                            color: _ink)),
+                                                  ],
+                                                ],
+                                                for (final m in log) ...[
+                                                  KeyedSubtree(
+                                                      key:
+                                                          identical(m, log.last)
+                                                              ? lastQKey
+                                                              : null,
+                                                      child: mine(m.q, (m, 'q'),
+                                                          at: m.qAt)),
+                                                  if (m.err)
+                                                    ai(at: m.aAt, [
+                                                      Text(
+                                                          'ใบหม่อนตอบไม่ได้ตอนนี้ ลองถามใหม่อีกครั้งนะคะ',
+                                                          style: _t(15.0,
+                                                              color: _red))
+                                                    ])
+                                                  else if (m.overview)
+                                                    ai(
+                                                        at: m.aAt,
+                                                        [_aiOverview()])
+                                                  else
+                                                    // กำลังคิด → คำตอบ ต่อเนื่อง (ผู้ใช้ 2026-12-18 "motion ไม่ continue"):
+                                                    // ไอคอนคิดอยู่ตำแหน่งรูปโปรไฟล์ จางสลับเป็นโปรไฟล์ในที่เดิม ข้อความสถานะจางออก
+                                                    // คำตอบค่อย ๆ ปรากฏต่อลงมา ความสูงขยายลื่น
+                                                    AnimatedSize(
+                                                      duration: const Duration(
+                                                          milliseconds: 360),
+                                                      curve:
+                                                          Curves.easeOutCubic,
+                                                      alignment:
+                                                          Alignment.topCenter,
+                                                      child: AnimatedSwitcher(
+                                                        duration:
+                                                            const Duration(
+                                                                milliseconds:
+                                                                    320),
+                                                        switchInCurve:
+                                                            Curves.easeOut,
+                                                        switchOutCurve:
+                                                            Curves.easeIn,
+                                                        layoutBuilder: (cur,
+                                                                prev) =>
+                                                            Stack(
+                                                                alignment:
+                                                                    Alignment
+                                                                        .topLeft,
+                                                                children: [
+                                                              ...prev,
+                                                              if (cur != null)
+                                                                cur
+                                                            ]),
+                                                        child: m.a != null
+                                                            ? KeyedSubtree(
+                                                                key: ValueKey(
+                                                                    ('a', m)),
+                                                                child:
+                                                                    _AiReveal(
+                                                                        key: identical(m, scrollTo)
+                                                                            ? answerKey
+                                                                            : ValueKey(
+                                                                                m),
+                                                                        animate:
+                                                                            !shown.contains(
+                                                                                m),
+                                                                        onDone: () =>
+                                                                            shown.add(
+                                                                                m),
+                                                                        child: ai(
+                                                                            at: m
+                                                                                .aAt,
+                                                                            [
+                                                                              if (m.a!.isNotEmpty)
+                                                                                GestureDetector(onLongPress: () => copy(_baitoeyPolite(m.a!), m), child: _aiMdText(_baitoeyPolite(m.a!), _t(15.0, color: _ink, height: 1.55).copyWith(fontWeight: FontWeight.w400), _t(15.0, color: _ink, height: 1.55).copyWith(fontWeight: FontWeight.w500))),
+                                                                              // แท็บเล็ต: การ์ดร่างเรียงไปทางขวา
+                                                                              ..._ptAiCardFlow(wide, [
+                                                                                for (final (
+                                                                                      ci,
+                                                                                      cd
+                                                                                    ) in _ptAiEnsureChoices(m.a, m.cards).indexed)
+                                                                                  (
+                                                                                    cd,
+                                                                                    _ptAiCard(ctx, set, m, ci, cd,
+                                                                                        ask: (q) => send(set, q),
+                                                                                        // ตอบไปแล้ว = ข้อความถัดไปของเรา
+                                                                                        answered: log.indexOf(m) < log.length - 1 ? log[log.indexOf(m) + 1].q : null,
+                                                                                        typeOwn: () => focus.requestFocus())
+                                                                                  ),
+                                                                              ]),
+                                                                              // คำเตือนครั้งเดียวต่อคำตอบ (แทนข้อความซ้ำทุกการ์ด ผู้ใช้ 2026-12-18)
+                                                                              if (m.cards.any((c) => c['type'] == 'draft' || c['type'] == 'doc' || c['type'] == 'medcert'))
+                                                                                Padding(
+                                                                                  padding: const EdgeInsets.only(top: 8.0),
+                                                                                  child: Text('ร่างโดย AI ตรวจก่อนใช้ทุกครั้งค่ะ', style: _t(12.0, color: _ink3)),
+                                                                                ),
+                                                                              // แถวท้ายคำตอบ (ผู้ใช้ 2026-12-18 "ปุ่มคัดลอกวางไม่เลิศ"): pill แหล่งข้อมูลซ้าย · ปุ่มคัดลอกไอคอนชิดขวา แถวเดียวกัน
+                                                                              if (m.a!.isNotEmpty)
+                                                                                _ptAiRefs(ctx, m, copied: copiedTag == m, onCopy: () => copy(_baitoeyPolite(m.a!), m)),
+                                                                            ])))
+                                                            : firstWait
+                                                                ? const SizedBox(
+                                                                    key: ValueKey(
+                                                                        'fw'))
+                                                                : KeyedSubtree(
+                                                                    key:
+                                                                        ValueKey((
+                                                                      't',
+                                                                      m
+                                                                    )),
+                                                                    child: _AiThinking(
+                                                                        key: ValueKey(m),
+                                                                        writing: _ptAiWriting(m.q, log),
+                                                                        phases: _ptAiPhases(m.q),
+                                                                        style: _t(14.0, color: _ink2))),
+                                                      ),
+                                                    ),
+                                                ],
+                                                // คำแนะนำ (แบบ Notion): ก่อนเริ่มคุย + ที่ยังไม่ได้ถามหลังคำตอบล่าสุด
+                                                // เริ่มคุยแล้ว = chip ลอยเหนือช่องพิมพ์แทน (ผู้ใช้ 2026-12-18)
+                                                if (log.isEmpty) ...[
+                                                  const SizedBox(height: 16.0),
+                                                  Text('แนะนำ',
+                                                      style: _t(13.0,
                                                           color: _ink3)),
-                                                ]),
-                                          ),
-                                          // ประวัติแชต (สูงสุด 5 session · ลบเกิน 7 วัน)
-                                          _Press(
+                                                  const SizedBox(height: 4.0),
+                                                  for (final (ic, q)
+                                                      in _ptAiSuggest())
+                                                    if (!log
+                                                        .any((m) => m.q == q))
+                                                      _Press(
+                                                        child: GestureDetector(
+                                                          behavior:
+                                                              HitTestBehavior
+                                                                  .opaque,
+                                                          onTap: () =>
+                                                              send(set, q),
+                                                          child: Padding(
+                                                            padding:
+                                                                const EdgeInsets
+                                                                    .symmetric(
+                                                                    vertical:
+                                                                        10.0),
+                                                            child:
+                                                                Row(children: [
+                                                              Icon(ic,
+                                                                  size: 20.0,
+                                                                  color: _blue),
+                                                              const SizedBox(
+                                                                  width: 12.0),
+                                                              Expanded(
+                                                                  child: Text(q,
+                                                                      style: _t(
+                                                                          15.0,
+                                                                          color:
+                                                                              _ink))),
+                                                            ]),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                ],
+                                              ],
+                                            ]),
+                                      ),
+                                    )),
+                              ),
+                            ),
+                            // ปุ่มลูกศรลง: มีเนื้อหาด้านล่าง (ผู้ใช้ 2026-12-18) แตะ = เลื่อนลงท้ายแชต
+                            Positioned(
+                              left: 0.0,
+                              right: 0.0,
+                              bottom: footH + 10.0 + chipsH,
+                              child: Center(
+                                child: ListenableBuilder(
+                                  listenable: scroll,
+                                  builder: (context, _) {
+                                    final more = !showHist &&
+                                        scroll.hasClients &&
+                                        scroll.position.hasContentDimensions &&
+                                        scroll.position.extentAfter >
+                                            tailPad() + 48.0;
+                                    return IgnorePointer(
+                                      ignoring: !more,
+                                      child: AnimatedOpacity(
+                                        opacity: more ? 1.0 : 0.0,
+                                        duration:
+                                            const Duration(milliseconds: 180),
+                                        child: AnimatedScale(
+                                          scale: more ? 1.0 : 0.8,
+                                          duration:
+                                              const Duration(milliseconds: 180),
+                                          child: _Press(
                                             radius: 100.0,
                                             child: GestureDetector(
-                                              onTap: () => set(
-                                                  () => showHist = !showHist),
-                                              // ปุ่มมีข้อความ (ผู้ใช้ 2026-12-18 "ใส่ text ปุ่มประวัติ") · พื้นขาว (ผู้ใช้ 2026-12-18) เปิดอยู่ = พื้นฟ้าอ่อน
+                                              onTap: () => scroll.animateTo(
+                                                  math.max(
+                                                      0.0,
+                                                      scroll.position
+                                                              .maxScrollExtent -
+                                                          tailPad()),
+                                                  duration: const Duration(
+                                                      milliseconds: 360),
+                                                  curve: Curves.easeOutCubic),
                                               child: Container(
-                                                height: 36.0,
-                                                padding:
-                                                    const EdgeInsets.fromLTRB(
-                                                        10.0, 0.0, 14.0, 0.0),
+                                                width: 38.0,
+                                                height: 38.0,
                                                 decoration: BoxDecoration(
-                                                    color: showHist
-                                                        ? const Color(
-                                                            0xFFDCE8FC)
-                                                        : _ptWhite,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            100.0)),
-                                                child: Row(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      const Icon(
-                                                          Icons.history_rounded,
-                                                          size: 18.0,
-                                                          color: _ink2),
-                                                      const SizedBox(
-                                                          width: 6.0),
-                                                      Text('ประวัติ',
-                                                          style: _t(13.5,
-                                                              color: _ink2)),
-                                                    ]),
+                                                  color: _ptWhite,
+                                                  shape: BoxShape.circle,
+                                                  border: Border.all(
+                                                      color: const Color(
+                                                          0xFFDADCE0),
+                                                      width: 0.5),
+                                                  boxShadow: const [
+                                                    BoxShadow(
+                                                        color:
+                                                            Color(0x1F000A2E),
+                                                        blurRadius: 10.0,
+                                                        offset:
+                                                            Offset(0.0, 3.0)),
+                                                  ],
+                                                ),
+                                                child: const Icon(
+                                                    Icons
+                                                        .arrow_downward_rounded,
+                                                    size: 20.0,
+                                                    color: _ink2),
                                               ),
                                             ),
                                           ),
-                                        ]),
-                                      ]),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                            // chip คำแนะนำลอยเหนือช่องพิมพ์ (หลังข้อความแรก) เลื่อนแนวนอน แตะ = ถาม
+                            if (chips.isNotEmpty)
+                              Positioned(
+                                left: 0.0,
+                                right: 0.0,
+                                bottom: footH + 10.0,
+                                height: 40.0,
+                                child: ListView(
+                                  scrollDirection: Axis.horizontal,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 16.0),
+                                  children: [
+                                    for (final (i, (ic, q))
+                                        in chips.indexed) ...[
+                                      if (i > 0) const SizedBox(width: 8.0),
+                                      _Press(
+                                        radius: 100.0,
+                                        child: GestureDetector(
+                                          onTap: () => send(set, q),
+                                          child: Container(
+                                            height: 36.0,
+                                            padding: const EdgeInsets.fromLTRB(
+                                                10.0, 0.0, 14.0, 0.0),
+                                            decoration: BoxDecoration(
+                                              color: _ptWhite,
+                                              borderRadius:
+                                                  BorderRadius.circular(100.0),
+                                              // ไม่มีเงา (โดนแถวเลื่อนตัดขอบ ผู้ใช้ 2026-12-18) ใช้เส้นขอบอย่างเดียว
+                                              border: Border.all(
+                                                  color:
+                                                      const Color(0xFFD0D4DA),
+                                                  width: 0.8),
+                                            ),
+                                            child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(ic,
+                                                      size: 17.0, color: _blue),
+                                                  const SizedBox(width: 6.0),
+                                                  Text(q,
+                                                      style: _t(13.5,
+                                                          color: _ink)),
+                                                ]),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            // ช่องพิมพ์แบบ Notion: ขอบไล่สีฟ้า → ม่วงอ่อน · ปุ่มส่งเข้มเมื่อมีข้อความ
+                            // หน้าประวัติแชตไม่มีช่องพิมพ์ (ผู้ใช้ 2026-12-18)
+                            if (!showHist)
+                              Positioned(
+                                left: 16.0,
+                                right: 16.0,
+                                bottom: 12.0 + inset,
+                                child: Container(
+                                  height: barH,
+                                  padding: const EdgeInsets.all(1.5),
+                                  decoration: BoxDecoration(
+                                    // ขอบไล่สีจานสีใบหม่อน เขียวใบไม้ → ฟ้า (ผู้ใช้ 2026-12-18)
+                                    gradient: const LinearGradient(colors: [
+                                      Color(0xFFBDE6C9),
+                                      Color(0xFFB9D3F6),
+                                    ]),
+                                    borderRadius: BorderRadius.circular(100.0),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                          color: Color(0x1A2E7D6A),
+                                          blurRadius: 16.0,
+                                          offset: Offset(0.0, 4.0)),
+                                    ],
+                                  ),
+                                  child: Container(
+                                    // ไม่มี sparkle แล้ว (ผู้ใช้ 2026-12-18)
+                                    padding: const EdgeInsets.fromLTRB(
+                                        18.0, 0.0, 5.0, 0.0),
+                                    decoration: BoxDecoration(
+                                      color: _ptWhite,
+                                      borderRadius:
+                                          BorderRadius.circular(100.0),
+                                    ),
+                                    child: Row(children: [
+                                      Expanded(
+                                        child: TextField(
+                                          controller: ctl,
+                                          focusNode: focus,
+                                          autofocus: chat,
+                                          textInputAction: TextInputAction.send,
+                                          onChanged: (_) => set(() {}),
+                                          onSubmitted: (_) => send(set),
+                                          style: _t(15.0, color: _ink),
+                                          decoration: InputDecoration(
+                                            isDense: true,
+                                            border: InputBorder.none,
+                                            hintText:
+                                                'ถามใบหม่อนเรื่องผู้ป่วยคนนี้',
+                                            hintStyle: _t(15.0, color: _ink3),
+                                          ),
+                                        ),
+                                      ),
+                                      _Press(
+                                        radius: 100.0,
+                                        child: GestureDetector(
+                                          onTap: () => send(set),
+                                          child: AnimatedContainer(
+                                            duration: const Duration(
+                                                milliseconds: 180),
+                                            width: 38.0,
+                                            height: 38.0,
+                                            decoration: BoxDecoration(
+                                              color: typing ? _blue : _line,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: Icon(
+                                                Icons.arrow_upward_rounded,
+                                                size: 20.0,
+                                                color:
+                                                    typing ? _ptWhite : _ink3),
+                                          ),
+                                        ),
+                                      ),
+                                    ]),
+                                  ),
+                                ),
+                              ),
+
+// หัวแผ่นลอยโปร่งเบลอ ไม่กินพื้นที่ (ผู้ใช้ 2026-12-18) เนื้อหาเลื่อนลอดใต้หัวได้
+                            Positioned(
+                              left: 0.0,
+                              right: 0.0,
+                              top: 0.0,
+                              child: ClipRRect(
+                                // มี sidebar = มุมบนซ้ายชิด sidebar ไม่โค้ง (ผู้ใช้ 2026-12-22 "ขอบซ้ายไม่ต้องมนสิ")
+                                borderRadius: wide
+                                    ? const BorderRadius.only(
+                                        topRight: Radius.circular(20.0))
+                                    : const BorderRadius.vertical(
+                                        top: Radius.circular(20.0)),
+                                // ไม่เบลอ: เบลอดึงฉากหลังมืดเหนือแผ่นเข้ามาเป็นเงาดำ (ผู้ใช้ 2026-12-18 "เอาเงาดำออก")
+                                child: BackdropFilter(
+                                  enabled: false,
+                                  filter: ui.ImageFilter.blur(
+                                      sigmaX: 18.0, sigmaY: 18.0),
+                                  // ไม่ฟุ้งแล้ว: ซ่อนระหว่างเลื่อน (จางพร้อมเลื่อนขึ้นเล็กน้อย) หยุดเลื่อนแล้วกลับมา
+                                  // กลับมาตอนมีเนื้อหาลอดใต้หัว = พื้นขาวทึบ + เส้นคั่นบาง (เดิมไล่ขาวฟุ้ง)
+                                  child: ValueListenableBuilder<bool>(
+                                    valueListenable: hdrHide,
+                                    builder: (_, hide, hdr) => IgnorePointer(
+                                      ignoring: hide,
+                                      child: AnimatedSlide(
+                                        offset: hide
+                                            ? const Offset(0.0, -0.25)
+                                            : Offset.zero,
+                                        duration:
+                                            const Duration(milliseconds: 200),
+                                        curve: Curves.easeOutCubic,
+                                        child: AnimatedOpacity(
+                                          opacity: hide ? 0.0 : 1.0,
+                                          duration:
+                                              const Duration(milliseconds: 160),
+                                          child: ListenableBuilder(
+                                            listenable: scroll,
+                                            builder: (_, h2) {
+                                              final under = scroll.hasClients &&
+                                                  scroll.offset > 2.0;
+                                              return DecoratedBox(
+                                                decoration: BoxDecoration(
+                                                  color: under
+                                                      ? _ptWhite
+                                                      : const Color(0x00FFFFFF),
+                                                  border: Border(
+                                                      bottom: BorderSide(
+                                                          color: under
+                                                              ? _line
+                                                              : const Color(
+                                                                  0x00000000),
+                                                          width: 0.5)),
+                                                ),
+                                                child: h2,
+                                              );
+                                            },
+                                            child: hdr,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    child: Padding(
+                                      padding:
+                                          const EdgeInsets.only(bottom: 8.0),
+                                      child: // หัวแผ่นติดบน: โปรไฟล์ใบเตย + ผู้ป่วย + ประวัติ · ลากหัวแผ่นขึ้นลงได้
+                                          GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onVerticalDragStart: (_) => set(() {
+                                          sheetDrag = true;
+                                          // เริ่มลากจากความสูงที่เห็นอยู่ (แบบพอดีเนื้อหา)
+                                          if (!fitOff)
+                                            sheetF =
+                                                (full / scrH).clamp(0.25, 0.92);
+                                          fitOff = true;
+                                        }),
+                                        onVerticalDragUpdate: (d) => set(() =>
+                                            sheetF =
+                                                (sheetF - d.delta.dy / scrH)
+                                                    .clamp(0.25, 0.92)),
+                                        onVerticalDragEnd: (d) {
+                                          final v = d.primaryVelocity ?? 0.0;
+                                          if (sheetF < 0.38 ||
+                                              (v > 900.0 && sheetF < 0.6)) {
+                                            Navigator.of(ctx).pop();
+                                            return;
+                                          }
+                                          set(() {
+                                            sheetDrag = false;
+                                            sheetF = v < -400.0
+                                                ? 0.92
+                                                : v > 400.0
+                                                    ? 0.5
+                                                    : (sheetF > 0.71
+                                                        ? 0.92
+                                                        : 0.5);
+                                          });
+                                        },
+                                        child: _MeasureSize(
+                                          onChange: (sz) {
+                                            if (headH != sz.height &&
+                                                ctx.mounted)
+                                              set(() => headH = sz.height);
+                                          },
+                                          child: Padding(
+                                            padding: const EdgeInsets.fromLTRB(
+                                                16.0, 8.0, 12.0, 8.0),
+                                            child: Column(children: [
+                                              Container(
+                                                width: 36.0,
+                                                height: 4.0,
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      _ink3, // ติ่งแผ่นสีตัวอักษรรอง (ผู้ใช้ 2026-12-18)
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          100.0),
+                                                ),
+                                              ),
+                                              const SizedBox(height: 10.0),
+                                              Row(children: [
+                                                // โปรไฟล์ใบเตยแทน sparkle (ผู้ใช้ 2026-12-18)
+                                                // กำลังคิด = ท่าคิด (Figma 1908:2) หันมอง กะพริบตา · ตอบแล้ว = หน้าปกติ
+                                                _AiThinkAvatar(
+                                                    size: 40.0, mood: mood),
+                                                const SizedBox(width: 10.0),
+                                                Expanded(
+                                                  child: Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        // badge "AI" หลังชื่อ (ผู้ใช้ 2026-12-18)
+                                                        Row(children: [
+                                                          Text('ใบหม่อน',
+                                                              style: _t(17.0,
+                                                                  color: _ink)),
+                                                          const SizedBox(
+                                                              width: 6.0),
+                                                          // เรียบ ๆ (ผู้ใช้ 2026-12-18 "metalic ไม่เลิศ อยากได้เรียบ ๆ")
+                                                          _ptAiChip(
+                                                              'AI Assistant'),
+                                                        ]),
+                                                        Text(c.name,
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style: _t(12.5,
+                                                                color: _ink3)),
+                                                      ]),
+                                                ),
+                                                // ลบแชตนี้ ขวาสุดของหัวแผ่น (แท็บเล็ต ผู้ใช้ 2026-12-22) · ยืนยันก่อนลบ
+                                                // แชตใหม่ที่ยังไม่ได้ถาม = ไม่มีปุ่ม
+                                                if (wide && log.isNotEmpty)
+                                                  Tooltip(
+                                                    message: 'ลบแชตนี้',
+                                                    child: _Press(
+                                                      radius: 100.0,
+                                                      child: GestureDetector(
+                                                        onTap: () =>
+                                                            deleteSession(cur),
+                                                        child: Container(
+                                                          width: 36.0,
+                                                          height: 36.0,
+                                                          decoration:
+                                                              const BoxDecoration(
+                                                            color: _ptWhite,
+                                                            shape:
+                                                                BoxShape.circle,
+                                                          ),
+                                                          child: const Icon(
+                                                              Icons
+                                                                  .delete_outline_rounded,
+                                                              size: 20.0,
+                                                              color: _ink2),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                // ประวัติแชต (สูงสุด 5 session · ลบเกิน 7 วัน)
+                                                // แท็บเล็ต = อยู่ใน sidebar แล้ว ไม่มีปุ่มนี้
+                                                if (!wide)
+                                                  _Press(
+                                                    radius: 100.0,
+                                                    child: GestureDetector(
+                                                      onTap: () => set(() =>
+                                                          showHist = !showHist),
+                                                      // ปุ่มมีข้อความ (ผู้ใช้ 2026-12-18 "ใส่ text ปุ่มประวัติ") · พื้นขาว (ผู้ใช้ 2026-12-18) เปิดอยู่ = พื้นฟ้าอ่อน
+                                                      child: Container(
+                                                        height: 36.0,
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .fromLTRB(10.0,
+                                                                0.0, 14.0, 0.0),
+                                                        decoration: BoxDecoration(
+                                                            color: showHist
+                                                                ? const Color(
+                                                                    0xFFDCE8FC)
+                                                                : _ptWhite,
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        100.0)),
+                                                        child: Row(
+                                                            mainAxisSize:
+                                                                MainAxisSize
+                                                                    .min,
+                                                            children: [
+                                                              const Icon(
+                                                                  Icons
+                                                                      .history_rounded,
+                                                                  size: 18.0,
+                                                                  color: _ink2),
+                                                              const SizedBox(
+                                                                  width: 6.0),
+                                                              Text('ประวัติ',
+                                                                  style: _t(
+                                                                      13.5,
+                                                                      color:
+                                                                          _ink2)),
+                                                            ]),
+                                                      ),
+                                                    ),
+                                                  ),
+                                              ]),
+                                            ]),
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
+                          ]),
                         ),
-                      ),
-                    ]),
-                  ),
-                ]),
-              ]),
+                      ]),
+                    ])),
+                  ]),
             ),
           );
         });
       },
     ).whenComplete(() {
       closed = true;
+      hdrT?.cancel();
       Future.delayed(const Duration(milliseconds: 400), () {
         ctl.dispose();
         focus.dispose();
@@ -2824,6 +2956,101 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
   }
 
   /// ประโยคหมุนใน chat bar: ทักทายก่อน แล้วบอกสิ่งที่ใบเตยช่วยได้ตามบทบาท
+  /// พื้นแชตบาร์ใบหม่อน (มือถือ + แท็บเล็ตใช้ชุดเดียวกัน)
+  BoxDecoration get _ptAiBarDeco => BoxDecoration(
+        gradient: const LinearGradient(colors: [
+          Color(0xFFFFFFFF),
+          Color(0xFFF1F9F2),
+          Color(0xFFEEF4FD),
+        ]),
+        border: Border.all(color: const Color(0xFFCFE5D6), width: 1.0),
+        borderRadius: BorderRadius.circular(100.0),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x1F000A2E),
+              blurRadius: 16.0,
+              offset: Offset(0.0, 4.0)),
+        ],
+      );
+
+  /// ปุ่มถามใบหม่อนบนแถบหัวแท็บเล็ต หน้าปุ่มบันทึกส่งต่อ (ผู้ใช้ 2026-12-22 "ใบหม่อนดูวางไม่ลงตัว"
+  /// → เลือก "แถบหัวบน ข้างปุ่มบันทึกส่งต่อ" แทนแชตบาร์ใต้หุ่น)
+  /// วงกลม 40 เท่าความสูงปุ่มบันทึกส่งต่อ · พื้นไล่สีและขอบชุดเดียวกับแชตบาร์ ไม่มีเงา (ของบนแถบหัวแบน)
+  /// ไม่ใช่ปุ่มหลัก (ปุ่มทึบมีปุ่มเดียว = บันทึกส่งต่อ) · แตะ = แผ่นแชตพร้อมคีย์บอร์ด เหมือนแชตบาร์มือถือ
+  /// ป้าย AI ของใบหม่อน: pill พื้นขาวขอบบาง ตัวอักษรไล่สีเขียวใบไม้ → ฟ้า
+  /// (ผู้ใช้ 2026-12-18 "สี pills ไม่เลิศ" / "อยากได้เรียบ ๆ") ใช้ทั้งหัวแผ่นแชตและปุ่มบนแถบหัว
+  Widget _ptAiChip(String label, {double size = 11.0}) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 1.0),
+        decoration: BoxDecoration(
+          color: _ptWhite,
+          border: Border.all(color: const Color(0xFFD6E4DA), width: 0.5),
+          borderRadius: BorderRadius.circular(6.0),
+        ),
+        child: ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (r) => const LinearGradient(
+              colors: [Color(0xFF2E9E5B), Color(0xFF2F6FE0)]).createShader(r),
+          child: Text(label, style: _t(size, color: _ink)),
+        ),
+      );
+
+  Widget _ptAiHeaderBtn() => Semantics(
+        button: true,
+        label: 'ถามใบหม่อน',
+        child: _Press(
+          radius: 100.0,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              _FeaturesPatientAiSummaryPart._aovAsked.add(_aovKey());
+              setState(() {});
+              _ptAiSheet(chat: true);
+            },
+            // เหลือแค่หน้าใบหม่อนในวงกลม 40 (ผู้ใช้ 2026-12-22 "มันกินพื้นที่ไปนะ" กับแบบมีข้อความ)
+            // ชื่อปุ่มอยู่ใน tooltip และ semantics
+            child: Tooltip(
+              message: 'ถามใบหม่อน',
+              // ป้ายประกาย AI ห้อยมุมซ้ายล่าง (ผู้ใช้ 2026-12-22 "ทำ badge เขียนว่า AI"
+              // แล้ว "sparkle ไม่เอา text" และ "ห้อยอยู่ฝั่งซ้ายสิ"): วงขาวขอบบาง
+              // ประกายไล่สีชุดเดียวกับป้ายในแผ่นแชต
+              child: Stack(clipBehavior: Clip.none, children: [
+                Container(
+                  width: 40.0,
+                  height: 40.0,
+                  alignment: Alignment.center,
+                  decoration: _ptAiBarDeco.copyWith(boxShadow: const []),
+                  child: const _AiAvatar(size: 32.0),
+                ),
+                Positioned(
+                  left: -4.0,
+                  bottom: -4.0,
+                  child: Container(
+                    width: 18.0,
+                    height: 18.0,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: _ptWhite,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                          color: const Color(0xFFD6E4DA), width: 0.5),
+                    ),
+                    child: ShaderMask(
+                      blendMode: BlendMode.srcIn,
+                      shaderCallback: (r) => const LinearGradient(
+                              colors: [Color(0xFF2E9E5B), Color(0xFF2F6FE0)])
+                          .createShader(r),
+                      child: const Icon(Icons.auto_awesome_rounded,
+                          size: 12.0, color: Colors.white),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      );
+
   List<String> _ptAiBarLines() => [
         'สวัสดีค่ะ มีอะไรให้ใบหม่อนช่วยไหมคะ',
         'ให้ใบหม่อนสรุปภาพรวมผู้ป่วยไหมคะ',
@@ -2898,6 +3125,196 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
   static const String _ptAiOverviewAsk = 'สรุปภาพรวมผู้ป่วยให้หน่อย';
 
   /// หน้าประวัติแชตในแผ่นใบเตย: เริ่มแชตใหม่ + รายการ session (ล่าสุดก่อน)
+  /// แท็บเล็ต: การ์ดร่างหลายใบในคำตอบเดียว (ร่างฟอร์ม เอกสาร ใบรับรองแพทย์) เรียงไปทางขวา เลื่อนแนวนอน
+  /// กว้างใบละ 380 ชิดบน (ผู้ใช้ 2026-12-22 "เอาให้การ์ดมันเรียงไปทางขวาสิ")
+  /// การ์ดชนิดอื่น (ตัวเลือก ข้อเท็จจริง กราฟ) และการ์ดร่างใบเดียว เรียงลงตามเดิม · มือถือเรียงลงตามเดิม
+  List<Widget> _ptAiCardFlow(
+      bool wide, List<(Map<String, dynamic>, Widget)> cards) {
+    if (!wide) return [for (final c in cards) c.$2];
+    bool rowType(Map<String, dynamic> c) =>
+        c['type'] == 'draft' || c['type'] == 'doc' || c['type'] == 'medcert';
+    final out = <Widget>[];
+    var run = <Widget>[];
+    void flush() {
+      if (run.length >= 2) {
+        // หลักเลื่อนข้าง (ผู้ใช้ 2026-12-22 "side scroll principal"): ไม่ตัดที่ขอบเนื้อหา
+        // การ์ดเลื่อนออกไปจนสุดขอบช่องแชต (ไม่หายกลางทาง) · ปล่อยมือแล้วหยุดชิดซ้ายทีละใบ
+        out.add(SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
+          physics: const _SoSnapPhysics(step: 380.0 + 12.0),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (var i = 0; i < run.length; i++) ...[
+              if (i > 0) const SizedBox(width: 12.0),
+              SizedBox(width: 380.0, child: run[i]),
+            ],
+          ]),
+        ));
+      } else {
+        out.addAll(run);
+      }
+      run = <Widget>[];
+    }
+
+    for (final c in cards) {
+      if (rowType(c.$1)) {
+        run.add(c.$2);
+      } else {
+        flush();
+        out.add(c.$2);
+      }
+    }
+    flush();
+    return out;
+  }
+
+  /// sidebar ประวัติแชตของแผ่นใบหม่อนบนแท็บเล็ต (ผู้ใช้ 2026-12-22 "สำหรับ tablet เอาให้มันมี sidebar
+  /// เป็นประวัติแชทสิ" → แบบแรกยกหน้าประวัติมือถือมาใส่ "ไม่เลิศเลย")
+  /// - พื้นเทาฟ้าอ่อนแยกจากพื้นแชต ไม่มีเส้นคั่น · หัว "ประวัติแชต" สูงเท่าหัวแชตฝั่งขวา
+  /// - "เริ่มแชตใหม่" = ปุ่ม tonal เต็มกว้าง (ปุ่มทึบในแผ่นมีแค่ปุ่มส่ง)
+  /// - แถวแชต: ชื่อจากคำถามแรก + เวลา จำนวนคำถาม · แชตที่เปิดอยู่ = พื้นฟ้าอ่อน · ปัดซ้ายเพื่อลบ (ยืนยันก่อน)
+  /// - ไม่มีแชต = ไอคอน + คำอธิบาย · หมายเหตุการเก็บอยู่ล่างสุด
+  Widget _ptAiSidebar(
+      List<_AiSession> sessions,
+      _AiSession cur,
+      ValueChanged<_AiSession> open,
+      VoidCallback fresh,
+      ValueChanged<_AiSession> delete,
+      double inset) {
+    String ago(DateTime t) {
+      final d = DateTime.now().difference(t);
+      if (d.inMinutes < 1) return 'เมื่อสักครู่';
+      if (d.inHours < 1) return '${d.inMinutes} นาทีที่แล้ว';
+      if (d.inDays < 1) return '${d.inHours} ชม. ที่แล้ว';
+      return '${d.inDays} วันที่แล้ว';
+    }
+
+    const bg = Color(0xFFF4F7FB);
+    final list = [
+      for (final x in sessions)
+        if (x.msgs.isNotEmpty) x
+    ];
+    return ClipRRect(
+      borderRadius: const BorderRadius.only(topLeft: Radius.circular(20.0)),
+      child: Container(
+        width: 280.0,
+        color: bg,
+        padding: EdgeInsets.fromLTRB(12.0, 0.0, 12.0, 12.0 + inset),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          // หัวสูงเท่าแถวรูปใบหม่อนฝั่งแชต
+          SizedBox(
+            height: 72.0,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 4.0, top: 8.0),
+                child: Text('ประวัติแชต', style: _t(17.0, color: _ink)),
+              ),
+            ),
+          ),
+          _Press(
+            radius: 100.0,
+            child: GestureDetector(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                fresh();
+              },
+              child: Container(
+                height: 44.0,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE3ECFB),
+                  borderRadius: BorderRadius.circular(100.0),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.add_rounded, size: 20.0, color: _blue),
+                  const SizedBox(width: 6.0),
+                  Text('เริ่มแชตใหม่', style: _t(14.5, color: _blue)),
+                ]),
+              ),
+            ),
+          ),
+          const SizedBox(height: 20.0),
+          if (list.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 4.0, bottom: 6.0),
+              child: Text('ล่าสุด', style: _t(12.5, color: _ink3)),
+            ),
+          Expanded(
+            child: list.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(12.0, 24.0, 12.0, 0.0),
+                    child: Column(children: [
+                      const Icon(Icons.forum_outlined,
+                          size: 28.0, color: _ink3),
+                      const SizedBox(height: 8.0),
+                      Text('ยังไม่มีแชต', style: _t(14.5, color: _ink2)),
+                      const SizedBox(height: 2.0),
+                      Text('คุยกับใบหม่อนแล้ว แชตจะเก็บไว้ที่นี่',
+                          textAlign: TextAlign.center,
+                          style: _t(12.5, color: _ink3)),
+                    ]),
+                  )
+                : ListView(padding: EdgeInsets.zero, children: [
+                    for (final x in list)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 2.0),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12.0),
+                          child: _SwipeDelete(
+                            key: ValueKey('side-${x.id}'),
+                            onDelete: () => delete(x),
+                            label: Text('ลบ',
+                                maxLines: 1,
+                                style: _t(14.0, color: Colors.white)),
+                            child: ColoredBox(
+                              color: identical(x, cur)
+                                  ? const Color(0xFFE3ECFB)
+                                  : bg,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  open(x);
+                                },
+                                // เต็มกว้างแถว: ไม่งั้นแถวแคบเท่าข้อความ และขอบปุ่มลบสีแดงโผล่ขวาแถว
+                                child: Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.fromLTRB(
+                                      12.0, 10.0, 12.0, 10.0),
+                                  child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(x.msgs.first.q,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: _t(14.5, color: _ink)),
+                                        const SizedBox(height: 2.0),
+                                        Text(
+                                            '${ago(x.at)}  ${x.msgs.length} คำถาม',
+                                            style: _t(12.5, color: _ink3)),
+                                      ]),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4.0, 8.0, 4.0, 0.0),
+            child: Text(
+                'เก็บ $_ptAiMaxSessions แชตล่าสุด ลบเองเมื่อเกิน ${_ptAiKeep.inDays} วัน',
+                style: _t(12.0, color: _ink3)),
+          ),
+        ]),
+      ),
+    );
+  }
+
   List<Widget> _ptAiHistory(List<_AiSession> sessions, _AiSession cur,
       ValueChanged<_AiSession> open, VoidCallback fresh,
       [ValueChanged<_AiSession>? delete]) {
@@ -3027,6 +3444,26 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
 - พยาบาล แตะที่คนเพื่อเลือกเมนู: เมนูพยาบาล = การซักประวัติ อุบัติเหตุ (เหตุการณ์ ความรุนแรง AIS/Trauma Score การดูแล) คัดกรอง ตรวจร่างกาย รับคำสั่งแพทย์ Observe (เฉพาะผู้ป่วยสถานะ observe) จำหน่าย (ออกจาก ER นัดหมาย คำแนะนำผู้ป่วย) | เมนูแพทย์ = พยาบาลบันทึกแทนแพทย์ได้ ประวัติ HPI สั่งการรักษา หัตถการ วินิจฉัย
 - พยาบาลคัดกรอง: รับเข้า อาการสำคัญ สัญญาณชีพ GCS/รูม่านตา อุบัติเหตุ ระดับ ESI (มี AI สรุปความเร่งด่วน)
 ใบหม่อน (แชตนี้) = สรุปข้อมูลข้ามเมนู ร่างค่าลงฟอร์ม ร่างเอกสาร''';
+
+  /// แผนที่เมนูบนแท็บเล็ตแนวนอน (ผู้ใช้ 2026-12-21 เพิ่มใบหม่อนในแท็บเล็ต) จากโค้ดจริง
+  /// หัวหน้าจอต่างจากมือถือ (แถบแท็บบน + รางขวา) · กลุ่มเมนูและเมนูบันทึกใช้ชุดเดียวกับมือถือ
+  String _ptAiAppMapWide() {
+    String names(List<int> tabs) =>
+        [for (final i in tabs) _detailTabs[i]].join(' | ');
+    final i = _ptAiAppMap.indexOf('เมนูทั้งหมด (');
+    final rest = (i < 0 ? '' : _ptAiAppMap.substring(i))
+        .replaceFirst('เมนูทั้งหมด (กด ⋮ ท้ายแถบเมนู):',
+            'กลุ่มเมนูข้อมูล (บนแท็บเล็ตอยู่ในแถบแท็บบนและปุ่ม "อื่น ๆ"):')
+        .replaceFirst('ปุ่ม + (เมนูบันทึก):', 'รางขวา (เมนูบันทึก):')
+        .replaceFirst('พยาบาล แตะที่คนเพื่อเลือกเมนู: ', 'พยาบาล: ');
+    return '''หน้าผู้ป่วยบนแท็บเล็ต (แนวนอน):
+- แถบบน: ปุ่มย้อนกลับ ชื่อผู้ป่วย แถบแท็บเมนูข้อมูล และปุ่ม "บันทึกส่งต่อ" มุมขวาบน = บันทึกส่งต่อ (F9) เลือกปลายทาง ค่าใช้จ่าย แล้วสรุปเตือนสิ่งที่ยังไม่บันทึก
+- แถบแท็บบน: ${names(_barTabIdx)} · ปุ่ม "อื่น ๆ" ท้ายแถบ: ${names(_moreTabIdx)}
+- แผงซ้าย = เนื้อหาของแท็บที่เลือก · กลาง = หุ่นผู้ป่วย มีป้ายผลตรวจร่างกาย (PE) อาการสำคัญ (CC) และวินิจฉัย (DX) เปิดปิดด้วยสวิตช์ใต้หุ่น
+- รางขวา = เมนูบันทึกตามบทบาท แตะขั้นไหน แผงบันทึกขั้นนั้นกางออกมาทางซ้าย
+- แชตบาร์ใต้หุ่น = ใบหม่อน
+$rest''';
+  }
 
   /// ไอคอนสำรองของแต่ละแท็บ (เมนูที่ไม่มีไอคอนชุดรางแท็บเล็ต) = ชุดเดียวกับ _ptAllMenus
   static const Map<int, IconData> _ptTabIcons = {
@@ -3200,7 +3637,7 @@ $steps
 ${_ptAiTables()}
 
 เมนูทั้งหมดในแอป (ใช้ตอบว่าทำอะไรได้ที่ไหน และบอกทางไปเมนู):
-$_ptAiAppMap
+${_ptPhone ? _ptAiAppMap : _ptAiAppMapWide()}
 
 เมนูข้อมูลที่ลิงก์ได้: ${_ptAiMenus.keys.join(', ')}
 
@@ -3604,8 +4041,84 @@ ${[
           _ptSkipIntro();
         }
 
+        // แท็บเล็ต + ช่องหลายระบบ (ตรวจร่างกาย) = แท็บตามระบบ แสดงทีละระบบ
+        // (ผู้ใช้ 2026-12-22 "มันยาวไป ทำให้มันมี tab bar" → "แท็บในการ์ดตรวจร่างกาย")
+        // ช่อง "X" กับ "X - รายละเอียด" อยู่แท็บเดียวกัน · ระบบที่ผิดปกติ = จุดแดงท้ายชื่อแท็บ
+        final groups = <String, List<MapEntry<String, String>>>{};
+        for (final e in fields.entries) {
+          final g = e.key.replaceAll(RegExp(r'\s*-\s*รายละเอียด$'), '').trim();
+          groups.putIfAbsent(g, () => []).add(e);
+        }
+        // ตั้งแต่ 3 กลุ่ม (สั่งการรักษา = ยา Lab อื่น ๆ ผู้ใช้ 2026-12-22 "tab bar") · วินิจฉัย 2 ช่อง = ไม่มีแท็บ
+        final tabbed =
+            MediaQuery.sizeOf(ctx).width >= 900.0 && groups.length >= 3;
+        final tabKey = '${identityHashCode(m)}-$ci';
+        final sel = groups.containsKey(_ptAiDraftTab[tabKey])
+            ? _ptAiDraftTab[tabKey]!
+            : (groups.isEmpty ? '' : groups.keys.first);
+        bool abnormal(String g) => groups[g]!.any((e) =>
+            !e.key.contains('รายละเอียด') &&
+            e.value.toLowerCase().contains('abnormal'));
         return shell(Icons.edit_note_rounded, 'ร่าง$name', null, [
-          for (final e in fields.entries) row(e.key, e.value),
+          if (!tabbed)
+            for (final e in fields.entries) row(e.key, e.value)
+          else ...[
+            Container(
+              decoration: const BoxDecoration(
+                  border: Border(
+                      top: BorderSide(color: _line, width: 0.5),
+                      bottom: BorderSide(color: _line, width: 0.5))),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  for (final g in groups.keys)
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        set(() => _ptAiDraftTab[tabKey] = g);
+                      },
+                      child: Container(
+                        height: 40.0,
+                        padding: const EdgeInsets.symmetric(horizontal: 12.0),
+                        decoration: BoxDecoration(
+                          border: Border(
+                              bottom: BorderSide(
+                                  color: g == sel
+                                      ? _blue
+                                      : const Color(0x00000000),
+                                  width: 2.5)),
+                        ),
+                        alignment: Alignment.center,
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Text(g,
+                              style: _t(13.5, color: g == sel ? _ink : _ink3)),
+                          if (abnormal(g)) ...[
+                            const SizedBox(width: 4.0),
+                            Container(
+                              width: 6.0,
+                              height: 6.0,
+                              decoration: BoxDecoration(
+                                  color: _red, shape: BoxShape.circle),
+                            ),
+                          ],
+                        ]),
+                      ),
+                    ),
+                ]),
+              ),
+            ),
+            // ช่องหลักของแท็บ = ค่าอย่างเดียว (ชื่อแท็บบอกแล้ว) · ช่องรายละเอียด = มีป้าย "รายละเอียด"
+            for (final e in groups[sel] ?? const <MapEntry<String, String>>[])
+              if (e.key.contains('รายละเอียด'))
+                row('รายละเอียด', e.value)
+              else
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10.0),
+                  child:
+                      Text(e.value, style: _t(14.0, color: _ink, height: 1.45)),
+                ),
+          ],
           if (missing.isNotEmpty)
             Container(
               padding: const EdgeInsets.only(top: 8.0),
@@ -5065,22 +5578,7 @@ ${[
                       padding: const EdgeInsets.symmetric(horizontal: 11.0),
                       clipBehavior: Clip.antiAlias,
                       // chat bar สีใบหม่อน (ผู้ใช้ 2026-12-18): พื้นไล่ขาว → เขียวอ่อน → ฟ้าอ่อน ขอบบาง
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(colors: [
-                          Color(0xFFFFFFFF),
-                          Color(0xFFF1F9F2),
-                          Color(0xFFEEF4FD),
-                        ]),
-                        border: Border.all(
-                            color: const Color(0xFFCFE5D6), width: 1.0),
-                        borderRadius: BorderRadius.circular(100.0),
-                        boxShadow: const [
-                          BoxShadow(
-                              color: Color(0x1F000A2E),
-                              blurRadius: 16.0,
-                              offset: Offset(0.0, 4.0)),
-                        ],
-                      ),
+                      decoration: _ptAiBarDeco,
                       child: OverflowBox(
                         alignment: Alignment.centerLeft,
                         minWidth: 0.0,
@@ -16009,9 +16507,14 @@ String _baitoeyLead(String t) =>
 
 /// ข้อความถาม-ตอบกับใบเตย
 class _AiMsg {
-  _AiMsg(this.q, {this.overview = false});
+  _AiMsg(this.q, {this.overview = false}) : qAt = DateTime.now();
   final String q;
   String? a;
+
+  /// เวลาที่ถาม / ตอบ (ผู้ใช้ 2026-12-22 "แชท bubble ต้องมีระบุเวลาที่ถามและตอบด้วยสิ")
+  /// ข้อความเก่าก่อนมีช่องนี้ = null ไม่แสดงเวลา
+  DateTime? qAt;
+  DateTime? aAt;
   bool err = false;
 
   /// ข้อความนี้ = การ์ด AI Overview (คำแนะนำ "สรุปภาพรวมผู้ป่วย") ไม่ถาม agent
@@ -16036,11 +16539,15 @@ class _AiMsg {
         'applied': {for (final e in applied.entries) '${e.key}': e.value},
         'copied': copied.toList(),
         'refs': refs,
+        'qAt': qAt?.toIso8601String(),
+        'aAt': aAt?.toIso8601String(),
       };
   static _AiMsg fromJson(Map m) =>
       _AiMsg('${m['q']}', overview: m['ov'] == true)
         ..a = m['a'] as String?
         ..err = m['err'] == true
+        ..qAt = DateTime.tryParse('${m['qAt'] ?? ''}')
+        ..aAt = DateTime.tryParse('${m['aAt'] ?? ''}')
         ..refs = m['refs'] is List ? [for (final x in m['refs']) '$x'] : null
         ..cards = [
           if (m['cards'] is List)
@@ -16980,6 +17487,32 @@ class _SwipeDeleteState extends State<_SwipeDelete>
         ),
       );
 }
+
+/// เวลาบน bubble แชต: วันนี้ = "14:05 น." · วันอื่น = "21 ธ.ค. 14:05 น."
+String _ptAiTime(DateTime t) {
+  const mo = [
+    'ม.ค.',
+    'ก.พ.',
+    'มี.ค.',
+    'เม.ย.',
+    'พ.ค.',
+    'มิ.ย.',
+    'ก.ค.',
+    'ส.ค.',
+    'ก.ย.',
+    'ต.ค.',
+    'พ.ย.',
+    'ธ.ค.'
+  ];
+  final hm = _clock(
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}');
+  final n = DateTime.now();
+  final today = n.year == t.year && n.month == t.month && n.day == t.day;
+  return today ? hm : '${t.day} ${mo[t.month - 1]} $hm';
+}
+
+/// แท็บที่เลือกในการ์ดร่างแบบมีแท็บ ('<คำตอบ>-<ลำดับการ์ด>' → ชื่อระบบ)
+final Map<String, String> _ptAiDraftTab = {};
 
 /// ข้อความหมุนใน chat bar ใบเตย: ค้างประโยคละ 3.2 วิ แล้วเลื่อนขึ้นจางเปลี่ยนเป็นประโยคถัดไป
 class _BaitoeyTicker extends StatefulWidget {

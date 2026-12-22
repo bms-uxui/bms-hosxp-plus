@@ -154,6 +154,9 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
               _railLine(false),
               _medCertRailItem(),
             ],
+            // Consult (แพทย์และพยาบาล): ช่องท้ายราง
+            _railLine(false),
+            _consultRailItem(),
           ]),
         );
       }),
@@ -170,7 +173,9 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
         (_stepOrder.any(_accAfter) ? 1 : 0) +
         (_stepOrder.any((i) => _steps[i].$2 == 'ตรวจร่างกาย') ? 1 : 0) +
         // ช่องใบรับรองแพทย์ท้ายราง (ไม่มีเมนูของแพทย์)
-        (_mcAlone ? 1 : 0);
+        (_mcAlone ? 1 : 0) +
+        // ช่อง Consult ท้ายราง (ทุกบทบาทที่มีราง)
+        1;
     // ต่ำสุด 56 = ไอคอน 34 + ชื่อ 1 บรรทัด ไม่ล้นช่อง (46 เดิมไอคอนล้นขึ้นบน)
     _wfCellH = ((h - reserve - 8.0) / n - 4.0).clamp(56.0, 72.0);
   }
@@ -230,6 +235,7 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
   void _accPaneDrop() {
     _drawPaneOn = false;
     _mcPaneOn = false;
+    _csPaneOn = false;
     _symPaneOn = false;
     _accPaneClose?.call(false, false);
     _accPane = null;
@@ -576,6 +582,49 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
     });
   }
 
+  /// ปุ่ม "Consult": เปิดหน้าแนะนำ/ฟอร์มส่ง Consult ใน workflow panel (ใช้ช่อง _accPane แบบใบรับรอง)
+  void _openConsultPane() {
+    if (_csPaneOn && _speechOpen && _speechHn == _caseP().hn) {
+      setState(() => _detailTab = _csTab);
+      return;
+    }
+    final p = _accPaneReset();
+    setState(() {
+      // แผงซ้าย = รายละเอียด Consult ที่ส่งแล้ว คู่กับฟอร์มแผงขวา
+      _detailTab = _csTab;
+      _csPaneOn = true;
+      _accPane = KeyedSubtree(
+        key: PageStorageKey('cs-${p.hn}'),
+        child: Builder(builder: (_) => _csBody()),
+      );
+    });
+  }
+
+  Widget _consultRailItem({bool joined = false}) {
+    final on = _speechOpen && _accPane != null && _csPaneOn;
+    return Semantics(
+      button: true,
+      label: 'Consult',
+      child: Tooltip(
+        message: 'ส่งข้อมูลเคสปรึกษาแพทย์แผนก',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            ErFeedback.tap();
+            _openConsultPane();
+          },
+          child: _railCell(
+            icon: Icons.forum_outlined,
+            label: 'Consult',
+            on: on,
+            complete: false,
+            joined: joined,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _medCertRailItem({bool joined = false}) {
     final on = _speechOpen && _accPane != null && _mcPaneOn;
     return Semantics(
@@ -815,7 +864,12 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                                       ? KeyedSubtree(
                                           key: _accPane!.key,
                                           child: _mcTabBody(edit: true))
-                                      : _accPane!),
+                                      // Consult: สร้างใหม่ทุก build เหมือนใบรับรอง
+                                      : _csPaneOn
+                                          ? KeyedSubtree(
+                                              key: _accPane!.key,
+                                              child: _csBody())
+                                          : _accPane!),
                             ]))
                         : KeyedSubtree(
                             key: const ValueKey('wf-body'),
@@ -861,6 +915,8 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                         _railLine(false),
                         _medCertRailItem(joined: true),
                       ],
+                      _railLine(false),
+                      _consultRailItem(joined: true),
                     ]),
                   );
                 }),
@@ -5114,6 +5170,23 @@ class _ConcaveCorner extends CustomPainter {
 /// ไม่เลือก = Regular · เลือก = Fill · ครบ = check-circle Fill
 const Map<String, (List<(String, bool, bool)>, List<(String, bool, bool)>)>
     _solarSteps = {
+  // Consult: Phosphor chats รูปเดียวกับเมนู "อื่น ๆ" ฝั่งซ้าย (ผู้ใช้ 2026-12-22 "ทำไมใช้ไอคอนไม่ตรงกัน")
+  'Consult': (
+    [
+      (
+        'M20.25 7.5L17.25 7.5L17.25 4.5C17.25 3.672 16.578 3 15.75 3L3.75 3C2.922 3 2.25 3.672 2.25 4.5L2.25 16.5C2.251 16.788 2.417 17.05 2.676 17.174C2.936 17.298 3.244 17.263 3.469 17.083L6.75 14.438L6.75 17.25C6.75 18.078 7.422 18.75 8.25 18.75L17.024 18.75L20.531 21.583C20.664 21.69 20.829 21.749 21 21.75C21.414 21.75 21.75 21.414 21.75 21L21.75 9C21.75 8.172 21.078 7.5 20.25 7.5ZM6.239 12.917L3.75 14.93L3.75 4.5L15.75 4.5L15.75 12.75L6.711 12.75C6.539 12.75 6.373 12.809 6.239 12.917ZM20.25 19.43L17.761 17.417C17.628 17.31 17.463 17.251 17.292 17.25L8.25 17.25L8.25 14.25L15.75 14.25C16.578 14.25 17.25 13.578 17.25 12.75L17.25 9L20.25 9Z',
+        true,
+        false
+      )
+    ],
+    [
+      (
+        'M21.75 9C21.75 8.172 21.078 7.5 20.25 7.5L17.25 7.5L17.25 4.5C17.25 3.672 16.578 3 15.75 3L3.75 3C2.922 3 2.25 3.672 2.25 4.5L2.25 16.5C2.251 16.788 2.417 17.05 2.676 17.174C2.936 17.298 3.244 17.263 3.469 17.083L6.75 14.438L6.75 17.25C6.75 18.078 7.422 18.75 8.25 18.75L17.024 18.75L20.531 21.583C20.664 21.69 20.829 21.749 21 21.75C21.414 21.75 21.75 21.414 21.75 21ZM17.761 17.417C17.628 17.31 17.463 17.251 17.292 17.25L8.25 17.25L8.25 14.25L15.75 14.25C16.578 14.25 17.25 13.578 17.25 12.75L17.25 9L20.25 9L20.25 19.43Z',
+        true,
+        false
+      )
+    ]
+  ),
   // คัดกรอง: Phosphor clipboard-text (ใบคัดกรอง) 2026-10-20
   'คัดกรอง': (
     [
