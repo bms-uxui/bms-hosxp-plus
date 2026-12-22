@@ -1134,6 +1134,12 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
         _mcTab
       ),
       (
+        'Consult',
+        'คำขอปรึกษาที่ส่งจากเคสนี้',
+        img('assets/images/er_login_doctor.png'),
+        _csTab
+      ),
+      (
         'Observe',
         'การสังเกตอาการในห้องฉุกเฉิน',
         img('assets/images/er_obs_bed.png'),
@@ -1187,6 +1193,7 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
           4 => 'ph-heartbeat',
           _apptTab => 'ph-calendar-blank',
           _mcTab => 'ph-file-text-r',
+          _csTab => 'ph-chats',
           _obsTab => 'ph-eye',
           _feeTab => 'ph-receipt',
           _accTab => 'ph-car-profile',
