@@ -1615,8 +1615,8 @@ extension _TabsOverviewOverviewScenePart on _ErFlowHomeWidgetState {
               border: Border.all(color: color, width: 1.5),
             ),
             child: ClipOval(
-              child: Image.asset(
-                _faceUrl(p.hn),
+              child: _facePic(
+                p.hn,
                 fit: BoxFit.cover,
                 errorBuilder: (c, e, st) => Container(
                   color: color.withValues(alpha: 0.12),

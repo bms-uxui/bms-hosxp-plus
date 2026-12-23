@@ -149,7 +149,9 @@ extension _FeaturesWorkflowDxAssistPart on _ErFlowHomeWidgetState {
     // ทุกบรรทัดมีป้ายแหล่ง [รหัส] ให้โมเดลอ้างกลับได้ (แสดงเป็นป้ายท้ายเหตุผลในการ์ด)
     final vsAt = c.times.isEmpty ? '' : ' (วัด ${_clock(c.times.last)})';
     return [
-      'อายุ ${c.age} ปี เพศ ${c.sex}',
+      c.blank && c.ageLabel != null
+          ? 'อายุ ${c.ageLabel} เพศ ${c.sex}'
+          : 'อายุ ${c.age} ปี เพศ ${c.sex}',
       '[CC] อาการสำคัญ: ${c.cc}',
       '[HPI] ประวัติปัจจุบัน: ${hpi.isNotEmpty ? _richPlain(hpi) : c.hpi}',
       '[VS] สัญญาณชีพล่าสุด$vsAt: HR ${last(c.hr)}, BP ${last(c.sbp)}/${last(c.dbp)}, RR ${last(c.rr)}, SpO2 ${last(c.spo2)}, BT ${last(c.bt)}, pain ${c.painScore ?? '-'}/10',
@@ -157,9 +159,9 @@ extension _FeaturesWorkflowDxAssistPart on _ErFlowHomeWidgetState {
       if (ros.isNotEmpty) '[ROS] ทบทวนระบบ: $ros',
       if (pe.isNotEmpty) '[PE] ตรวจร่างกาย: $pe',
       if (labs.isNotEmpty) '[LAB] แล็บ: $labs',
-      '[PMH] โรคประจำตัว: ${c.underlying.isEmpty ? 'ไม่มี' : c.underlying.join(', ')}',
+      '[PMH] โรคประจำตัว: ${c.underlying.isEmpty ? c.none('ไม่มี') : c.underlying.join(', ')}',
       '[MED] ยาที่ใช้: ${c.meds.isEmpty ? 'ไม่มี' : c.meds.map((m) => m.name).join(', ')}',
-      '[ALLERGY] แพ้ยา: ${c.allergies.isEmpty ? 'ไม่มี' : c.allergies.join(', ')}',
+      '[ALLERGY] แพ้ยา: ${c.allergies.isEmpty ? c.none('ไม่มี') : c.allergies.join(', ')}',
     ].join('\n');
   }
 

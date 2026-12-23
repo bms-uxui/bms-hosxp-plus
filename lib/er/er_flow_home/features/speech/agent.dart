@@ -55,40 +55,46 @@ Color _levelColor(ErLevel l) => switch (l) {
     (l.name, l.value, l.lo, l.hi);
 
 List<ErVital> _vitalsFor(ErCase c) {
-  Color tone(double v, double lo, double hi) =>
-      (v < lo || v > hi) ? _red : _ink;
+  // ยังไม่ได้วัด (ผู้ป่วยใหม่) = ขีด ไม่ใช่ค่าผิดปกติ
+  Color tone(List<double> s, double lo, double hi) =>
+      s.isNotEmpty && (s.last < lo || s.last > hi) ? _red : _ink;
+  String? dash(List<double> s) => s.isEmpty ? '--' : null;
   return [
     ErVital(
         icon: Icons.favorite_rounded,
         label: 'HR',
         unit: 'bpm',
         series: c.hr,
-        color: tone(c.hr.last, 60, 100)),
+        display: dash(c.hr),
+        color: tone(c.hr, 60, 100)),
     ErVital(
         icon: Icons.monitor_heart_rounded,
         label: 'BP',
         unit: 'mmHg',
         series: c.sbp,
-        color: tone(c.sbp.last, 90, 140),
+        color: tone(c.sbp, 90, 140),
         display: c.bp),
     ErVital(
         icon: Icons.bubble_chart_rounded,
         label: 'SpO₂',
         unit: '%',
         series: c.spo2,
-        color: tone(c.spo2.last, 94, 100)),
+        display: dash(c.spo2),
+        color: tone(c.spo2, 94, 100)),
     ErVital(
         icon: Icons.air_rounded,
         label: 'RR',
         unit: '/min',
         series: c.rr,
-        color: tone(c.rr.last, 12, 20)),
+        display: dash(c.rr),
+        color: tone(c.rr, 12, 20)),
     ErVital(
         icon: Icons.thermostat_rounded,
         label: 'BT',
         unit: '°C',
         series: c.bt,
-        color: tone(c.bt.last, 36.0, 37.5)),
+        display: dash(c.bt),
+        color: tone(c.bt, 36.0, 37.5)),
   ];
 }
 
@@ -596,7 +602,7 @@ extension _FeaturesSpeechAgentPart on _ErFlowHomeWidgetState {
     final esi = p.esi == null
         ? 'ยังไม่คัดกรอง'
         : 'ESI ${p.esi!.level} (${p.esi!.label})';
-    String list(List<String> l) => l.isEmpty ? 'ไม่มี' : l.join(', ');
+    String list(List<String> l) => l.isEmpty ? c.none('ไม่มี') : l.join(', ');
     return [
       'ผู้ป่วย${c.sex} อายุ ${c.ageText} เตียง ${p.bed ?? 'ยังไม่มีเตียง'} ขั้นงาน: ${p.stage.label} '
           'ระดับ $esi ประเภทผู้ป่วย: ${_kbType(p.type)} สถานะ: ${p.note}',
@@ -620,8 +626,11 @@ extension _FeaturesSpeechAgentPart on _ErFlowHomeWidgetState {
               '${l.name} ${l.resultText}${l.abnormal ? ' ผิดปกติ' : ''}'
           ])}',
       'ภาพถ่าย: ${list([for (final i in c.imaging) '${i.name}: ${i.result}'])}',
-      'สัญญาณชีพล่าสุด (${c.times.last}): HR ${c.hr.last.round()} BP ${c.bp} SpO2 ${c.spo2.last.round()}% '
-          'RR ${c.rr.last.round()} BT ${c.bt.last}',
+      if (c.times.isEmpty)
+        'สัญญาณชีพ: ยังไม่ได้วัด'
+      else
+        'สัญญาณชีพล่าสุด (${c.times.last}): HR ${c.hr.last.round()} BP ${c.bp} SpO2 ${c.spo2.last.round()}% '
+            'RR ${c.rr.last.round()} BT ${c.bt.last}',
       if (c.lastNote != null)
         'บันทึกพยาบาลล่าสุด ${c.lastNote!.time} ${c.lastNote!.by}: ${c.lastNote!.text}',
       'ขั้นถัดไปที่วางแผนไว้: ${c.nextStep} ${c.nextDetail}',

@@ -134,7 +134,7 @@ extension _FeaturesWorkflowPeTemplatesPart on _ErFlowHomeWidgetState {
               if (cur[l] != null) draft[l] = cur[l]!;
               noteOf(l).text = cur['$l - รายละเอียด'] ?? '';
             }
-            if (draft.isEmpty) {
+            if (draft.isEmpty && !erCaseOf(_caseP().hn).blank) {
               final last = _peRounds.last;
               for (final sy in _peSystems) {
                 final l = _peField[sy.key];
@@ -2486,9 +2486,9 @@ extension _FeaturesWorkflowPeDrawPart on _ErFlowHomeWidgetState {
       }
       _formFwd = false;
       _peDraft = null;
-      // แผงซ้ายไปแท็บตรวจร่างกาย (PE) ให้เห็นภาพที่เพิ่งบันทึก
+      // ไปแท็บภาพถ่ายของหน้าตรวจร่างกาย ให้เห็นภาพที่เพิ่งบันทึก
       _detailTab = 2;
-      _examMode = 1;
+      _examMode = 2;
     });
     _wfToast('บันทึกภาพแล้ว');
     // ส่วนของร่างกายที่วาดไว้ → ไฮไลต์บนหุ่น 3D
@@ -3244,6 +3244,30 @@ class _PeFullEditorState extends State<_PeFullEditor> {
 
   _PeShot get _d => widget.shot;
 
+  bool get _ph => MediaQuery.sizeOf(context).width < 600.0;
+
+  /// ของตอนเปิดหน้า: รู้ว่ามีอะไรยังไม่บันทึก และคืนค่าเมื่อเลือกไม่บันทึก
+  late final List<_PeStroke> _strokes0 = [..._d.strokes];
+  late final List<_PeSticker> _stickers0 = [..._d.stickers];
+  bool get _changed {
+    bool same(List a, List b) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!identical(a[i], b[i])) return false;
+      }
+      return true;
+    }
+
+    return !same(_d.strokes, _strokes0) || !same(_d.stickers, _stickers0);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _strokes0;
+    _stickers0;
+  }
+
   // ตัวอักษรแบบเดียวกับ _t ของหน้าหลัก (หน้านี้อยู่นอก state หลัก)
   TextStyle _t(double size,
           {Color color = _ink, FontWeight weight = FontWeight.w500}) =>
@@ -3387,11 +3411,11 @@ class _PeFullEditorState extends State<_PeFullEditor> {
       });
       _say(n == 0
           ? 'ไม่พบสิ่งที่ต้องวาดจาก “$said”'
-          : '${j?['say'] ?? 'วาดแล้ว $n รายการ'} · แตะย้อนเพื่อยกเลิก');
+          : '${j?['say'] ?? 'วาดแล้ว $n รายการ'} แตะย้อนเพื่อยกเลิก');
     } catch (_) {
       if (!mounted) return;
       setState(() => _drawing = false);
-      _say('วาดจากเสียงไม่สำเร็จ · ตรวจการเชื่อมต่อแล้วลองใหม่');
+      _say('วาดจากเสียงไม่สำเร็จ ตรวจการเชื่อมต่อแล้วลองใหม่');
     }
   }
 
@@ -3412,11 +3436,18 @@ class _PeFullEditorState extends State<_PeFullEditor> {
         onTap: busy ? null : _speech.toggle,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
-          height: 40.0,
+          height: _ph ? 44.0 : 40.0,
           padding: const EdgeInsets.symmetric(horizontal: 14.0),
           decoration: BoxDecoration(
-            color: listening ? _red : _panelSoft,
+            color: listening
+                ? _red
+                : _ph
+                    ? _panel
+                    : _panelSoft,
             borderRadius: BorderRadius.circular(100.0),
+            border: _ph && !listening
+                ? Border.all(color: const Color(0xFFDADCE0), width: 0.5)
+                : null,
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             if (busy)
@@ -3432,7 +3463,7 @@ class _PeFullEditorState extends State<_PeFullEditor> {
             Text(label,
                 style: _t(14.0,
                     color: listening ? Colors.white : _blue,
-                    weight: FontWeight.w600)),
+                    weight: _ph ? FontWeight.w500 : FontWeight.w600)),
           ]),
         ),
       ),
@@ -3537,6 +3568,55 @@ class _PeFullEditorState extends State<_PeFullEditor> {
     );
   }
 
+  void _undo() => setState(() {
+        _redo.add(_d.strokes.removeLast());
+        _rev++;
+      });
+
+  void _redoOne() => setState(() {
+        _d.strokes.add(_redo.removeLast());
+        _rev++;
+      });
+
+  /// ล้างเส้นทั้งหมด: ถามก่อน (ย้อนคืนไม่ได้)
+  Future<void> _clearAll() async {
+    final ok = await _paperDialog<bool>(context,
+        heading: 'ล้างเส้นทั้งหมด?',
+        sub: 'เส้นและข้อความที่วาดไว้จะหายทั้งหมด',
+        icon: Icons.layers_clear_outlined,
+        actions: [('ยกเลิก', false, false), ('ล้าง', true, true)]);
+    if (ok != true || !mounted) return;
+    setState(() {
+      _redo.clear();
+      _d.strokes.clear();
+      _rev++;
+    });
+  }
+
+  /// ปิดหน้าบนมือถือ: มีของที่ยังไม่บันทึก = ถามก่อน (แบบหน้าวาดภาพตรวจร่างกาย)
+  Future<void> _askClose() async {
+    if (!_changed) return Navigator.of(context).pop();
+    final pick = await _paperDialog<String>(context,
+        heading: 'บันทึกภาพก่อนออก?',
+        sub: 'ภาพที่วาดยังไม่ได้บันทึก',
+        icon: Icons.save_outlined,
+        actions: [
+          ('บันทึก', 'save', true),
+          ('ไม่บันทึก', 'discard', false),
+          ('ยกเลิก', 'cancel', false),
+        ]);
+    if (!mounted) return;
+    if (pick == 'save') return widget.onSave();
+    if (pick != 'discard') return;
+    _d.strokes
+      ..clear()
+      ..addAll(_strokes0);
+    _d.stickers
+      ..clear()
+      ..addAll(_stickers0);
+    Navigator.of(context).pop();
+  }
+
   bool get _shape => const {
         _PeTool.line,
         _PeTool.arrow,
@@ -3544,17 +3624,35 @@ class _PeFullEditorState extends State<_PeFullEditor> {
         _PeTool.oval
       }.contains(_tool);
 
+  Widget _menuRow(IconData i, String text) => Row(children: [
+        Icon(i, size: 20.0, color: _blue),
+        const SizedBox(width: 12.0),
+        Text(text, style: _t(14.0, color: _inkTitle, weight: FontWeight.w500)),
+      ]);
+
+  /// เมนูแนบรูป: ถ่ายภาพ / เลือกจากคลังภาพ · [child] = ปุ่มของแต่ละขนาดจอ
+  Widget _attachMenu(Widget child) => PopupMenuButton<ImageSource>(
+        tooltip: 'แนบรูป',
+        color: _panel,
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0)),
+        onSelected: _attach,
+        itemBuilder: (_) => [
+          PopupMenuItem(
+              value: ImageSource.camera,
+              child: _menuRow(Icons.photo_camera_outlined, 'ถ่ายภาพ')),
+          PopupMenuItem(
+              value: ImageSource.gallery,
+              child: _menuRow(Icons.photo_library_outlined, 'เลือกจากคลังภาพ')),
+        ],
+        child: child,
+      );
+
   Widget _topBar() {
     Widget icon(IconData i, String tip, VoidCallback? on) => IconButton(
         tooltip: tip,
         onPressed: on,
         icon: Icon(i, size: 24.0, color: on == null ? _ink3 : _inkTitle));
-    Widget menuRow(IconData i, String text) => Row(children: [
-          Icon(i, size: 20.0, color: _blue),
-          const SizedBox(width: 12.0),
-          Text(text,
-              style: _t(14.0, color: _inkTitle, weight: FontWeight.w500)),
-        ]);
     return Container(
       height: 64.0,
       padding: const EdgeInsets.symmetric(horizontal: 12.0),
@@ -3579,53 +3677,15 @@ class _PeFullEditorState extends State<_PeFullEditor> {
                     style: _t(17.0, color: _inkTitle, weight: FontWeight.w700)),
               ]),
         ),
-        icon(
-            Icons.undo_rounded,
-            'ย้อน',
-            _d.strokes.isEmpty
-                ? null
-                : () => setState(() {
-                      _redo.add(_d.strokes.removeLast());
-                      _rev++;
-                    })),
-        icon(
-            Icons.redo_rounded,
-            'ทำซ้ำ',
-            _redo.isEmpty
-                ? null
-                : () => setState(() {
-                      _d.strokes.add(_redo.removeLast());
-                      _rev++;
-                    })),
-        icon(
-            Icons.layers_clear_outlined,
-            'ล้างเส้นทั้งหมด',
-            _d.strokes.isEmpty
-                ? null
-                : () => setState(() {
-                      _redo.clear();
-                      _d.strokes.clear();
-                      _rev++;
-                    })),
+        icon(Icons.undo_rounded, 'ย้อน', _d.strokes.isEmpty ? null : _undo),
+        icon(Icons.redo_rounded, 'ทำซ้ำ', _redo.isEmpty ? null : _redoOne),
+        icon(Icons.layers_clear_outlined, 'ล้างเส้นทั้งหมด',
+            _d.strokes.isEmpty ? null : _clearAll),
         const SizedBox(width: 4.0),
         _micPill(),
         const SizedBox(width: 8.0),
-        PopupMenuButton<ImageSource>(
-          tooltip: 'แนบรูป',
-          color: _panel,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0)),
-          onSelected: _attach,
-          itemBuilder: (_) => [
-            PopupMenuItem(
-                value: ImageSource.camera,
-                child: menuRow(Icons.photo_camera_outlined, 'ถ่ายภาพ')),
-            PopupMenuItem(
-                value: ImageSource.gallery,
-                child:
-                    menuRow(Icons.photo_library_outlined, 'เลือกจากคลังภาพ')),
-          ],
-          child: Container(
+        _attachMenu(
+          Container(
             height: 40.0,
             padding: const EdgeInsets.symmetric(horizontal: 14.0),
             decoration: BoxDecoration(
@@ -3795,7 +3855,8 @@ class _PeFullEditorState extends State<_PeFullEditor> {
 
   Widget _canvas() => LayoutBuilder(builder: (context, box) {
         // กรอบ 3:4 ใหญ่ที่สุดที่พอดีพื้นที่
-        final w = math.min(box.maxWidth - 32.0, (box.maxHeight - 32.0) * 0.75);
+        final w = math.max(
+            1.0, math.min(box.maxWidth - 32.0, (box.maxHeight - 32.0) * 0.75));
         final size = Size(w, w / 0.75);
         Offset norm(Offset p) => Offset((p.dx / size.width).clamp(0.0, 1.0),
             (p.dy / size.height).clamp(0.0, 1.0));
@@ -3821,12 +3882,18 @@ class _PeFullEditorState extends State<_PeFullEditor> {
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(12.0),
-                boxShadow: const [
-                  BoxShadow(
-                      color: Color(0x1F0B1B3F),
-                      blurRadius: 16.0,
-                      offset: Offset(0.0, 4.0)),
-                ],
+                // มือถือไม่มีเงา: แยกด้วยเส้นบาง
+                border: _ph
+                    ? Border.all(color: const Color(0xFFDADCE0), width: 0.5)
+                    : null,
+                boxShadow: _ph
+                    ? null
+                    : const [
+                        BoxShadow(
+                            color: Color(0x1F0B1B3F),
+                            blurRadius: 16.0,
+                            offset: Offset(0.0, 4.0)),
+                      ],
               ),
               child: Stack(fit: StackFit.expand, children: [
                 if (bg != null)
@@ -3880,61 +3947,383 @@ class _PeFullEditorState extends State<_PeFullEditor> {
         );
       });
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        backgroundColor: const Color(0xFFF1F3F4),
-        // คีย์บอร์ด (ใส่ข้อความ) ลอยทับ ไม่ย่อหน้าวาด (แผงสีไม่ล้น)
-        resizeToAvoidBottomInset: false,
-        // แอปตัด padding ระบบออก: เว้นแถบสถานะเอง ไม่ให้แถบบนทับนาฬิกา
-        body: SafeArea(
-          minimum: const EdgeInsets.only(top: 24.0),
-          child: Column(children: [
-            _topBar(),
+  /// คำที่ได้ยิน / ผลการวาดจากเสียง (จางหายเอง)
+  Widget _captionPill() => IgnorePointer(
+        child: AnimatedOpacity(
+          duration: const Duration(milliseconds: 220),
+          opacity: _caption.isEmpty ? 0.0 : 1.0,
+          child: Center(
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
+              decoration: BoxDecoration(
+                color: const Color(0xE6202124),
+                borderRadius: BorderRadius.circular(_ph ? 20.0 : 100.0),
+              ),
+              child: Text(_caption,
+                  textAlign: TextAlign.center,
+                  style:
+                      _t(14.0, color: Colors.white, weight: FontWeight.w500)),
+            ),
+          ),
+        ),
+      );
+
+  // ---------------------------------------------------------------- มือถือ
+  // (ผู้ใช้ 2026-12-23 ภาพหน้าวาดล้น 198 px) รางซ้าย/ขวาของแท็บเล็ตกินที่วาดเกือบหมด
+  // บน = ปิด ชื่อภาพ แนบรูป บันทึก · กลาง = กระดาษเต็มกว้าง · ล่าง = สี ขนาด เครื่องมือ
+
+  Widget _phoneBody() => PopScope(
+        canPop: !_changed,
+        onPopInvokedWithResult: (did, _) {
+          if (!did) _askClose();
+        },
+        child: Scaffold(
+          backgroundColor: const Color(0xFFEFF4F8),
+          resizeToAvoidBottomInset: false,
+          body: Column(children: [
+            _phoneTop(),
             Expanded(
-              child: Row(children: [
-                _toolRail(),
-                Container(width: 0.5, color: const Color(0xFFDADCE0)),
-                Expanded(
-                  child: ClipRect(
-                    child: Stack(children: [
-                      Positioned.fill(child: _canvas()),
-                      // คำที่ได้ยิน / ผลการวาดจากเสียง
-                      Positioned(
-                        left: 24.0,
-                        right: 24.0,
-                        bottom: 20.0,
-                        child: IgnorePointer(
-                          child: AnimatedOpacity(
-                            duration: const Duration(milliseconds: 220),
-                            opacity: _caption.isEmpty ? 0.0 : 1.0,
-                            child: Center(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 16.0, vertical: 10.0),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xE6202124),
-                                  borderRadius: BorderRadius.circular(100.0),
-                                ),
-                                child: Text(_caption,
-                                    textAlign: TextAlign.center,
-                                    style: _t(14.0,
-                                        color: Colors.white,
-                                        weight: FontWeight.w500)),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+              child: ClipRect(
+                child: Stack(children: [
+                  Positioned.fill(bottom: 52.0, child: _canvas()),
+                  Positioned(
+                      left: 16.0,
+                      right: 16.0,
+                      top: 12.0,
+                      child: _captionPill()),
+                  Positioned(
+                    left: 16.0,
+                    right: 16.0,
+                    bottom: 12.0,
+                    child: Row(children: [
+                      _phoneHistory(),
+                      const Spacer(),
+                      _micPill(),
                     ]),
                   ),
-                ),
-                Container(width: 0.5, color: const Color(0xFFDADCE0)),
-                _props(),
-              ]),
+                ]),
+              ),
             ),
+            _phoneTools(),
           ]),
         ),
       );
+
+  Widget _phoneTop() {
+    final inset = MediaQuery.paddingOf(context).top;
+    final can = _changed;
+    return Container(
+      height: 64.0 + inset,
+      padding: EdgeInsets.fromLTRB(8.0, inset, 16.0, 0.0),
+      decoration: const BoxDecoration(
+        color: _panel,
+        border:
+            Border(bottom: BorderSide(color: Color(0xFFDADCE0), width: 0.5)),
+      ),
+      child: Row(children: [
+        IconButton(
+            tooltip: 'ปิด',
+            onPressed: _askClose,
+            icon:
+                const Icon(Icons.close_rounded, size: 24.0, color: _inkTitle)),
+        Expanded(
+          child: Text(_d.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: _t(16.0, color: _inkTitle, weight: FontWeight.w500)),
+        ),
+        _attachMenu(const SizedBox.square(
+          dimension: 44.0,
+          child: Icon(Icons.add_photo_alternate_outlined,
+              size: 24.0, color: _blue),
+        )),
+        const SizedBox(width: 8.0),
+        _Press(
+          child: GestureDetector(
+            onTap: can ? widget.onSave : null,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              height: 40.0,
+              padding: const EdgeInsets.symmetric(horizontal: 18.0),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: can ? _blue : _panelSoft,
+                borderRadius: BorderRadius.circular(100.0),
+              ),
+              child: Text('บันทึก',
+                  style: _t(14.0,
+                      color: can ? Colors.white : _g5,
+                      weight: FontWeight.w500)),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  /// ย้อน ทำซ้ำ ล้าง (เม็ดเดียว ใต้กระดาษ)
+  Widget _phoneHistory() {
+    Widget b(IconData i, String tip, VoidCallback? on) => Semantics(
+          button: true,
+          label: tip,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: on == null
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    on();
+                  },
+            child: SizedBox.square(
+              dimension: 44.0,
+              child: Icon(i,
+                  size: 22.0,
+                  color: on == null ? const Color(0xFFBDC1C6) : _inkTitle),
+            ),
+          ),
+        );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4.0),
+      decoration: BoxDecoration(
+        color: _panel,
+        borderRadius: BorderRadius.circular(100.0),
+        border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        b(Icons.undo_rounded, 'ย้อน', _d.strokes.isEmpty ? null : _undo),
+        b(Icons.redo_rounded, 'ทำซ้ำ', _redo.isEmpty ? null : _redoOne),
+        b(Icons.layers_clear_outlined, 'ล้างเส้นทั้งหมด',
+            _d.strokes.isEmpty ? null : _clearAll),
+      ]),
+    );
+  }
+
+  /// แผงล่าง: แถวสีกับขนาด (สูงคงที่ กระดาษไม่ขยับ) แล้วแถวเครื่องมือ
+  Widget _phoneTools() {
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    Widget hint(String t) => Text(t,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: _t(14.0, color: _ink2, weight: FontWeight.w500));
+    final colors = ListView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.only(left: 10.0, right: 16.0),
+      children: [
+        for (final c in _peFullColors)
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              setState(() => _color = c);
+            },
+            child: SizedBox(
+              width: 38.0,
+              child: Center(
+                child: Container(
+                  width: 28.0,
+                  height: 28.0,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: c,
+                    border: Border.all(
+                        color: _color == c ? _blue : const Color(0xFFDADCE0),
+                        width: _color == c ? 3.0 : 0.5),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+    final sizes = Row(mainAxisSize: MainAxisSize.min, children: [
+      for (final w in _peFullWidths)
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => _width = w);
+          },
+          child: SizedBox(
+            width: 44.0,
+            height: 44.0,
+            child: Center(
+              child: Container(
+                width: 38.0,
+                height: 32.0,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: _width == w
+                      ? const Color(0xFFE2EAF8)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(100.0),
+                ),
+                child: Container(
+                  width: 20.0,
+                  height: w * 1.4,
+                  decoration: BoxDecoration(
+                    color: _tool == _PeTool.eraser || _color == Colors.white
+                        ? _ink3
+                        : _color,
+                    borderRadius: BorderRadius.circular(100.0),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ]);
+    final Widget options = switch (_tool) {
+      _PeTool.move => Center(child: hint('ลากเพื่อเลื่อน กางนิ้วเพื่อซูม')),
+      _PeTool.eraser => Row(children: [
+          const SizedBox(width: 16.0),
+          Expanded(child: hint('ลากทับเส้นที่จะลบ')),
+          sizes,
+          const SizedBox(width: 10.0),
+        ]),
+      _ => Row(children: [
+          // ขอบขวาจาง = มีสีให้เลื่อนดูต่อ
+          Expanded(
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (r) => const LinearGradient(
+                colors: [Colors.black, Colors.black, Colors.transparent],
+                stops: [0.0, 0.88, 1.0],
+              ).createShader(r),
+              child: colors,
+            ),
+          ),
+          Container(width: 0.5, height: 28.0, color: const Color(0xFFDADCE0)),
+          const SizedBox(width: 6.0),
+          sizes,
+          const SizedBox(width: 10.0),
+        ]),
+    };
+    return Container(
+      decoration: const BoxDecoration(
+        color: _panel,
+        border: Border(top: BorderSide(color: Color(0xFFDADCE0), width: 0.5)),
+      ),
+      padding: EdgeInsets.only(top: 8.0, bottom: math.max(12.0, bottom)),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        SizedBox(height: 44.0, child: options),
+        const SizedBox(height: 4.0),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8.0),
+          child: Row(children: [
+            for (final (t, ic, label) in _peFullTools)
+              if (t == _PeTool.line)
+                Expanded(child: _phoneShapeBtn())
+              else if (!const {_PeTool.arrow, _PeTool.rect, _PeTool.oval}
+                  .contains(t))
+                Expanded(
+                  child: _phoneTool(
+                      ic, label, _tool == t, () => setState(() => _tool = t)),
+                ),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _phoneTool(IconData ic, String label, bool on, VoidCallback onTap) =>
+      _Press(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6.0),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: 48.0,
+                height: 32.0,
+                decoration: BoxDecoration(
+                  color: on ? const Color(0xFFE2EAF8) : Colors.transparent,
+                  borderRadius: BorderRadius.circular(100.0),
+                ),
+                child: Icon(ic, size: 22.0, color: on ? _blue : _ink2),
+              ),
+              const SizedBox(height: 2.0),
+              Text(label,
+                  maxLines: 1,
+                  style: _t(12.0,
+                      color: on ? _blue : _ink2, weight: FontWeight.w500)),
+            ]),
+          ),
+        ),
+      );
+
+  /// รูปทรง 4 แบบรวมปุ่มเดียว: แตะ = เลือกจากเมนู · เลือกแล้วปุ่มเป็นรูปทรงนั้น
+  Widget _phoneShapeBtn() => Builder(builder: (c) {
+        final cur = _shape
+            ? _peFullTools.firstWhere((e) => e.$1 == _tool)
+            : (_PeTool.line, Icons.category_outlined, 'รูปทรง');
+        return _phoneTool(cur.$2, cur.$3, _shape, () async {
+          final box = c.findRenderObject() as RenderBox;
+          final ov =
+              Navigator.of(c).overlay!.context.findRenderObject() as RenderBox;
+          final o = box.localToGlobal(Offset.zero, ancestor: ov);
+          final t = await showMenu<_PeTool>(
+            context: c,
+            color: _panel,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12.0)),
+            position: RelativeRect.fromLTRB(o.dx, o.dy - 216.0,
+                math.max(0.0, ov.size.width - o.dx - box.size.width), 0.0),
+            items: [
+              for (final (t, ic, label) in _peFullTools)
+                if (const {
+                  _PeTool.line,
+                  _PeTool.arrow,
+                  _PeTool.rect,
+                  _PeTool.oval
+                }.contains(t))
+                  PopupMenuItem(value: t, child: _menuRow(ic, label)),
+            ],
+          );
+          if (t != null && mounted) setState(() => _tool = t);
+        });
+      });
+
+  @override
+  Widget build(BuildContext context) => _ph
+      ? _phoneBody()
+      : Scaffold(
+          backgroundColor: const Color(0xFFF1F3F4),
+          // คีย์บอร์ด (ใส่ข้อความ) ลอยทับ ไม่ย่อหน้าวาด (แผงสีไม่ล้น)
+          resizeToAvoidBottomInset: false,
+          // แอปตัด padding ระบบออก: เว้นแถบสถานะเอง ไม่ให้แถบบนทับนาฬิกา
+          body: SafeArea(
+            minimum: const EdgeInsets.only(top: 24.0),
+            child: Column(children: [
+              _topBar(),
+              Expanded(
+                child: Row(children: [
+                  _toolRail(),
+                  Container(width: 0.5, color: const Color(0xFFDADCE0)),
+                  Expanded(
+                    child: ClipRect(
+                      child: Stack(children: [
+                        Positioned.fill(child: _canvas()),
+                        // คำที่ได้ยิน / ผลการวาดจากเสียง
+                        Positioned(
+                            left: 24.0,
+                            right: 24.0,
+                            bottom: 20.0,
+                            child: _captionPill()),
+                      ]),
+                    ),
+                  ),
+                  Container(width: 0.5, color: const Color(0xFFDADCE0)),
+                  _props(),
+                ]),
+              ),
+            ]),
+          ),
+        );
 }
 
 // ------------------------------------------------ studio วาดภาพ (หุ่น 3D เต็มจอ)
@@ -4336,7 +4725,8 @@ extension _FeaturesWorkflowPeStudioPart on _ErFlowHomeWidgetState {
       }
       _studioShot = shot;
       _detailTab = 2;
-      _examMode = 1;
+      // ยังไม่มีผลตรวจ (ผู้ป่วยใหม่) = ไปแท็บภาพถ่าย ไม่ใช่หน้าว่าง
+      _examMode = _examRounds.isEmpty ? 2 : 1;
     });
     // ชนิดของสิ่งที่พบ
     final quick = {for (final (l, k) in _peQuickFindings) l: k};

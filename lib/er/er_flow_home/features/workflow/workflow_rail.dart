@@ -2819,10 +2819,12 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
           final body = erBody(_case);
           String num(double v) =>
               v % 1 == 0 ? v.toInt().toString() : v.toStringAsFixed(1);
-          _triCtl('wt').text =
-              saved?['น้ำหนัก'] ?? lastOf('น้ำหนัก') ?? num(body.kg);
-          _triCtl('ht').text =
-              saved?['ส่วนสูง'] ?? lastOf('ส่วนสูง') ?? '${body.cm}';
+          _triCtl('wt').text = saved?['น้ำหนัก'] ??
+              lastOf('น้ำหนัก') ??
+              (_case.blank ? '' : num(body.kg));
+          _triCtl('ht').text = saved?['ส่วนสูง'] ??
+              lastOf('ส่วนสูง') ??
+              (_case.blank ? '' : '${body.cm}');
           _triVsAt = null;
         }
       });

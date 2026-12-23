@@ -2122,6 +2122,10 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
     final hr = n('HR'), rr = n('RR'), spo2 = n('SpO₂'), bt = n('BT');
     if ([sbp, hr, rr, spo2, bt].every((x) => x == null)) return;
     final c = erCaseOf(_caseP().hn);
+    // ผู้ป่วยใหม่ยังไม่มีค่าเดิมให้เติม: ต้องได้ครบทุกค่าก่อน
+    if (c.times.isEmpty && [sbp, dbp, hr, rr, spo2, bt].any((x) => x == null)) {
+      return;
+    }
     erVsAdd(
       c.hn,
       '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}',

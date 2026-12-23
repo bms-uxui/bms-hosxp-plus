@@ -185,7 +185,9 @@ extension _FeaturesPatientTableViewPart on _ErFlowHomeWidgetState {
       _vsAutoHn = hn;
       final first = [
         for (final l in const ['HR', 'BP', 'RR', 'BT', 'SpO₂'])
-          if (vs.where((v) => v.label == l).firstOrNull case final v?) v
+          if (vs.where((v) => v.label == l && v.series.isNotEmpty).firstOrNull
+              case final v?)
+            v
       ];
       final open =
           first.where((v) => v.color == _red).firstOrNull ?? first.firstOrNull;

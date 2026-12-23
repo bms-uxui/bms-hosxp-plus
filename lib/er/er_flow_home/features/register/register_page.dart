@@ -3377,6 +3377,15 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     // ผู้ป่วยใหม่: ออก HN ใหม่ (ถ้ายังไม่ได้กดออกจากหน้าสรุป)
     if (_qNew && _regHn.isEmpty) _regHn = _regNewHn();
     _regSent[_regHn] = (_qArrive, _qCc.toList(), _regAllergy.toList());
+    if (erCases[_regHn] == null) {
+      erNewCases[_regHn] = erBlankCase(_regHn,
+          sex: _regSex == 'ไม่ระบุ' ? null : _regSex,
+          age: _regUnknown || _regDob == null
+              ? null
+              : DateTime.now().year - _regDob!.year,
+          cc: _qCc.join(', '),
+          allergies: _regAllergy.toList());
+    }
     _triVsCommit(_regHn);
     if (resus || esi != null) {
       _triLogAdd(_regHn, null, resus ? 1 : esi!,
@@ -4976,7 +4985,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(12.0),
-                child: Image.asset(_faceUrl(p.hn),
+                child: _facePic(p.hn,
                     width: 60.0, height: 72.0, fit: BoxFit.cover),
               ),
               const SizedBox(width: 16.0),
@@ -5037,7 +5046,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                 first: j == 0,
                 compact: true,
                 lead: ClipOval(
-                  child: Image.asset(_faceUrl(q.hn),
+                  child: _facePic(q.hn,
                       width: 36.0, height: 36.0, fit: BoxFit.cover),
                 ),
                 title: q.name,
@@ -5235,6 +5244,8 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
               esi: lv == null ? null : _Esi.values[lv - 1],
               type: _Ptype.trauma,
               note: 'อุบัติเหตุหมู่'));
+      erNewCases[c.hn] = erBlankCase(c.hn,
+          sex: c.sex == 'ไม่ทราบ' ? null : c.sex, ageLabel: c.age);
       m.sent[c.hn] = c;
       hns.insert(0, c.hn);
     }
@@ -5629,6 +5640,19 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
           esi: p.esi, bed: p.bed, note: p.note, type: p.type);
       final c = m.sent.remove(hn);
       if (c != null) m.sent[newHn] = c;
+      // หน้าผู้ป่วยที่เปิดค้างอยู่ตาม HN ใหม่ไปด้วย (ไม่งั้นหา HN เดิมไม่เจอ แล้วไปแสดงผู้ป่วยคนแรก)
+      if (_sceneHn == hn) _sceneHn = newHn;
+      if (!manual) {
+        // HN จริง: เท่าที่ระบบมี (อายุ เพศ แพ้ยา โรคประจำตัว) · สัญญาณชีพที่วัดแล้วย้ายตามมา
+        final r = _mciPeople.firstWhere((x) => x.hn == newHn);
+        erNewCases[newHn] = erBlankCase(newHn,
+            sex: r.sex,
+            age: r.age,
+            allergies: [if (r.allergy.isNotEmpty) r.allergy],
+            underlying: r.under);
+        erNewCases.remove(hn);
+        if (erVsAdded.remove(hn) case final v?) erVsAdded[newHn] = v;
+      }
       m.identified.add(newHn);
       // อยู่หน้าเดิม (การ์ดเดิมใต้พื้นเขียว) แล้วแสดงสำเร็จ ไม่เด้งกลับภาพรวม
       m.identifyHn = newHn;
@@ -15849,7 +15873,7 @@ final Map<int, String> _mciCoinSt = {};
 class _MciEvent {
   _MciEvent(this.group);
   final String group;
-  int expected = 8;
+  int expected = 2; // เริ่มที่จำนวนน้อยสุดของอุบัติเหตุหมู่ (ผู้ใช้ 2026-12-23)
   String place = '';
 
   /// ไม่มีช่องเลือกชนิด (เมนูนี้คืออุบัติเหตุหมู่อยู่แล้ว ผู้ใช้ 2026-12-01) · ใช้เป็นชื่อสำรองของเหตุ
@@ -19892,7 +19916,7 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
 
   /// ผู้ป่วยที่อยู่ในห้องฉุกเฉินแล้ว: การ์ด + เปิดเคสเดิม (ไม่ลงทะเบียนซ้ำ)
   Widget _phExisting(_P p, {required String id, required VoidCallback onNot}) {
-    final c = erCases[p.hn] == null ? null : erCaseOf(p.hn);
+    final c = erCaseOf(p.hn);
     return Column(
         key: ValueKey(id),
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -19901,8 +19925,8 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
               photo: _faceUrl(p.hn),
               name: p.name,
               hn: p.hn,
-              age: c?.age,
-              allergy: c?.allergies.join(', ') ?? ''),
+              age: c.ageLabel == null ? c.age : null,
+              allergy: c.allergies.join(', ')),
           const SizedBox(height: 16.0),
           _phCta('เปิดเคสผู้ป่วย', () {
             setState(() {
@@ -19976,7 +20000,7 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
     }.take(6).toList();
     Widget result() {
       final (p, _) = hits[sel];
-      final c = erCases[p.hn] == null ? null : erCaseOf(p.hn);
+      final c = erCaseOf(p.hn);
       return Column(
           key: ValueKey('face-2-$sel'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -19986,21 +20010,20 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
             Text(
                 [
                   'HN ${p.hn}',
-                  if (c != null) 'อายุ ${c.ageText}',
+                  if (c.ageLabel == null) 'อายุ ${c.ageText}',
                 ].join('  '),
                 style: _num(14.0, color: _ink2)),
             const SizedBox(height: 6.0),
             // มีบรรทัดนี้เสมอ: สลับคนแล้วแผ่นไม่ขยับ
             Text(
-                c == null
-                    ? 'ยังไม่มีข้อมูลแพ้ยา'
-                    : c.allergies.isEmpty
-                        ? 'ไม่พบประวัติแพ้ยาในระบบ'
-                        : 'แพ้ยา ${c.allergies.join(', ')}',
+                c.allergies.isNotEmpty
+                    ? 'แพ้ยา ${c.allergies.join(', ')}'
+                    : c.blank
+                        ? 'ยังไม่มีข้อมูลแพ้ยา'
+                        : 'ไม่พบประวัติแพ้ยาในระบบ',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: _t(14.0,
-                    color: c != null && c.allergies.isNotEmpty ? _red : _ink3)),
+                style: _t(14.0, color: c.allergies.isNotEmpty ? _red : _ink3)),
             if (hits.length > 1) ...[
               const SizedBox(height: 18.0),
               Text('หน้าคล้ายอีก ${hits.length - 1} ราย แตะเพื่อเทียบ',

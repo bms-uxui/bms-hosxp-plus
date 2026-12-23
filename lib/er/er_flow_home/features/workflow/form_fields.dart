@@ -769,8 +769,11 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
         ]);
       case 'ยืนยันประวัติแพ้ยา':
         return card('ประวัติที่บันทึกไว้', [
-          row('แพ้ยา/อาหาร',
-              c.allergies.isEmpty ? 'ไม่มีประวัติแพ้' : c.allergies.join(', '),
+          row(
+              'แพ้ยา/อาหาร',
+              c.allergies.isEmpty
+                  ? c.none('ไม่มีประวัติแพ้')
+                  : c.allergies.join(', '),
               alert: c.allergies.isNotEmpty),
           if (c.underlying.isNotEmpty)
             row('โรคประจำตัว', c.underlying.join(', ')),

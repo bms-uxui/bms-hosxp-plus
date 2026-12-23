@@ -125,15 +125,19 @@ extension _FeaturesPatientSideBoardPart on _ErFlowHomeWidgetState {
           ),
       ]);
 
-  Widget _labsCard() => _detailBlock('ผลแล็บล่าสุด · ${_case.times.last} น.', [
-        if (_case.labs.isEmpty)
-          Text('ยังไม่มีผลแล็บ', style: _t(10.5, color: _ink3)),
-        if (_case.labs.isNotEmpty) ...[
-          _labHead(),
-          for (final l in _case.labs)
-            if (l.isNumeric) _labRow(_labTuple(l)),
-        ],
-      ]);
+  Widget _labsCard() => _detailBlock(
+          _case.times.isEmpty
+              ? 'ผลแล็บล่าสุด'
+              : 'ผลแล็บล่าสุด · ${_case.times.last} น.',
+          [
+            if (_case.labs.isEmpty)
+              Text('ยังไม่มีผลแล็บ', style: _t(10.5, color: _ink3)),
+            if (_case.labs.isNotEmpty) ...[
+              _labHead(),
+              for (final l in _case.labs)
+                if (l.isNumeric) _labRow(_labTuple(l)),
+            ],
+          ]);
 
   Widget _imagingCard() => _detailBlock('ภาพถ่ายทางรังสี', [
         if (_case.imaging.isEmpty)
@@ -434,7 +438,8 @@ extension _FeaturesPatientSideBoardPart on _ErFlowHomeWidgetState {
       ];
       value = switch (id) {
         'about' => '${p.name} · ${c.sex} ${c.ageText} · กรุ๊ป ${c.bloodGroup}',
-        'allergy' => c.allergies.isEmpty ? 'ไม่มี' : c.allergies.join(', '),
+        'allergy' =>
+          c.allergies.isEmpty ? c.none('ไม่มี') : c.allergies.join(', '),
         'problems' => c.dx.isEmpty ? 'ยังไม่มี' : c.dx.first.text,
         'meds' => c.meds.isEmpty
             ? 'ยังไม่ได้ให้ยา'
@@ -1018,7 +1023,7 @@ extension _FeaturesPatientSideBoardPart on _ErFlowHomeWidgetState {
     final list = _case.allergies;
     if (list.isEmpty) {
       return _detailBlock('แพ้ยา / แพ้อาหาร', [
-        Text('ไม่มีประวัติแพ้', style: _t(10.5, color: _ink3)),
+        Text(_case.none('ไม่มีประวัติแพ้'), style: _t(10.5, color: _ink3)),
       ]);
     }
     return Padding(
@@ -1110,6 +1115,10 @@ extension _FeaturesPatientSideBoardPart on _ErFlowHomeWidgetState {
   /// กราฟเส้นโค้งสัญญาณชีพ: ทุกจุดมีค่ากำกับ แตะหรือลากนิ้วบนกราฟเพื่อเลือกรอบ
   /// หัวการ์ดแสดงค่า + เวลาของรอบที่เลือก (ตั้งต้น = รอบล่าสุด)
   Widget _vitalBarsCard(ErVital v, {List<String>? times, bool bare = false}) {
+    if (v.series.isEmpty) {
+      return _detailBlock(
+          v.label, [Text('ยังไม่ได้วัด', style: _t(12.0, color: _ink3))]);
+    }
     final ts = times ?? _case.times;
     // สีเดียว (น้ำเงิน) ทุกกราฟ แดงเฉพาะค่าล่าสุดที่ผิดปกติ
     final acc = v.color == _red ? _vsHot : _blue;
@@ -1238,6 +1247,10 @@ extension _FeaturesPatientSideBoardPart on _ErFlowHomeWidgetState {
       LayoutBuilder(builder: (context, box) => _bedVsFolder(c, box.maxWidth));
 
   Widget _bedVsFolder(ErCase c, double maxW) {
+    if (c.times.isEmpty) {
+      return Center(
+          child: Text('ยังไม่ได้วัดสัญญาณชีพ', style: _t(13.0, color: _ink3)));
+    }
     final vs = _vitalsFor(c);
     final at = _bedVsAt.clamp(0, vs.length - 1);
     // PageView สร้างใหม่ (เปลี่ยนโครงการ์ด/หน้า) = เริ่มหน้าแรก · ดึงกลับไปค่าที่เลือกไว้ ให้แท็บกับเนื้อหาตรงกัน

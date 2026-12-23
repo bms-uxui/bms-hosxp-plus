@@ -1153,18 +1153,18 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
   void _triVsCommit(String hn) {
     const keys = ['hr', 'sbp', 'dbp', 'spo2', 'rr', 'bt'];
     if (keys.every((k) => _triVal(k) == null)) return;
-    final c = erCases[hn] == null ? null : erCaseOf(hn);
-    double v(String k, List<double>? old) =>
-        _triVal(k) ?? (old == null || old.isEmpty ? 0.0 : old.last);
+    final c = erCaseOf(hn);
+    double v(String k, List<double> old) =>
+        _triVal(k) ?? (old.isEmpty ? 0.0 : old.last);
     erVsAdd(
         hn,
         _qClock(_triVsAt ?? DateTime.now()),
-        v('hr', c?.hr),
-        v('sbp', c?.sbp),
-        v('dbp', c?.dbp),
-        v('spo2', c?.spo2),
-        v('rr', c?.rr),
-        v('bt', c?.bt));
+        v('hr', c.hr),
+        v('sbp', c.sbp),
+        v('dbp', c.dbp),
+        v('spo2', c.spo2),
+        v('rr', c.rr),
+        v('bt', c.bt));
   }
 
   void _triSend(int level) {
