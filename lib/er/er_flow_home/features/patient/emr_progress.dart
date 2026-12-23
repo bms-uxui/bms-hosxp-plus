@@ -272,7 +272,7 @@ extension _FeaturesPatientEmrProgressPart on _ErFlowHomeWidgetState {
         group(
             'แพ้ยา / อาหาร',
             c.allergies,
-            'ปฏิเสธการแพ้',
+            c.none('ปฏิเสธการแพ้'),
             true,
             c.allergies.isEmpty
                 ? null
@@ -286,7 +286,7 @@ extension _FeaturesPatientEmrProgressPart on _ErFlowHomeWidgetState {
         group(
             'โรคประจำตัว',
             c.underlying,
-            'ไม่มี',
+            c.none('ไม่มี'),
             false,
             c.underlying.isEmpty
                 ? null
@@ -558,13 +558,13 @@ extension _FeaturesPatientEmrProgressPart on _ErFlowHomeWidgetState {
           if (!_ptPhone)
             (
               'แพ้ยา / อาหาร',
-              allergic ? c.allergies.join(', ') : 'ปฏิเสธการแพ้',
+              allergic ? c.allergies.join(', ') : c.none('ปฏิเสธการแพ้'),
               allergic
             ),
           if (!_ptPhone)
             (
               'โรคประจำตัว',
-              c.underlying.isEmpty ? 'ไม่มี' : c.underlying.join(', '),
+              c.underlying.isEmpty ? c.none('ไม่มี') : c.underlying.join(', '),
               false
             ),
         ]
@@ -909,11 +909,11 @@ extension _FeaturesPatientEmrProgressPart on _ErFlowHomeWidgetState {
       ('HPI', 'HPI: ${c.hpi}'),
       (
         'ประวัติ',
-        'U/D: ${c.underlying.isEmpty ? 'ไม่มี' : c.underlying.join(', ')}\n'
-            'แพ้ยา/อาหาร: ${c.allergies.isEmpty ? 'ไม่มี' : c.allergies.join(', ')}'
+        'U/D: ${c.underlying.isEmpty ? c.none('ไม่มี') : c.underlying.join(', ')}\n'
+            'แพ้ยา/อาหาร: ${c.allergies.isEmpty ? c.none('ไม่มี') : c.allergies.join(', ')}'
       ),
       ('V/S ล่าสุด', _vsText()),
-      ('Lab ผิดปกติ', 'Lab: ${bad.isEmpty ? 'ปกติ' : bad.join(', ')}'),
+      ('Lab ผิดปกติ', 'Lab: ${bad.isEmpty ? c.none('ปกติ') : bad.join(', ')}'),
       if (crs.isNotEmpty)
         (
           'eGFR',

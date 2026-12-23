@@ -66,6 +66,16 @@ String? erLabReported(String hn, String test) {
 List<ErTable> erTablesFor(String hn, ErTab tab) {
   final c = erCaseOf(hn);
   final x = _extras[c.hn] ?? const _Extra();
+  final all = _tablesOf(c, x, tab);
+  // ผู้ป่วยใหม่: เหลือแต่หัวตาราง (ตารางมีค่าตั้งต้นจำลอง เช่น รูม่านตา น้ำหนัก) · สัญญาณชีพมีเฉพาะที่วัดจริง
+  if (!c.blank || tab == ErTab.vitals) return all;
+  return [
+    for (final t in all)
+      ErTable(title: t.title, columns: t.columns, rows: const [])
+  ];
+}
+
+List<ErTable> _tablesOf(ErCase c, _Extra x, ErTab tab) {
   return switch (tab) {
     ErTab.overview => _overview(c, x),
     ErTab.triage => [_triage(c, x)],
@@ -2125,8 +2135,11 @@ Set<String> erLabNew(ErCase c) {
 }
 
 /// จำนวนคำสั่งแพทย์ใหม่ที่ยังไม่ได้เปิดดู · mock จาก HN
-int erOrderNew(ErCase c) =>
-    c.hn == '670123469' ? 2 : int.parse(c.hn.substring(c.hn.length - 1)) % 3;
+int erOrderNew(ErCase c) => c.blank
+    ? 0
+    : c.hn == '670123469'
+        ? 2
+        : int.parse(c.hn.substring(c.hn.length - 1)) % 3;
 
 /// รูปบาดแผลหนึ่งรูป: ไฟล์ · วันเวลาที่ถ่าย/บันทึก · ผู้บันทึก · คำอธิบาย
 typedef ErWoundPhoto = ({

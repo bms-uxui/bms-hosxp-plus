@@ -55,8 +55,13 @@ extension _FeaturesPatientExamTabPart on _ErFlowHomeWidgetState {
       'ประวัติการทบทวนระบบและตรวจร่างกายทุกครั้ง',
       'exam',
       const [],
-      empty: rs.isEmpty,
-      emptyTitle: 'ยังไม่มีการตรวจร่างกาย',
+      // แท็บภาพถ่ายดูที่ภาพ ไม่ใช่จำนวนครั้งที่ตรวจ (ผู้ป่วยใหม่วาดภาพก่อนลงผลตรวจได้)
+      empty: rs.isEmpty && (_examMode != 2 || _peShotList.isEmpty),
+      emptyTitle: _examMode == 2
+          ? 'ยังไม่มีภาพตรวจร่างกาย'
+          : _examMode == 0
+              ? 'ยังไม่มีการทบทวนระบบ'
+              : 'ยังไม่มีการตรวจร่างกาย',
       emptySub:
           'บันทึกได้ที่เมนูตรวจร่างกายทางขวา\nผลแต่ละครั้งจะเทียบกันที่นี่',
       by: last?.by,
@@ -1061,7 +1066,12 @@ extension _FeaturesPatientExamTabPart on _ErFlowHomeWidgetState {
   // แถว = ระบบ · คอลัมน์ = ครั้งที่ตรวจ · คอลัมน์สุดท้าย = ครั้งนี้ (บันทึกต่อ)
   // แพทย์เปิดดูแล้วเทียบกับครั้งก่อน ๆ ได้ทันที แล้วพูดบันทึกครั้งใหม่ต่อจากตรงนี้
 
-  List<_ExamRound> get _rounds => _examMode == 0 ? _rosRounds : _peRounds;
+  // ผู้ป่วยใหม่ยังไม่เคยตรวจ = ไม่มีประวัติ (ตัวอย่างใช้กับเคสตัวอย่างเท่านั้น)
+  List<_ExamRound> get _rounds => erCaseOf(_caseP().hn).blank
+      ? const []
+      : _examMode == 0
+          ? _rosRounds
+          : _peRounds;
 
   /// การเปลี่ยนแปลงของระบบ key ในครั้งที่ i เทียบกับครั้งก่อนหน้า
   _Change _changeAt(List<_ExamRound> rs, int i, String key) {
@@ -1113,6 +1123,7 @@ extension _FeaturesPatientExamTabPart on _ErFlowHomeWidgetState {
 
   List<Widget> _examOverlays() {
     final rs = _examRounds;
+    if (rs.isEmpty) return const [];
     final at = (_examSel ?? rs.length - 1).clamp(0, rs.length - 1);
     final r = rs[at];
     final systems = _examMode == 0 ? _rosSystems : _peSystems;

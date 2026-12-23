@@ -115,6 +115,8 @@ class ErNote {
 
 class ErCase {
   const ErCase({
+    this.blank = false,
+    this.ageLabel,
     required this.hn,
     required this.age,
     required this.sex,
@@ -150,13 +152,24 @@ class ErCase {
     this.events = const [],
     this.disposition = '',
   });
-
   final String hn;
+
+  /// ผู้ป่วยใหม่ที่ยังไม่มีข้อมูลการรักษา: ค่าว่างแปลว่า "ยังไม่ทราบ" ไม่ใช่ "ไม่มี"
+  final bool blank;
+
+  /// ช่วงวัยที่รู้คร่าว ๆ (เด็ก ผู้ใหญ่ สูงอายุ) เมื่อยังไม่รู้อายุจริง
+  final String? ageLabel;
+
+  /// ข้อความเมื่อรายการว่าง: เคสใหม่ = ยังไม่มีข้อมูล (ห้ามบอกว่าไม่แพ้ยา/ไม่มีโรค)
+  String none(String s) => blank ? 'ยังไม่มีข้อมูล' : s;
+
+  /// ปี · เคสใหม่ที่ไม่รู้อายุ = 30 ใช้เลือกเกณฑ์ผู้ใหญ่เท่านั้น แสดงผลใช้ [ageText]
   final int age;
 
   /// อายุแบบ ปี เดือน วัน (รูปแบบที่ต้องใช้แสดงผลเสมอ)
   /// ข้อมูลจำลองมีแค่ปี · เดือนและวันคำนวณจาก HN ให้คงที่ต่อผู้ป่วย (รอวันเกิดจริง)
   String get ageText {
+    if (blank && ageLabel != null) return ageLabel!;
     final h = hn.codeUnits.fold<int>(0, (a, c) => (a * 31 + c) & 0x7fffffff);
     return '$age ปี ${h % 12} เดือน ${(h ~/ 12) % 28 + 1} วัน';
   }
@@ -210,7 +223,9 @@ class ErCase {
   /// สภาพผู้ป่วยออกจากห้อง ER (ตัวเลือกจริง 9 แบบ) ว่าง = ยังไม่ตัดสิน
   final String disposition;
 
-  String get bp => '${sbp.last.round()}/${dbp.last.round()}';
+  String get bp => sbp.isEmpty || dbp.isEmpty
+      ? '--'
+      : '${sbp.last.round()}/${dbp.last.round()}';
   String get gcsScore {
     final g = gcs;
     if (g == null) return '-';
@@ -1225,12 +1240,49 @@ void erVsAdd(String hn, String time, double hr, double sbp, double dbp,
         double spo2, double rr, double bt) =>
     erVsAdded.putIfAbsent(hn, () => []).add((time, hr, sbp, dbp, spo2, rr, bt));
 
-/// เคสของ HN นี้ ถ้าไม่มีให้เคสตั้งต้น (กันหน้าพัง) · รวมรอบ V/S ที่บันทึกเพิ่ม
+/// ผู้ป่วยที่รับเข้าระหว่างใช้งาน (ต่อ HN): เคสว่างพร้อมเท่าที่รู้ตอนรับ เช่น เพศ วัย แพ้ยา
+final Map<String, ErCase> erNewCases = {};
+
+/// เคสว่างของผู้ป่วยใหม่ · [age] null = ไม่รู้อายุจริง ใช้ [ageLabel] แสดงแทน
+ErCase erBlankCase(String hn,
+        {String? sex,
+        int? age,
+        String? ageLabel,
+        String cc = '',
+        List<String> allergies = const [],
+        List<String> underlying = const []}) =>
+    ErCase(
+      blank: true,
+      hn: hn,
+      age: age ?? switch (ageLabel) { 'เด็ก' => 10, 'สูงอายุ' => 65, _ => 30 },
+      ageLabel: age != null ? null : ageLabel ?? 'ไม่ทราบอายุ',
+      sex: sex ?? 'ไม่ทราบเพศ',
+      bloodGroup: '',
+      right: '',
+      arrival: '',
+      condition: '',
+      cc: cc,
+      consciousness: '',
+      allergies: allergies,
+      underlying: underlying,
+      times: const [],
+      hr: const [],
+      sbp: const [],
+      dbp: const [],
+      spo2: const [],
+      rr: const [],
+      bt: const [],
+    );
+
+/// เคสของ HN นี้ · ผู้ป่วยใหม่ = เคสว่าง (เดิมคืนเคสของคนแรก = เห็นอาการและยาของคนอื่น)
+/// รวมรอบ V/S ที่บันทึกเพิ่ม
 ErCase erCaseOf(String hn) {
-  final c = erCases[hn] ?? erCases.values.first;
+  final c = erCases[hn] ?? erNewCases[hn] ?? erBlankCase(hn);
   final add = erVsAdded[c.hn];
   if (add == null || add.isEmpty) return c;
   return ErCase(
+    blank: c.blank,
+    ageLabel: c.ageLabel,
     hn: c.hn,
     age: c.age,
     sex: c.sex,

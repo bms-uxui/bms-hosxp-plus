@@ -3216,7 +3216,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                 dimension: 36.0,
                 child: p != null
                     ? ClipOval(
-                        child: Image.asset(_faceUrl(p.hn),
+                        child: _facePic(p.hn,
                             fit: BoxFit.cover,
                             errorBuilder: (c, e, st) => const _McGIcon(
                                 Icons.person_rounded,
@@ -6503,7 +6503,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                     border: Border.all(color: Colors.white, width: 3.0),
                   ),
                   clipBehavior: Clip.antiAlias,
-                  child: Image.asset(_faceUrl(p.hn),
+                  child: _facePic(p.hn,
                       fit: BoxFit.cover,
                       errorBuilder: (c, e, st) => const Icon(
                           Icons.person_rounded,
@@ -7159,7 +7159,7 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
                             width: 36.0,
                             height: 36.0,
                             color: _panelSoft,
-                            child: Image.asset(_faceUrl(p.hn),
+                            child: _facePic(p.hn,
                                 fit: BoxFit.cover,
                                 errorBuilder: (c, e, st) => const Icon(
                                     Icons.person_rounded,
@@ -8083,8 +8083,8 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
         case 1:
           return Row(children: [
             ClipOval(
-              child: Image.asset(_faceUrl(p.hn),
-                  width: 30.0, height: 30.0, fit: BoxFit.cover),
+              child:
+                  _facePic(p.hn, width: 30.0, height: 30.0, fit: BoxFit.cover),
             ),
             const SizedBox(width: 10.0),
             Expanded(
@@ -8181,8 +8181,8 @@ extension _TabsOverviewOverviewTabPart on _ErFlowHomeWidgetState {
       // หุบ = ชื่อ/HN จางและถูกตัด เหลือรูป
       Widget who(_P p, bool f) => Row(children: [
             ClipOval(
-              child: Image.asset(_faceUrl(p.hn),
-                  width: 30.0, height: 30.0, fit: BoxFit.cover),
+              child:
+                  _facePic(p.hn, width: 30.0, height: 30.0, fit: BoxFit.cover),
             ),
             Expanded(
               child: ClipRect(

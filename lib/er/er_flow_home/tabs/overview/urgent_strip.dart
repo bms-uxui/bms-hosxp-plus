@@ -431,7 +431,7 @@ extension _TabsOverviewUrgentStripPart on _ErFlowHomeWidgetState {
                                         color: Colors.white, width: 3.0),
                                   ),
                                   child: ClipOval(
-                                    child: Image.asset(_faceUrl(p.hn),
+                                    child: _facePic(p.hn,
                                         fit: BoxFit.cover,
                                         errorBuilder: (c, e, st) => const Icon(
                                             Icons.person_rounded,

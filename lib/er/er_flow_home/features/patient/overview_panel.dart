@@ -729,6 +729,10 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
       // มือถือ: การ์ดหัวข้อ-ค่า อยู่ท้ายหน้า ใต้ extra (เช่น ข้อมูลการเข้ารับบริการใต้การ์ดวินิจฉัย)
       bool cardsLast = false,
       Map<String, Widget> custom = const {}}) {
+    // มือถือไม่มีแผงขวา เมนูอยู่ในปุ่มเพิ่มบันทึก: ตัดคำว่า "ทางขวา" ออก
+    if (_ptPhone) {
+      emptySub = emptySub?.replaceAll(RegExp(' ?ทางขวา'), '');
+    }
     // empty state: ไม่มีข้อมูล = ภาพประกอบหัวหน้าเป็นโทนเทากลางหน้า + ข้อความ
     // empty null = ดูเอง (การ์ดว่างหมด และไม่มี lead/extra) · หน้าที่เนื้อหาอยู่ใน lead/extra ส่ง empty เอง
     final isEmpty = empty ??
@@ -4789,7 +4793,9 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
             .transform(k);
     final items = [
       for (final l in const ['HR', 'BP', 'RR', 'BT', 'SpO₂'])
-        if (vs.where((v) => v.label == l).firstOrNull case final v?) v
+        if (vs.where((v) => v.label == l && v.series.isNotEmpty).firstOrNull
+            case final v?)
+          v
     ];
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -4901,13 +4907,16 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
             // แบบการ์ดคำสั่งแพทย์ (ภาพคลิปบอร์ดมุมขวาบน) 2026-10-20
             // หัวการ์ด: ชื่อ + เวลาวัดล่าสุด · ปุ่มวัดซ้ำข้างชื่อ · ภาพ hero มุมขวาบน
             // เว้นขวาให้ภาพ hero (140) ไม่ทับปุ่ม
-            _vsHeadRow(sub: 'วัดล่าสุด ${_clock(_case.times.last)}'),
+            _vsHeadRow(
+                sub: _case.times.isEmpty
+                    ? 'ยังไม่ได้วัด'
+                    : 'วัดล่าสุด ${_clock(_case.times.last)}'),
             const SizedBox(height: 14.0),
             // ค่าร่างกาย (น้ำหนัก ส่วนสูง BMI BSA) อยู่บน stat card
             _bodyRow(),
             const SizedBox(height: 14.0),
             // แผงแคบ: ขึ้นแถวใหม่แทนการบีบ (ช่องไม่แคบกว่า 112 กราฟอ่านออก)
-            _vsBento(vs),
+            if (_case.times.isNotEmpty) _vsBento(vs),
             // GCS + รูม่านตา ต่อจาก V/S (ย้ายมาจากแท็บการส่งตรวจ ER-9264)
             const SizedBox(height: 12.0),
             _neuroRow(),
@@ -5358,6 +5367,10 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
   }
 
   Widget _bodyRow() {
+    if (_case.blank) {
+      return Text('น้ำหนัก ส่วนสูง ยังไม่ได้วัด',
+          style: _t(13.0, color: _ink3));
+    }
     final b = erBody(_case);
     String n1(double x) =>
         x % 1 == 0 ? x.toStringAsFixed(0) : x.toStringAsFixed(1);

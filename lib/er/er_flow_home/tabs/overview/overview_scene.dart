@@ -657,7 +657,9 @@ extension _TabsOverviewOverviewScenePart on _ErFlowHomeWidgetState {
       double? width,
       int? count,
       bool strap = false,
-      double plateW = 100.0}) {
+      double plateW = 100.0,
+      // สีตัวหนังสือบนป้าย (null = สีระดับ) เช่น เลขป้ายอุบัติเหตุหมู่ = ดำ อ่านชัดทุกสี
+      Color? ink}) {
     // หน้าคัดกรอง: ยังไม่มีเคส _P ส่งระดับที่เลือกมาตรง ๆ
     final e = esi ?? p?.esi;
     double seg(double a, double b, [Curve c = Curves.linear]) =>
@@ -718,9 +720,10 @@ extension _TabsOverviewOverviewScenePart on _ErFlowHomeWidgetState {
                     Text(label ?? (e == null ? 'ยังไม่คัดกรอง' : e.en),
                         // ESI 3 (ส้ม) บนขาวได้ 2.8:1: เข้มขึ้นให้ผ่าน AA (≥ 4.5:1)
                         style: _t(11.0,
-                            color: e?.level == 3
-                                ? Color.lerp(color, Colors.black, 0.45)!
-                                : color,
+                            color: ink ??
+                                (e?.level == 3
+                                    ? Color.lerp(color, Colors.black, 0.45)!
+                                    : color),
                             weight: FontWeight.w700))),
               ),
             )),
@@ -1612,8 +1615,8 @@ extension _TabsOverviewOverviewScenePart on _ErFlowHomeWidgetState {
               border: Border.all(color: color, width: 1.5),
             ),
             child: ClipOval(
-              child: Image.asset(
-                _faceUrl(p.hn),
+              child: _facePic(
+                p.hn,
                 fit: BoxFit.cover,
                 errorBuilder: (c, e, st) => Container(
                   color: color.withValues(alpha: 0.12),

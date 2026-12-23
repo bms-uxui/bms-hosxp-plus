@@ -469,6 +469,16 @@ extension _FeaturesPatientVsDrawerPart on _ErFlowHomeWidgetState {
   /// บันทึกรอบใหม่ · ช่องที่เว้นว่างใช้ค่าล่าสุดเดิม · ปิดคำขอวัดซ้ำที่ค้าง
   void _saveVs() {
     final c = _case;
+    // ครั้งแรกของผู้ป่วยใหม่: ไม่มีค่าเดิมให้ใช้ ต้องกรอกครบ
+    if (c.times.isEmpty &&
+        const ['hr', 'sbp', 'dbp', 'spo2', 'rr', 'bt']
+            .any((k) => _vsNum(k) == null)) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('วัดครั้งแรก กรอกให้ครบทุกค่า',
+              style: _t(12.0, color: Colors.white))));
+      return;
+    }
     final now = DateTime.now();
     final hm =
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
@@ -502,6 +512,7 @@ extension _FeaturesPatientVsDrawerPart on _ErFlowHomeWidgetState {
     final c = _case;
     final filled = _vsFields.where((f) => _vsCtl(f.$1).text.isNotEmpty).length;
     String last(String k) => switch (k) {
+          _ when c.times.isEmpty => '--',
           'hr' => c.hr.last.round().toString(),
           'sbp' => c.sbp.last.round().toString(),
           'dbp' => c.dbp.last.round().toString(),
@@ -610,7 +621,10 @@ extension _FeaturesPatientVsDrawerPart on _ErFlowHomeWidgetState {
             color: _ink2,
           ),
         ]),
-        Text('ล่าสุด ${c.times.last} น. · เว้นว่าง = ใช้ค่าเดิม',
+        Text(
+            c.times.isEmpty
+                ? 'วัดครั้งแรก กรอกให้ครบทุกค่า'
+                : 'ล่าสุด ${c.times.last} น. · เว้นว่าง = ใช้ค่าเดิม',
             style: _t(10.0, color: _ink3)),
         const SizedBox(height: 12.0),
         _vsMicBar(),

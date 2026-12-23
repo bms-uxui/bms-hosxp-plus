@@ -34,8 +34,8 @@ extension _TabsPhasePatientListPart on _ErFlowHomeWidgetState {
             child: mci != null
                 ? _mciAvatar(mci.$1, mci.$2, 40.0)
                 : ClipOval(
-                    child: Image.asset(
-                      _faceUrl(p.hn),
+                    child: _facePic(
+                      p.hn,
                       fit: BoxFit.cover,
                       errorBuilder: (context, error, stack) => Container(
                         color: _panelSoft,

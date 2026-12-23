@@ -618,7 +618,7 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
       return 'แผล';
     }
     if (c.dx.any((d) => d.text.toLowerCase().contains(hit))) return 'DX';
-    final pe = _peRounds.isEmpty ? null : _peRounds.last;
+    final pe = c.blank || _peRounds.isEmpty ? null : _peRounds.last;
     if (pe != null &&
         pe.findings.values.any((f) =>
             f.$1 == _Finding.abnormal && f.$2.toLowerCase().contains(hit))) {

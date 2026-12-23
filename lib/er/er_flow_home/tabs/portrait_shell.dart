@@ -1504,7 +1504,7 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                     child: ClipOval(
                       child: ColoredBox(
                         color: _panelSoft,
-                        child: Image.asset(_faceUrl(p.hn),
+                        child: _facePic(p.hn,
                             fit: BoxFit.cover,
                             errorBuilder: (c, e, st) => const Icon(
                                 Icons.person_rounded,
@@ -4642,6 +4642,7 @@ $_csPickRule
                           _timelineOpen ||
                           _f9Open,
                       plots: plots,
+                      cc: c.cc,
                       dx: _ptDetSceneDx,
                       dy: -(top + barH),
                       spots: _hotspotsN,
@@ -4653,7 +4654,9 @@ $_csPickRule
               // FYI ล่างซ้ายของฉาก แนวเดียวกับจุดบอกลำดับ (ผู้ใช้ 2026-12-08)
               // ปุ่มชุดเดียวกับ FYI การ์ดสรุปบนแท็บเล็ต (วงขาวโปร่ง ไอคอน info)
               // แผ่นกรอกย่ออยู่ = หน้าผู้ป่วยใช้งานได้ตามปกติ (หัวเรื่อง/FYI แสดง)
-              if (!_loading &&
+              // ไม่มีจุดบนหุ่น = ไม่มีที่มาให้อธิบาย
+              if (plots.isNotEmpty &&
+                  !_loading &&
                   (!_speechOpen || _ptWfMini.value) &&
                   _procSitePick == null)
                 Positioned(
@@ -8001,7 +8004,8 @@ $_csPickRule
       _portrait &&
       // มือถือ: หน้ารายละเอียดผู้ป่วยก็เต็มจอ (แถบบนเว้นแถบสถานะเอง)
       (_ptPhone || !(_detail && _open != null)) &&
-      !_regOpen &&
+      // มือถือ: หน้ารับผู้ป่วยวาดหลังแถบสถานะเอง (หัวขาวต้องถึงขอบบนจอ)
+      (!_regOpen || (_ptPhone && _regQuick)) &&
       !_faceOpen;
 
   /// ระยะแถบสถานะที่แถบบนต้องเว้นเอง: SafeArea ด้านบนปิดอยู่ = padding จริง · เปิด = 0
@@ -8608,7 +8612,10 @@ $_csPickRule
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(p.name.split(' ').first,
+                  // ผู้บาดเจ็บอุบัติเหตุหมู่ = เลข MCI (คำแรกของชื่อมีแค่ "นาง" แยกคนไม่ได้)
+                  Text(
+                      RegExp(r'MCI-\d+').stringMatch(p.name) ??
+                          p.name.split(' ').first,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: _t(13.0, color: on ? _ink : _ink2)),
@@ -8644,7 +8651,7 @@ $_csPickRule
                 child: ClipOval(
                   child: ColoredBox(
                     color: _panelSoft,
-                    child: Image.asset(_faceUrl(p.hn),
+                    child: _facePic(p.hn,
                         fit: BoxFit.cover,
                         width: double.infinity,
                         height: double.infinity,
@@ -9480,10 +9487,41 @@ $_csPickRule
         ]),
       );
 
+  /// ค่าที่ยังไม่มีของผู้ป่วยใหม่: การ์ดขาวใบเดียว แถวละเรื่อง (ชื่อซ้าย สถานะขวา)
+  Widget _ptMissCard(List<(String, String)> rows, {List<Key?>? keys}) =>
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16.0),
+        decoration: BoxDecoration(
+          color: _panel,
+          borderRadius: BorderRadius.circular(16.0),
+        ),
+        child: Column(children: [
+          for (final (i, (label, state)) in rows.indexed) ...[
+            if (i > 0) Container(height: 0.5, color: const Color(0xFFDADCE0)),
+            SizedBox(
+              key: keys == null || i >= keys.length ? null : keys[i],
+              height: 48.0,
+              child: Row(children: [
+                Expanded(
+                    child: Text(label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _t(14.0, color: _inkTitle))),
+                const SizedBox(width: 12.0),
+                Text(state, style: _t(14.0, color: _ink3)),
+              ]),
+            ),
+          ],
+        ]),
+      );
+
   /// น้ำหนัก (หน้าปัด) | ส่วนสูง + BMI BSA แบบ bento (ชุดเดียวกับหน้าผู้ป่วย)
   /// ใช้ทั้งหน้าผู้ป่วยและหน้าการส่งตรวจมือถือ (ผู้ใช้ 2026-12-14 "พวกนี้ล่ะ")
   Widget _ptBodyBento() {
     final c = _case;
+    if (c.blank) {
+      return _ptMissCard(const [('น้ำหนักและส่วนสูง', 'ยังไม่ได้วัด')]);
+    }
     final b = erBody(c);
     // ค่าครั้งก่อน (visit ล่าสุดใน EMR) → ป้ายการเปลี่ยนแปลงมุมขวาบน แบบไทล์สัญญาณชีพ
     // ไม่มี visit ก่อน = ไม่มีป้าย (ไม่แต่งค่า)
@@ -10457,7 +10495,26 @@ $_csPickRule
     // [art] = ภาพประกอบมุมขวาล่างแบบไทล์สัญญาณชีพ (น้ำหนัก/ส่วนสูง = ภาพชุดเดียวกับการ์ดคัดกรอง _vsArtImg)
     // [artWhole] = ภาพตัวหนังสือ (BMI/BSA) ต้องเห็นครบทุกตัว: วางในการ์ด ไม่ล้นขอบ (ผู้ใช้ 2026-12-08)
     // น้ำหนัก/ส่วนสูงวัดพร้อมสัญญาณชีพรอบแรก (ค่าเดียวกับตารางคัดกรอง erBody)
-    final bodyAt = c.times.isEmpty ? '' : _clock(c.times.first);
+    final bodyAt = c.blank || c.times.isEmpty ? '' : _clock(c.times.first);
+    // ผู้ป่วยใหม่ยังไม่ได้วัดอะไรเลย: รวมเป็นการ์ดเดียว ไม่ใช่หัวข้อว่างเรียงกัน (ผู้ใช้ 2026-12-23)
+    if (c.blank && c.times.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 0.0),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('ผลวัดและการประเมิน', style: _t(14.0, color: _ink)),
+          const SizedBox(height: 8.0),
+          _ptMissCard([
+            const ('น้ำหนักและส่วนสูง', 'ยังไม่ได้วัด'),
+            const ('สัญญาณชีพ', 'ยังไม่ได้วัด'),
+            ..._ptNeuroMiss(c),
+          ], keys: [
+            _ptIdxKeys[1],
+            _ptIdxKeys[2]
+          ]),
+        ]),
+      );
+    }
     return Container(
       // ล่างไม่เว้น: ระยะถึงการ์ดถัดไป = ช่อง 10 ของรายการ เท่าระหว่างการ์ดอื่น (ผู้ใช้ 2026-12-08)
       padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 0.0),
@@ -10481,7 +10538,10 @@ $_csPickRule
         // เหลือหัวข้อย่อยแบบน้ำหนักและส่วนสูง · เวลาวัดล่าสุดชิดขวา
         Row(key: _ptIdxKeys[2], children: [
           Expanded(child: Text('สัญญาณชีพ', style: _t(14.0, color: _ink))),
-          Text('วัดล่าสุด ${_clock(c.times.last)}',
+          Text(
+              c.times.isEmpty
+                  ? 'ยังไม่ได้วัด'
+                  : 'วัดล่าสุด ${_clock(c.times.last)}',
               style: _t(12.0, color: _ink3)),
         ]),
         const SizedBox(height: 8.0),
@@ -10502,11 +10562,18 @@ $_csPickRule
   List<Widget> _ptVsGrid({bool first = false, int? at, Set<String>? only}) {
     final c = _case;
     final p = _caseP();
+    // ผู้ป่วยใหม่: ที่ยังไม่ประเมินเป็นแถวข้อความ ไม่ใช่การ์ดเปล่ามีขีด
+    final miss =
+        only == null && c.blank ? _ptNeuroMiss(c) : const <(String, String)>[];
+    bool lacks(String k) => miss.any((e) => e.$1 == k);
     // GCS + รูม่านตา แบบการ์ดสัญญาณชีพ (ผู้ใช้ 2026-12-09 เลือกข้อ 1) · GCS คู่กับอุณหภูมิ
     final neuro = _ptNeuroCards();
     final cards = <Widget>[
-      for (final (lb, v, lo, hi, _) in _ovVitalRanges(c).where(
-          (e) => e.$2.isNotEmpty && (only == null || only.contains(e.$1))))
+      for (final (lb, v, lo, hi, _) in _ovVitalRanges(c).where((e) =>
+          e.$2.isNotEmpty &&
+          // ผู้ป่วยใหม่ที่วัดไม่ครบทุกค่า: ค่าที่ไม่ได้วัดเก็บเป็น 0 ไม่ใช่ผลจริง
+          !(c.blank && e.$2.last <= 0.0) &&
+          (only == null || only.contains(e.$1))))
         _ptVsCard(
             p,
             c,
@@ -10521,7 +10588,7 @@ $_csPickRule
             hi,
             first: first,
             at: at),
-      if (only == null || only.contains('GCS')) neuro.$1,
+      if (only == null ? !lacks('GCS') : only.contains('GCS')) neuro.$1,
     ];
     Widget pair(Widget a, Widget? b) => SizedBox(
           height: 150.0,
@@ -10539,13 +10606,23 @@ $_csPickRule
         if (i > 0) const SizedBox(height: 8.0),
         pair(cards[i], i + 1 < cards.length ? cards[i + 1] : null),
       ],
-      if (only == null || only.contains('pupil')) ...[
+      if (only == null ? !lacks('รูม่านตา') : only.contains('pupil')) ...[
         if (cards.isNotEmpty) const SizedBox(height: 8.0),
         // รูม่านตาเต็มแถว (GCS ย้ายไปคู่กับอุณหภูมิ ผู้ใช้ 2026-12-09)
         SizedBox(height: 112.0, child: neuro.$2),
       ],
+      if (miss.isNotEmpty) ...[
+        if (cards.isNotEmpty) const SizedBox(height: 8.0),
+        _ptMissCard(miss),
+      ],
     ];
   }
+
+  /// GCS / รูม่านตา ที่ยังไม่ประเมินของผู้ป่วยใหม่
+  List<(String, String)> _ptNeuroMiss(ErCase c) => [
+        if (!RegExp(r'E\d').hasMatch(c.gcs ?? '')) ('GCS', 'ยังไม่ประเมิน'),
+        if (erPupilOf(c) == '-') ('รูม่านตา', 'ยังไม่ประเมิน'),
+      ];
 
   /// GCS + รูม่านตา ในรูปการ์ดเดียวกับสัญญาณชีพ (_ptVsCardFrame): ชื่อซ้าย ป้ายระดับขวาบน ค่าล่าง
   /// GCS: กลาง = แถบ E V M เทียบคะแนนเต็ม (4/5/6) · ระดับตาม GCS 13–15 เล็กน้อย 9–12 ปานกลาง ≤8 รุนแรง
@@ -11195,56 +11272,59 @@ $_csPickRule
           const SizedBox(height: 16.0),
         ],
         // อาการสำคัญ = การ์ดแบบหน้าผู้ป่วย: หัวข้อ + subtitle + ภาพประกอบเดิม (ใบบันทึก + หูฟัง) มุมขวาบน
-        Container(
-          padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 16.0),
-          decoration: BoxDecoration(
-            color: _panel,
-            borderRadius: BorderRadius.circular(16.0),
-            border: Border.all(color: const Color(0x1A000000), width: 0.5),
-          ),
-          child: Stack(clipBehavior: Clip.none, children: [
-            const Positioned(
-              top: -8.0,
-              right: -4.0,
-              width: 84.0,
-              height: 60.0,
-              child: IgnorePointer(
-                child: ShaderMask(
-                  blendMode: BlendMode.dstIn,
-                  shaderCallback: _ccArtFade,
-                  child: _CcArt(),
-                ),
-              ),
+        // ยังไม่บันทึก = ไม่มีการ์ดเปล่า (สไลด์บนบอกแล้วว่ายังไม่ได้บันทึก)
+        if (c.cc.trim().isNotEmpty) ...[
+          Container(
+            padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 16.0),
+            decoration: BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.circular(16.0),
+              border: Border.all(color: const Color(0x1A000000), width: 0.5),
             ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(right: 92.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('อาการสำคัญ',
-                          style: _t(16.0,
-                              color: _inkTitle, weight: FontWeight.w500)),
-                      const SizedBox(height: 2.0),
-                      Text('อาการที่พามาและประวัติปัจจุบัน',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style:
-                              _t(12.0, color: _ink2, weight: FontWeight.w500)),
-                    ],
+            child: Stack(clipBehavior: Clip.none, children: [
+              const Positioned(
+                top: -8.0,
+                right: -4.0,
+                width: 84.0,
+                height: 60.0,
+                child: IgnorePointer(
+                  child: ShaderMask(
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: _ccArtFade,
+                    child: _CcArt(),
                   ),
                 ),
-                const SizedBox(height: 14.0),
-                Text(c.cc,
-                    style: _t(14.5, color: _inkTitle, weight: FontWeight.w500)
-                        .copyWith(height: 1.55)),
-              ],
-            ),
-          ]),
-        ),
-        const SizedBox(height: 16.0),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 92.0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('อาการสำคัญ',
+                            style: _t(16.0,
+                                color: _inkTitle, weight: FontWeight.w500)),
+                        const SizedBox(height: 2.0),
+                        Text('อาการที่พามาและประวัติปัจจุบัน',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _t(12.0,
+                                color: _ink2, weight: FontWeight.w500)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14.0),
+                  Text(c.cc,
+                      style: _t(14.5, color: _inkTitle, weight: FontWeight.w500)
+                          .copyWith(height: 1.55)),
+                ],
+              ),
+            ]),
+          ),
+          const SizedBox(height: 16.0),
+        ],
         // คำสั่ง | Fast track = แฟ้มตัวเดียวกับการ์ดบนฉาก phase ของแท็บเล็ต (_sceneOrdersFolder)
         // subtitle = ชื่อแพทย์ผู้สั่ง / บันทึกแล้ว n จาก m จุด (ผู้ใช้ 2026-12-08 "ตรง tablet")
         if (_Phase.of(p.stage) != _Phase.triage) ...[
@@ -11394,8 +11474,14 @@ $_csPickRule
     return [
       ..._waitSlides(p),
       groups.isEmpty
-          ? const _WaitSlide('แพ้ยา / อาหาร', '', 'ไม่มีประวัติแพ้',
-              'ไม่มีบันทึกการแพ้ยาและอาหาร', glyph: Icons.medication_rounded)
+          ? _WaitSlide(
+              'แพ้ยา / อาหาร',
+              '',
+              c.none('ไม่มีประวัติแพ้'),
+              c.blank
+                  ? 'ถามผู้ป่วยหรือญาติก่อนให้ยา'
+                  : 'ไม่มีบันทึกการแพ้ยาและอาหาร',
+              glyph: Icons.medication_rounded)
           : _WaitSlide(
               'แพ้ยา / อาหาร',
               '',
@@ -11405,8 +11491,8 @@ $_csPickRule
               alert: true,
               glyph: Icons.medication_rounded),
       c.underlying.isEmpty
-          ? const _WaitSlide(
-              'โรคประจำตัว', '', 'ไม่มีโรคประจำตัว', 'ไม่มีบันทึกโรคประจำตัว',
+          ? _WaitSlide('โรคประจำตัว', '', c.none('ไม่มีโรคประจำตัว'),
+              c.blank ? 'ถามผู้ป่วยหรือญาติเพิ่ม' : 'ไม่มีบันทึกโรคประจำตัว',
               glyph: Icons.local_hospital_rounded)
           : _WaitSlide('โรคประจำตัว', '', c.underlying.first,
               c.underlying.skip(1).join('\n'),
@@ -12644,6 +12730,15 @@ class _PtSumBannerState extends State<_PtSumBanner> {
   }
 
   /// หนึ่งหน้า: การ์ดเริ่มต่ำลง 14 · ภาพประกอบมุมขวาบนล้นขอบบนการ์ด (top offset)
+  /// บรรทัดใหญ่ + บรรทัดรองของสไลด์ (วัดความสูงกับวาดใช้ตัวเดียวกัน)
+  /// สัญญาณชีพผิดปกติ: เน้นที่ค่า (บรรทัดแรกของรายละเอียด) · "ผิดปกติ n ค่า" ลงเป็นบรรทัดรอง (ผู้ใช้ 2026-12-04)
+  (String, String) _bigSub(_WaitSlide s) {
+    final lines = s.body.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    return s.tag == 'สัญญาณชีพ' && s.alert && lines.isNotEmpty
+        ? (lines.first, [s.title, ...lines.skip(1)].join('\n'))
+        : (s.title, s.body);
+  }
+
   Widget _page(_WaitSlide s) => Stack(clipBehavior: Clip.none, children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(4.0, 8.0, 4.0, 0.0),
@@ -12663,12 +12758,7 @@ class _PtSumBannerState extends State<_PtSumBanner> {
               borderRadius: BorderRadius.circular(18.0),
             ),
             child: Builder(builder: (context) {
-              // สัญญาณชีพ: เน้นที่ค่า (บรรทัดแรกของรายละเอียด) · "ผิดปกติ n ค่า" ลงเป็นบรรทัดรอง (ผู้ใช้ 2026-12-04)
-              final lines =
-                  s.body.split('\n').where((l) => l.trim().isNotEmpty).toList();
-              final vs = s.tag == 'สัญญาณชีพ' && lines.isNotEmpty;
-              final big = vs ? lines.first : s.title;
-              final sub = vs ? [s.title, ...lines.skip(1)].join('\n') : s.body;
+              final (big, sub) = _bigSub(s);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.start,
@@ -12723,15 +12813,16 @@ class _PtSumBannerState extends State<_PtSumBanner> {
 
         var bannerH = 0.0;
         for (final sl in widget.slides) {
+          final (big, sub) = _bigSub(sl);
           final h = 12.0 +
               hOf(sl.tag, _pt(12.5, weight: FontWeight.w500)) +
               4.0 +
-              hOf(sl.title, _pt(18.0, weight: FontWeight.w500)) +
-              (sl.body.isEmpty
+              hOf(big, _pt(18.0, weight: FontWeight.w500)) +
+              (sub.isEmpty
                   ? 0.0
                   : 4.0 +
                       hOf(
-                          sl.body,
+                          sub,
                           _pt(13.0, weight: FontWeight.w500)
                               .copyWith(height: 1.4))) +
               12.0;
@@ -12956,8 +13047,12 @@ class _PtPlotHero extends StatefulWidget {
       this.paused = false,
       required this.onRead,
       required this.onTap,
+      this.cc = '',
       this.dx = 0.0,
       this.dy = 0.0});
+
+  /// อาการสำคัญ: ใช้เป็นหัวเมื่อไม่มีจุดบนหุ่นให้ชี้
+  final String cc;
 
   /// ช่องฉากเลื่อนจากขอบซ้ายเท่านี้ (ตำแหน่งจุดจากฉาก + dx = ตำแหน่งในกรอบนี้)
   final double dx, dy;
@@ -12984,6 +13079,8 @@ class _PtPlotHeroState extends State<_PtPlotHero>
   @override
   void initState() {
     super.initState();
+    // สร้างไว้ก่อน: ผู้ป่วยที่ไม่มีจุดให้ชี้ไม่เคยเรียกใช้ แล้วจะไปสร้างตอน dispose = error
+    _prog.value = 0.0;
     // เริ่มซูมหลังฉากเข้าที่ (กล้องบินจากหน้าเตียงก่อน)
     _timer = Timer(const Duration(milliseconds: 900), () => _go(0));
   }
@@ -13059,7 +13156,34 @@ class _PtPlotHeroState extends State<_PtPlotHero>
   @override
   Widget build(BuildContext context) {
     final plots = widget.plots;
-    if (plots.isEmpty) return const SizedBox.shrink();
+    if (plots.isEmpty) {
+      // ไม่มีจุดบนหุ่น: บอกอาการสำคัญของคนนี้ หรือบอกว่ายังไม่ได้บันทึก (เดิมโล่งทั้งหัว · ผู้ใช้ 2026-12-23)
+      final cc = widget.cc.trim();
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16.0, 16.0, 0.0, 16.0),
+        child: FractionallySizedBox(
+          alignment: Alignment.topLeft,
+          widthFactor: 0.56,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _srcTag('CC'),
+              const SizedBox(height: 6.0),
+              Text(cc.isEmpty ? 'ยังไม่ได้บันทึก' : cc,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: _pt(22.0, color: _inkTitle).copyWith(height: 1.3)),
+              if (cc.isEmpty) ...[
+                const SizedBox(height: 4.0),
+                Text('เพิ่มได้ที่ปุ่มเพิ่มบันทึก',
+                    style: _pt(13.0, color: _ink2)),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
     final x = plots[_i.clamp(0, plots.length - 1)];
     return LayoutBuilder(builder: (context, box) {
       return Stack(clipBehavior: Clip.none, children: [
@@ -18112,4 +18236,34 @@ class _AiAvatarState extends State<_AiAvatar> {
       ]),
     );
   }
+}
+
+/// รูปหน้าผู้ป่วย · ผู้ป่วยที่ยังไม่รู้ว่าเป็นใคร (รอระบุตัวตน) = รูปเงาคน
+/// ไม่ใช่รูปสุ่มของคนอื่น (ผู้ใช้ 2026-12-23) · รู้ตัวแล้ว = รูปเดียวกับที่เห็นตอนค้นหา
+Widget _facePic(String hn,
+    {BoxFit? fit,
+    double? width,
+    double? height,
+    ImageErrorWidgetBuilder? errorBuilder}) {
+  if (erNewCases[hn]?.ageLabel != null) {
+    return SizedBox(
+      width: width,
+      height: height,
+      child: ColoredBox(
+        color: _panelSoft,
+        child: LayoutBuilder(
+          builder: (_, box) => Center(
+            child: Icon(Icons.person_rounded,
+                size: box.biggest.isFinite
+                    ? box.biggest.shortestSide * 0.66
+                    : 24.0,
+                color: _ink3),
+          ),
+        ),
+      ),
+    );
+  }
+  final known = _mciPeople.where((x) => x.hn == hn).firstOrNull?.photo;
+  return Image.asset(known ?? _faceUrl(hn),
+      fit: fit, width: width, height: height, errorBuilder: errorBuilder);
 }

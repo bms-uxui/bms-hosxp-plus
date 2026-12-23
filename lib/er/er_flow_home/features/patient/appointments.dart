@@ -325,6 +325,8 @@ DateTime _apptNextOpen(DateTime d, {String? clinic, String? dept}) {
 /// ตัวอย่างนัดของผู้ป่วย: นัดที่ผ่านมาแล้ว 1 รายการทุกคน
 /// นัดที่จะถึงมีเฉพาะบางเคส (HN เลขท้ายคี่) ให้เห็นทั้งกรณีมีนัดและยังไม่มีนัด
 List<_Appt> _apptSeed(String hn) {
+  // ผู้ป่วยใหม่ยังไม่มีนัด
+  if (erCaseOf(hn).blank) return [];
   final today = _dayOnly(DateTime.now());
   const copd = 'คลินิกปอดอุดกั้นเรื้อรัง (COPD)';
   final hasNext =

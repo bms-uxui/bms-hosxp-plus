@@ -618,12 +618,12 @@ extension _FeaturesPatientPatientHeaderPart on _ErFlowHomeWidgetState {
     final facts = [
       (
         'แพ้ยา / อาหาร',
-        c.allergies.isEmpty ? 'ไม่มี' : c.allergies.join(', '),
+        c.allergies.isEmpty ? c.none('ไม่มี') : c.allergies.join(', '),
         c.allergies.isNotEmpty
       ),
       (
         'โรคประจำตัว',
-        c.underlying.isEmpty ? 'ไม่มี' : c.underlying.join(', '),
+        c.underlying.isEmpty ? c.none('ไม่มี') : c.underlying.join(', '),
         false
       ),
       // GCS + รูม่านตา ย้ายไปการ์ดสัญญาณชีพในภาพรวม (ER-9264)
@@ -682,8 +682,7 @@ extension _FeaturesPatientPatientHeaderPart on _ErFlowHomeWidgetState {
         message: c.sex,
         child: Stack(clipBehavior: Clip.none, children: [
           ClipOval(
-            child: Image.asset(_faceUrl(p.hn),
-                width: 38.0, height: 38.0, fit: BoxFit.cover),
+            child: _facePic(p.hn, width: 38.0, height: 38.0, fit: BoxFit.cover),
           ),
           Positioned(
             right: -3.0,

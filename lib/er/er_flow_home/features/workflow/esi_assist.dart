@@ -20,6 +20,15 @@ extension _FeaturesWorkflowEsiAssistPart on _ErFlowHomeWidgetState {
       _esiAssess() {
     final c = _case;
     final p = _caseP();
+    // ยังไม่ได้วัดสัญญาณชีพ: ไม่เดาระดับให้ คงระดับที่ให้ไว้ตอนรับ
+    if (c.times.isEmpty) {
+      return (
+        level: p.esi?.level ?? 3,
+        why: [('ยังไม่ได้วัดสัญญาณชีพ', false)],
+        danger: const <String>[],
+        summary: 'ยังไม่มีข้อมูลพอให้ประเมิน วัดสัญญาณชีพก่อน'
+      );
+    }
     final hr = c.hr.last, sbp = c.sbp.last, spo2 = c.spo2.last;
     final rr = c.rr.last, bt = c.bt.last;
     final gcs = int.tryParse(c.gcsScore);
@@ -480,7 +489,9 @@ extension _TriagePhonePart on _ErFlowHomeWidgetState {
   /// ไม่อย่างนั้น = อาการจากซักประวัติที่บันทึกล่าสุดของเคส (ไม่มี = ว่าง)
   void _admFresh(String hn) {
     if (_admFor == hn) return;
-    _triReset(age: erCases[hn] == null ? null : erCaseOf(hn).age, vs: false);
+    // อายุที่เดาจากวัยของผู้ป่วยใหม่ไม่นับเป็นอายุจริง
+    final cs = erCaseOf(hn);
+    _triReset(age: cs.ageLabel == null ? cs.age : null, vs: false);
     _admFor = hn;
     if (_wfVsFor == hn) return;
     _wfVsFor = null;
@@ -504,20 +515,20 @@ extension _TriagePhonePart on _ErFlowHomeWidgetState {
   T _admWithVs<T>(T Function() f) {
     final hn = _caseP().hn;
     final mine = _wfVsFor == hn;
-    final c = erCases[hn] == null ? null : erCaseOf(hn);
-    double? v(String k, List<double>? old) {
+    final c = erCaseOf(hn); // ผู้ป่วยใหม่ที่วัดแล้วก็ใช้ค่าที่วัดของตัวเอง
+    double? v(String k, List<double> old) {
       final now = mine ? double.tryParse(_triCtl(k).text.trim()) : null;
       if (now != null) return now;
-      return old == null || old.isEmpty || old.last <= 0.0 ? null : old.last;
+      return old.isEmpty || old.last <= 0.0 ? null : old.last;
     }
 
     _triVsFrom = {
-      'sbp': v('sbp', c?.sbp),
-      'dbp': v('dbp', c?.dbp),
-      'hr': v('hr', c?.hr),
-      'rr': v('rr', c?.rr),
-      'spo2': v('spo2', c?.spo2),
-      'bt': v('bt', c?.bt),
+      'sbp': v('sbp', c.sbp),
+      'dbp': v('dbp', c.dbp),
+      'hr': v('hr', c.hr),
+      'rr': v('rr', c.rr),
+      'spo2': v('spo2', c.spo2),
+      'bt': v('bt', c.bt),
     };
     try {
       return f();
@@ -762,7 +773,7 @@ extension _TriagePhonePart on _ErFlowHomeWidgetState {
     final typed = _wfVsFor == hn &&
         ['sbp', 'hr', 'rr', 'spo2', 'bt']
             .any((k) => double.tryParse(_triCtl(k).text.trim()) != null);
-    final times = erCases[hn] == null ? const [] : erCaseOf(hn).times;
+    final times = erCaseOf(hn).times;
     final src = typed
         ? 'ใช้สัญญาณชีพที่กรอกในซักประวัติ'
         : times.isEmpty

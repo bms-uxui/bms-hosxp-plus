@@ -15924,6 +15924,8 @@ extension _SoFillPart on _ErFlowHomeWidgetState {
             'WBC > 12,000 หรือ < 4,000',
         };
       case 'ประวัติแพ้ยา แพ้อาหาร':
+        // ผู้ป่วยใหม่ยังไม่รู้ประวัติ: ไม่ติ๊ก "ไม่มี" ให้
+        if (c.blank && c.allergies.isEmpty) return const {};
         return {c.allergies.isEmpty ? 'ไม่มี' : 'มี'};
       case 'วินิจฉัยเป็น (Dx)':
         Set<String> got(String t) =>
@@ -17244,8 +17246,9 @@ extension _SoLinkPart on _ErFlowHomeWidgetState {
       'วินิจฉัยเป็น (Dx)' => c.dx.isEmpty
           ? null
           : '${c.dx.first.text}${c.dx.first.icd10 == null ? '' : ' (${c.dx.first.icd10})'}',
-      'ประวัติแพ้ยา แพ้อาหาร' =>
-        c.allergies.isEmpty ? 'ไม่มีประวัติแพ้' : c.allergies.join(', '),
+      'ประวัติแพ้ยา แพ้อาหาร' => c.allergies.isEmpty
+          ? (c.blank ? null : 'ไม่มีประวัติแพ้')
+          : c.allergies.join(', '),
       _ => null,
     };
   }
