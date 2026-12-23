@@ -6,6 +6,7 @@
 /// มือถือเปิดใน WebView ผ่าน HttpServer ในเครื่อง · เว็บใช้ iframe ([ErWebFrame])
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -447,8 +448,24 @@ if (window.ErFace) window.ErFace.postMessage('ready');
 ///
 /// กล้องมองเฉียงจากด้านขวา · ระดับเปลี่ยน = สายไล่สีและเด้งเล็กน้อย
 /// วาดเฉพาะช่วงที่กำลังเคลื่อนไหว (ไม่มีลูปค้าง) เพื่อไม่ให้หนักเครื่อง
+/// ข้อความและสีบนสายรัดแบบกำหนดเอง (อุบัติเหตุหมู่): หมายเลขป้าย · ชื่อสี · เพศ/วัย
+typedef ErBandTag = ({String color, String no, String name, String who});
+
 class ErEsiGauge3D extends StatefulWidget {
-  const ErEsiGauge3D({super.key, required this.level, this.pose});
+  const ErEsiGauge3D(
+      {super.key,
+      this.level = 3,
+      this.pose,
+      this.tagged = false,
+      this.band,
+      this.seq = 0});
+
+  /// true = ใช้สายรัดตาม [band] แทนระดับ ESI · [band] null = ข้อมือเปล่า (ยังไม่เลือกสี)
+  final bool tagged;
+  final ErBandTag? band;
+
+  /// เปลี่ยนเลข = คนถัดไป: แขนเดิมลงไป แขนใหม่ยกขึ้นมาข้อมือเปล่า
+  final int seq;
 
   /// 1–5 (1 = เร่งด่วนสุด)
   final int level;
@@ -499,6 +516,29 @@ class _ErEsiGauge3DState extends State<ErEsiGauge3D> {
     super.didUpdateWidget(old);
     if (old.level != widget.level) _push();
     if (old.pose != widget.pose) _pushPose();
+    if (!widget.tagged) return;
+    if (old.seq != widget.seq) {
+      _run('window.gNext()');
+      if (widget.band != null) _pushBand();
+    } else if (old.band != widget.band) {
+      _pushBand();
+    }
+  }
+
+  void _run(String js) {
+    if (!_ready) return;
+    if (_frame != null) {
+      _frame!.run(js);
+    } else {
+      _web?.runJavaScript(js);
+    }
+  }
+
+  void _pushBand() {
+    final b = widget.band;
+    _run(b == null
+        ? 'window.gBare()'
+        : 'window.gBand(${jsonEncode([b.color, b.no, b.name, b.who])})');
   }
 
   void _pushPose() {
@@ -516,6 +556,7 @@ class _ErEsiGauge3DState extends State<ErEsiGauge3D> {
   void _push() {
     if (!_ready) return;
     _pushPose();
+    if (widget.tagged) return _pushBand();
     final js = 'window.gSet(${widget.level})';
     if (_frame != null) {
       _frame!.run(js);
@@ -580,7 +621,7 @@ class _ErEsiGauge3DState extends State<ErEsiGauge3D> {
         _push();
       }))
       ..loadRequest(Uri.parse(
-          'http://127.0.0.1:${server.port}/index.html?v=${DateTime.now().millisecondsSinceEpoch}'));
+          'http://127.0.0.1:${server.port}/index.html?v=${DateTime.now().millisecondsSinceEpoch}${widget.tagged ? '&bare=1' : ''}'));
     setState(() => _web = controller);
   }
 
@@ -645,8 +686,10 @@ const scv = document.createElement('canvas'); scv.width = 2048; scv.height = 160
 const sctx = scv.getContext('2d');
 const stex = new THREE.CanvasTexture(scv); stex.encoding = THREE.sRGBEncoding; stex.minFilter = THREE.LinearFilter; stex.generateMipmaps = false;
 const HEAD = 0.30; // สัดส่วนความยาวส่วนหัว
+// สายแบบกำหนดเอง (อุบัติเหตุหมู่) [สี หมายเลขป้าย ชื่อสี เพศ/วัย] · bare = ข้อมือเปล่า ยังไม่มีสาย
+let tag = null, bare = new URLSearchParams(location.search).get('bare') === '1', introBusy = false, BH0 = 0;
 function label(level) {
-  const W = 2048, H = 160, col = '#' + HUE[level - 1].toString(16).padStart(6, '0');
+  const W = 2048, H = 160, col = tag ? tag[0] : '#' + HUE[level - 1].toString(16).padStart(6, '0');
   const c = sctx; c.clearRect(0, 0, W, H);
   const hx = W * HEAD;
   c.fillStyle = col;
@@ -662,12 +705,22 @@ function label(level) {
   // ช่องป้ายขาว: ระดับ ESI + บรรทัดข้อมูล
   const lx = 130, lw = hx - 170, ly = 14, lh = H - 28;
   c.fillStyle = '#ffffff'; c.beginPath(); c.moveTo(lx + 10, ly); c.arcTo(lx + lw, ly, lx + lw, ly + lh, 10); c.arcTo(lx + lw, ly + lh, lx, ly + lh, 10); c.arcTo(lx, ly + lh, lx, ly, 10); c.arcTo(lx, ly, lx + lw, ly, 10); c.fill();
-  c.fillStyle = col; c.font = 'bold 56px sans-serif'; c.textBaseline = 'middle';
-  c.fillText('ESI ' + level, lx + 18, ly + 38);
-  c.fillStyle = '#4A4F57'; c.font = '600 22px sans-serif';
-  c.fillText(EN[level - 1], lx + 190, ly + 40);
-  c.fillStyle = '#9AA0A6';
-  for (let k = 0; k < 3; k++) c.fillRect(lx + 18, ly + 78 + k * 18, lw - 36, 3);
+  c.textBaseline = 'middle';
+  if (tag) {
+    c.fillStyle = '#1E2430'; c.font = 'bold 74px sans-serif';
+    c.fillText(tag[1], lx + 18, ly + 46);
+    c.fillStyle = tag[0]; c.font = 'bold 42px sans-serif';
+    c.fillText(tag[2], lx + 18, ly + 104);
+    c.fillStyle = '#4A4F57'; c.font = '600 34px sans-serif';
+    c.fillText(tag[3], lx + 150, ly + 105);
+  } else {
+    c.fillStyle = col; c.font = 'bold 56px sans-serif';
+    c.fillText('ESI ' + level, lx + 18, ly + 38);
+    c.fillStyle = '#4A4F57'; c.font = '600 22px sans-serif';
+    c.fillText(EN[level - 1], lx + 190, ly + 40);
+    c.fillStyle = '#9AA0A6';
+    for (let k = 0; k < 3; k++) c.fillRect(lx + 18, ly + 78 + k * 18, lw - 36, 3);
+  }
   // รูตามหาง
   c.globalCompositeOperation = 'destination-out';
   for (let x = hx + 160; x < W - 120; x += 110) { c.beginPath(); c.arc(x, H / 2, 13, 0, Math.PI * 2); c.fill(); }
@@ -862,7 +915,8 @@ new THREE.GLTFLoader().load('arm.glb', function (g) {
 function intro() {
   if (band) band.visible = false;
   // เงาขอบสายบนผิวซ่อนไว้จนกว่าสายจะมา
-  const bh = uBH.value; uBH.value = 0.0;
+  if (uBH.value > 0) BH0 = uBH.value;
+  uBH.value = 0.0; introBusy = true;
   const t0 = performance.now(), D = 900;
   introG.position.y = -0.34; introG.rotation.z = 0.16;
   function f(now) {
@@ -873,13 +927,43 @@ function intro() {
     introG.rotation.z = 0.16 * (1 - Math.min(1, t * 1.15)) * (1 - Math.min(1, t * 1.15));
     draw();
     if (t < 1) { requestAnimationFrame(f); return; }
-    introG.position.y = 0; introG.rotation.z = 0;
-    if (band) band.visible = true;
-    uBH.value = bh;
-    putOn();
+    introG.position.y = 0; introG.rotation.z = 0; introBusy = false;
+    if (bare) { draw(); return; }
+    showBand();
   }
   requestAnimationFrame(f);
 }
+function showBand() {
+  if (band) band.visible = true;
+  uBH.value = BH0;
+  putOn();
+}
+// เลือกสี = สายพันรอบข้อมือ · แก้เพศ/วัย (สีเดิม) = เปลี่ยนแค่ข้อความ
+window.gBand = function (t) {
+  const same = tag && !bare && tag[0] === t[0] && tag[1] === t[1];
+  tag = t; bare = false; label(cur);
+  if (!ready || introBusy) return;
+  if (same && band && band.visible) draw(); else showBand();
+};
+window.gBare = function () {
+  bare = true;
+  if (!ready || introBusy) return;
+  if (band) band.visible = false;
+  uBH.value = 0.0; draw();
+};
+// คนถัดไป: แขนพร้อมสายลงไปใต้ขอบ แล้วแขนใหม่ยกขึ้นมาข้อมือเปล่า
+window.gNext = function () {
+  bare = true;
+  if (!ready) return;
+  introBusy = true;
+  const t0 = performance.now(), D = 340;
+  (function f(now) {
+    const t = Math.min(1, Math.max(0, (now - t0) / D));
+    introG.position.y = -0.36 * t * t; introG.rotation.z = -0.12 * t * t;
+    draw();
+    if (t < 1) requestAnimationFrame(f); else intro();
+  })(t0);
+};
 // ท่าแขน + กล้อง (ค่าเริ่มต้นจาก query · debugger ใน Flutter ส่ง window.bandPose มาแทน)
 const qsP = new URLSearchParams(location.search);
 const POSE = {

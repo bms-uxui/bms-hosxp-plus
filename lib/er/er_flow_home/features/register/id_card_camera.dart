@@ -194,179 +194,194 @@ class _IdCardCameraScreenState extends State<IdCardCameraScreen>
   @override
   Widget build(BuildContext context) {
     final t = widget.text;
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: LayoutBuilder(builder: (context, box) {
-        final size = box.biggest;
-        // แถบชัตเตอร์ทางขวา (แนวนอน) · กรอบบัตรอยู่กลางพื้นที่ที่เหลือ
-        const bar = 132.0;
-        final area = Rect.fromLTWH(0.0, 0.0, size.width - bar, size.height);
-        final face = widget.face;
-        final fw =
-            math.min(area.width * 0.74, (area.height - 190.0) * 290.0 / 184.0);
-        final oh = area.height - 240.0;
-        final frame = face
-            ? Rect.fromCenter(
-                center: area.center.translate(0.0, 10.0),
-                width: oh * 0.78,
-                height: oh)
-            : Rect.fromCenter(
-                center: area.center.translate(0.0, 10.0),
-                width: fw,
-                height: fw * 184.0 / 290.0);
-        return AnimatedBuilder(
-          animation: Listenable.merge([_aim, _flash]),
-          builder: (context, _) {
-            final tt = _sim && !_busy ? _aim.value : 0.7;
-            final p = IdCardPose.at(tt);
-            final fp = FacePose.at(tt);
-            final fit = _sim && ((face ? fp.fit : p.fit) || _busy);
-            return Stack(children: [
-              Positioned.fill(child: _preview(size)),
-              if (_sim && face)
-                Positioned.fill(child: FaceSim(pose: fp, frame: frame)),
-              if (_sim && !face)
-                Positioned.fromRect(
-                  rect: frame,
-                  child: Transform.translate(
-                    offset: Offset(p.dx * size.width, p.dy * size.height),
-                    child: IdCard3D(
-                        pose: p, face: widget.simCard, perspective: 0.0008),
-                  ),
-                ),
-              Positioned.fill(
-                child: CustomPaint(
-                    painter: IdCardFramePainter(
-                        frame: frame,
-                        fit: fit,
-                        snap: face ? fp.snap : p.snap,
-                        oval: face)),
-              ),
-              // คำแนะนำเหนือกรอบ
-              Positioned(
-                left: area.left,
-                width: area.width,
-                top: frame.top - 58.0,
-                child: Center(
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 18.0, vertical: 9.0),
-                    decoration: BoxDecoration(
-                      color: fit ? _ok : Colors.black.withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.circular(100.0),
+    // พื้นมืดทั้งจอ = แถบสถานะตัวขาว
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: LayoutBuilder(builder: (context, box) {
+          final size = box.biggest;
+          // แถบชัตเตอร์ทางขวา (แนวนอน) · กรอบบัตรอยู่กลางพื้นที่ที่เหลือ
+          // มือถือ (แนวตั้ง < 600): แถบชัตเตอร์ลงล่าง กรอบเต็มกว้าง
+          final phone = size.width < 600.0;
+          const bar = 132.0, foot = 190.0;
+          final area = phone
+              ? Rect.fromLTWH(0.0, 40.0, size.width, size.height - foot - 40.0)
+              : Rect.fromLTWH(0.0, 0.0, size.width - bar, size.height);
+          final face = widget.face;
+          final fw = math.min(area.width * (phone ? 0.86 : 0.74),
+              (area.height - 190.0) * 290.0 / 184.0);
+          final oh = phone
+              ? math.min(area.height - 220.0, size.width * 0.7 / 0.78)
+              : area.height - 240.0;
+          final frame = face
+              ? Rect.fromCenter(
+                  center: area.center.translate(0.0, 10.0),
+                  width: oh * 0.78,
+                  height: oh)
+              : Rect.fromCenter(
+                  center: area.center.translate(0.0, 10.0),
+                  width: fw,
+                  height: fw * 184.0 / 290.0);
+          return AnimatedBuilder(
+            animation: Listenable.merge([_aim, _flash]),
+            builder: (context, _) {
+              final tt = _sim && !_busy ? _aim.value : 0.7;
+              final p = IdCardPose.at(tt);
+              final fp = FacePose.at(tt);
+              final fit = _sim && ((face ? fp.fit : p.fit) || _busy);
+              return Stack(children: [
+                Positioned.fill(child: _preview(size)),
+                if (_sim && face)
+                  Positioned.fill(child: FaceSim(pose: fp, frame: frame)),
+                if (_sim && !face)
+                  Positioned.fromRect(
+                    rect: frame,
+                    child: Transform.translate(
+                      offset: Offset(p.dx * size.width, p.dy * size.height),
+                      child: IdCard3D(
+                          pose: p, face: widget.simCard, perspective: 0.0008),
                     ),
-                    child: Text(
-                        _looking
-                            ? 'กำลังเปิดกล้อง'
-                            : fit
-                                ? 'พอดีกรอบแล้ว กดปุ่มถ่ายได้เลย'
-                                : face
-                                    ? 'ให้ใบหน้าอยู่ในกรอบ'
-                                    : 'วางบัตรด้านหน้าให้พอดีกรอบ',
-                        style: t.copyWith(fontSize: 15.0, color: Colors.white)),
+                  ),
+                Positioned.fill(
+                  child: CustomPaint(
+                      painter: IdCardFramePainter(
+                          frame: frame,
+                          fit: fit,
+                          snap: face ? fp.snap : p.snap,
+                          oval: face)),
+                ),
+                // คำแนะนำเหนือกรอบ
+                Positioned(
+                  left: area.left,
+                  width: area.width,
+                  top: frame.top - 58.0,
+                  child: Center(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18.0, vertical: 9.0),
+                      decoration: BoxDecoration(
+                        color: fit ? _ok : Colors.black.withValues(alpha: 0.5),
+                        borderRadius: BorderRadius.circular(100.0),
+                      ),
+                      child: Text(
+                          _looking
+                              ? 'กำลังเปิดกล้อง'
+                              : fit
+                                  ? 'พอดีกรอบแล้ว กดปุ่มถ่ายได้เลย'
+                                  : face
+                                      ? 'ให้ใบหน้าอยู่ในกรอบ'
+                                      : 'วางบัตรด้านหน้าให้พอดีกรอบ',
+                          style:
+                              t.copyWith(fontSize: 15.0, color: Colors.white)),
+                    ),
                   ),
                 ),
-              ),
-              Positioned(
-                left: area.left,
-                width: area.width,
-                top: frame.bottom + 18.0,
-                child: Center(
-                  child: Text(
-                      face
-                          ? 'มองตรงที่กล้อง ถอดแมสก์และแว่นดำ'
-                          : 'เห็นเลขบัตรและรูปชัด ไม่มีแสงสะท้อน',
-                      style: t.copyWith(
-                          fontSize: 13.0,
-                          color: Colors.white.withValues(alpha: 0.75))),
+                Positioned(
+                  left: area.left,
+                  width: area.width,
+                  top: frame.bottom + 18.0,
+                  child: Center(
+                    child: Text(
+                        face
+                            ? 'มองตรงที่กล้อง ถอดแมสก์และแว่นดำ'
+                            : 'เห็นเลขบัตรและรูปชัด ไม่มีแสงสะท้อน',
+                        style: t.copyWith(
+                            fontSize: 13.0,
+                            color: Colors.white.withValues(alpha: 0.75))),
+                  ),
                 ),
-              ),
-              // ปิด (ซ้ายบน)
-              Positioned(
-                left: 20.0,
-                top: MediaQuery.paddingOf(context).top + 12.0,
-                child: _round(
-                    Icons.close_rounded, () => Navigator.of(context).pop(),
-                    tip: 'ปิดกล้อง'),
-              ),
-              // แถบขวา: ไฟฉาย · ชัตเตอร์
-              Positioned(
-                right: 0.0,
-                top: 0.0,
-                bottom: 0.0,
-                width: bar,
-                child: ColoredBox(
-                  color: Colors.black.withValues(alpha: 0.55),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (_cam != null)
-                        _round(
-                            _torch
-                                ? Icons.flash_on_rounded
-                                : Icons.flash_off_rounded,
-                            _toggleTorch,
-                            tip: 'ไฟฉาย',
-                            on: _torch)
-                      else
-                        const SizedBox(height: 48.0),
-                      const SizedBox(height: 36.0),
-                      Semantics(
-                        button: true,
-                        label: 'ถ่ายภาพ',
-                        child: GestureDetector(
-                          onTap: _shoot,
-                          child: AnimatedScale(
-                            duration: const Duration(milliseconds: 120),
-                            scale: _busy ? 0.9 : 1.0,
-                            child: Container(
-                              width: 78.0,
-                              height: 78.0,
-                              padding: const EdgeInsets.all(6.0),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border:
-                                    Border.all(color: Colors.white, width: 4.0),
-                              ),
-                              child: const DecoratedBox(
+                // ปิด (ซ้ายบน)
+                Positioned(
+                  left: 20.0,
+                  top: MediaQuery.paddingOf(context).top + 12.0,
+                  child: _round(
+                      Icons.close_rounded, () => Navigator.of(context).pop(),
+                      tip: 'ปิดกล้อง'),
+                ),
+                // แถบขวา: ไฟฉาย · ชัตเตอร์
+                Positioned(
+                  right: 0.0,
+                  left: phone ? 0.0 : null,
+                  top: phone ? null : 0.0,
+                  bottom: 0.0,
+                  width: phone ? null : bar,
+                  height: phone ? foot : null,
+                  child: ColoredBox(
+                    color: Colors.black.withValues(alpha: phone ? 0.0 : 0.55),
+                    child: Flex(
+                      direction: phone ? Axis.horizontal : Axis.vertical,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (_cam != null)
+                          _round(
+                              _torch
+                                  ? Icons.flash_on_rounded
+                                  : Icons.flash_off_rounded,
+                              _toggleTorch,
+                              tip: 'ไฟฉาย',
+                              on: _torch)
+                        else
+                          const SizedBox.square(dimension: 48.0),
+                        const SizedBox.square(dimension: 36.0),
+                        Semantics(
+                          button: true,
+                          label: 'ถ่ายภาพ',
+                          child: GestureDetector(
+                            onTap: _shoot,
+                            child: AnimatedScale(
+                              duration: const Duration(milliseconds: 120),
+                              scale: _busy ? 0.9 : 1.0,
+                              child: Container(
+                                width: 78.0,
+                                height: 78.0,
+                                padding: const EdgeInsets.all(6.0),
                                 decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    shape: BoxShape.circle),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                      color: Colors.white, width: 4.0),
+                                ),
+                                child: const DecoratedBox(
+                                  decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      shape: BoxShape.circle),
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 84.0),
-                    ],
-                  ),
-                ),
-              ),
-              if (_looking)
-                const Positioned.fill(
-                  child: Center(
-                    child: SizedBox(
-                      width: 28.0,
-                      height: 28.0,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2.5, color: Colors.white),
+                        // ให้ชัตเตอร์อยู่กึ่งกลาง (ไฟฉาย 48 + ระยะ 36 อีกข้าง)
+                        const SizedBox.square(dimension: 84.0),
+                      ],
                     ),
                   ),
                 ),
-              // วาบขาวตอนกดถ่าย
-              if (_flash.value > 0.0 && _flash.value < 1.0)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: ColoredBox(
-                        color: Colors.white
-                            .withValues(alpha: 0.85 * (1.0 - _flash.value))),
+                if (_looking)
+                  const Positioned.fill(
+                    child: Center(
+                      child: SizedBox(
+                        width: 28.0,
+                        height: 28.0,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2.5, color: Colors.white),
+                      ),
+                    ),
                   ),
-                ),
-            ]);
-          },
-        );
-      }),
+                // วาบขาวตอนกดถ่าย
+                if (_flash.value > 0.0 && _flash.value < 1.0)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: ColoredBox(
+                          color: Colors.white
+                              .withValues(alpha: 0.85 * (1.0 - _flash.value))),
+                    ),
+                  ),
+              ]);
+            },
+          );
+        }),
+      ),
     );
   }
 }

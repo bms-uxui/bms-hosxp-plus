@@ -81,7 +81,8 @@ extension _FeaturesRegisterFaceSearchPart on _ErFlowHomeWidgetState {
     final rnd = math.Random(seed);
     var pool = [
       for (final p in _patients)
-        if (!male || erCaseOf(p.hn).sex == 'ชาย') p
+        // ไม่มีเคส (เพิ่งส่งเข้าคิว ไม่ทราบชื่อ อุบัติเหตุหมู่) = ไม่มีรูปจริงให้เทียบ
+        if (erCases[p.hn] != null && (!male || erCaseOf(p.hn).sex == 'ชาย')) p
     ];
     if (pool.length < 3) pool = [..._patients];
     pool.shuffle(rnd);
