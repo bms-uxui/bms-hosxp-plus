@@ -5105,9 +5105,9 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       _qIntro = true;
       m.on = true;
       if (live >= 0) m.cur = live;
+      // มือถือ: เห็นรายการเหตุก่อนเสมอ แม้ยังไม่มีเหตุ (ผู้ใช้ 2026-12-23)
       m.step = 5;
-      // มือถือ: ยังไม่มีเหตุที่รับอยู่ = เริ่มเหตุใหม่เลย (ไม่ต้องผ่านหน้าแนะนำ)
-      if (_ptPhone && live < 0) _mciNewEvent();
+      if (_ptPhone) m.events.removeWhere((e) => e.blank);
     });
   }
 
@@ -5513,7 +5513,9 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       e
         ..active = false
         ..cases.clear();
-      m.on = false;
+      // มือถือ: ปิดเหตุแล้วกลับไปรายการเหตุ
+      m.on = _ptPhone;
+      if (_ptPhone) m.step = 5;
       // ระบุตัวตนครบแล้ว = ปิดกลุ่มนี้ไปเลย (การ์ดในแผงรายชื่อหายไป)
       if (e.waiting.isEmpty) m.events.remove(e);
       m.cur = math.max(0, math.min(m.cur, m.events.length - 1));
@@ -13580,9 +13582,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     final tabs = bare ||
         (_mci.on &&
             _mciDoneHns.isEmpty &&
-            (_mci.events.isEmpty ||
-                _mci.step == 5 ||
-                (_mci.step == 0 && !_mci.active)));
+            (_mci.events.isEmpty || _mci.step == 5));
     Widget scene(_PhStage st) => Column(children: [
           Container(
             decoration: BoxDecoration(
@@ -18106,6 +18106,7 @@ class _MciBustClip extends CustomClipper<Path> {
 
 /// หน้ามือถือที่ชื่อหน้าอยู่ในแถบบน (ที่เหลือให้การ์ด)
 const _phBarTitle = {
+  'mci-setup',
   'mci-tag',
   'mci-check',
   'mci-board',
@@ -21050,7 +21051,10 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
               // ยังไม่ตั้งชื่อ = ชื่อมีเวลาอยู่แล้ว ไม่บอกซ้ำ
               if (at.isNotEmpty && !_mciName(e).contains(at))
                 Text('เริ่มรับ $at', style: _t(13.0, color: _ink2)),
-              Text(_phMciCount(list.length, e.expected),
+              Text(
+                  e.active
+                      ? _phMciCount(list.length, e.expected)
+                      : 'รอระบุตัวตน ${e.waiting.length} ราย',
                   style: _t(13.0, color: _ink2)),
             ]),
           ),
@@ -21160,39 +21164,64 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
       _closeRegister();
     }
 
-    // กลับไปรายการเหตุที่ยังรับอยู่ (ไม่มีเหลือ = หน้าแรกของแท็บ)
+    // ปิดเหตุแล้วแต่ยังมีคนรอระบุตัวตน: ยังต้องกลับเข้าไปทำต่อได้
+    final closed = [
+      for (final e in m.events)
+        if (!e.active && e.visible) e
+    ];
+    // กลับไปรายการเหตุ = หน้าแรกของแท็บ
     void toList() => setState(() {
           m.events.removeWhere((e) => e.blank);
           m.cur = 0;
           m.step = 5;
-          if (live.isEmpty) _mciNewEvent();
         });
 
-    // เหตุการณ์ที่ยังรับอยู่: เลือกก่อนว่ามาจากเหตุไหน
+    // หน้าแรกของแท็บ = รายการเหตุเสมอ แม้ยังไม่มีเหตุ (ผู้ใช้ 2026-12-23 "ต้องเห็นรายการของเคส mci ก่อน")
     if (m.step == 5 || m.events.isEmpty) {
+      Widget head(String t) => Padding(
+            padding: const EdgeInsets.only(bottom: 4.0),
+            child: Text(t,
+                style: _t(15.0, color: _inkTitle, weight: FontWeight.w700)),
+          );
+      void open(_MciEvent e) => setState(() {
+            m.cur = m.events.indexOf(e);
+            // รับค้างอยู่ยังไม่ส่ง = กลับไปรับรายถัดไปต่อ · ไม่มีค้าง = หน้าเหตุการณ์
+            final pending = e.active && e.cases.isNotEmpty;
+            if (pending) _mciSlot = e.cases.length;
+            m.step = pending ? 1 : 3;
+          });
       return (
         id: 'mci',
         title: 'ลงทะเบียนอุบัติเหตุหมู่',
-        sub: 'เลือกเหตุการณ์ด้านล่าง หรือเปิดใหม่ถ้ายังไม่มี',
+        sub: live.isEmpty
+            ? 'เปิดเหตุการณ์ใหม่เมื่อได้รับแจ้งเหตุ'
+            : 'เลือกเหตุการณ์ด้านล่าง หรือเปิดใหม่ถ้ายังไม่มี',
         star: (box) => Center(child: _phMciHero(box)),
         sheet: Column(
             key: const ValueKey('mci-pick'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // บอกว่ารายการนี้คืออะไร (ผู้ใช้ 2026-12-23)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4.0),
-                child: Text('เหตุการณ์ที่กำลังรับอยู่',
-                    style: _t(15.0, color: _inkTitle, weight: FontWeight.w700)),
-              ),
+              head('เหตุการณ์ที่กำลังรับอยู่'),
+              if (live.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10.0),
+                  child:
+                      Text('ยังไม่มีเหตุการณ์', style: _t(15.0, color: _ink3)),
+                ),
               for (final (i, e) in live.indexed)
-                _phMciEventRow(e,
-                    first: i == 0,
-                    onTap: () => setState(() => m
-                      ..cur = m.events.indexOf(e)
-                      ..step = 3)),
+                _phMciEventRow(e, first: i == 0, onTap: () => open(e)),
+              if (closed.isNotEmpty) ...[
+                const SizedBox(height: 14.0),
+                head('ปิดเหตุแล้ว รอระบุตัวตน'),
+                for (final (i, e) in closed.indexed)
+                  _phMciEventRow(e, first: i == 0, onTap: () => open(e)),
+              ],
               const SizedBox(height: 16.0),
-              _phCta('เปิดเหตุการณ์ใหม่', () => setState(_mciNewEvent)),
+              // มีเหตุรับอยู่ = งานหลักคือเข้าเหตุนั้น ปุ่มเปิดใหม่เป็นทางเลือก
+              live.isEmpty
+                  ? _phCta('เปิดเหตุการณ์ใหม่', () => setState(_mciNewEvent))
+                  : _phGhost('เปิดเหตุการณ์ใหม่', () => setState(_mciNewEvent)),
             ]),
         back: leave,
       );
@@ -21266,9 +21295,9 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
             Expanded(child: child),
           ]);
       return (
-        id: 'mci',
-        // หัวข้ออยู่ในฉาก: ชิดซ้าย ภาพรถอยู่ขวาล้นขอบจอ (ผู้ใช้ 2026-12-23)
-        title: '',
+        id: 'mci-setup',
+        // หน้าย่อยของรายการเหตุ: ชื่อหน้าอยู่แถบบน · คำถามอยู่ในฉาก ชิดซ้าย ภาพรถขวาล้นขอบจอ (ผู้ใช้ 2026-12-23)
+        title: m.active ? 'ข้อมูลเหตุการณ์' : 'เหตุการณ์ใหม่',
         sub: '',
         star: (box) {
           // ท้ายภาพล้นขอบขวา · รถไม่ชนหัวข้อและตัวนับ
@@ -21280,14 +21309,14 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
           return Stack(clipBehavior: Clip.none, children: [
             Positioned(
               right: -w * 0.25,
-              top: 14.0,
+              top: 26.0,
               width: w,
               height: h,
               child: _mciArt(at: Alignment.center),
             ),
             Positioned(
               left: 16.0,
-              top: 0.0,
+              top: 18.0,
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -21360,8 +21389,8 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
               _phCta(m.active ? 'ถัดไป' : 'เริ่มรับผู้บาดเจ็บ',
                   m.active ? () => _mciGo(1) : _mciStart),
             ]),
-        // เหตุที่เปิดแล้ว: กลับ = รายการเหตุ (เดิมกลับไปหน้าติดสายรัด ซึ่งย้อนมาหน้านี้อีก วนออกไม่ได้)
-        back: live.isEmpty ? leave : toList,
+        // กลับ = รายการเหตุ (เดิมกลับไปหน้าติดสายรัด ซึ่งย้อนมาหน้านี้อีก วนออกไม่ได้)
+        back: toList,
       );
     }
 
@@ -21497,7 +21526,10 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
           children: [
             Row(children: [
               Expanded(
-                child: Text(_phMciCount(sent.length, m.expected),
+                child: Text(
+                    m.active
+                        ? _phMciCount(sent.length, m.expected)
+                        : 'ผู้บาดเจ็บ ${sent.length} ราย',
                     style: _t(16.0, color: _inkTitle, weight: FontWeight.w700)),
               ),
               ..._phMciDots(sent),
