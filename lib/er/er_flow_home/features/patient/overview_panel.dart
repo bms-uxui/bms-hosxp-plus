@@ -2882,7 +2882,18 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
       'ระดับความเจ็บปวด',
       'รูม่านตา (Pupils)'
     });
-    final esiRows = _clyTriRows({'ระดับความเร่งด่วน (ESI)', 'ผู้คัดกรอง'});
+    var esiRows = _clyTriRows({'ระดับความเร่งด่วน (ESI)', 'ผู้คัดกรอง'});
+    // ผู้ป่วยใหม่: ระดับที่ตัวผู้ป่วย + คนที่คัดแยกล่าสุดจริง (มีข้อมูลส่งตรวจแล้วเท่านั้น)
+    if (_case.blank && vsRows.isNotEmpty) {
+      final p = _caseP();
+      final log = _triLog[p.hn]?.lastOrNull;
+      esiRows = [
+        if (p.esi case final e?)
+          ('ระดับความเร่งด่วน (ESI)', 'ESI ${e.level} · ${e.label}', false),
+        if (log != null)
+          ('พยาบาลคัดกรอง / เวลา', '${log.$6} · ${_qClock(log.$1)} น.', false),
+      ];
+    }
     String val(List<(String, String, bool)> rows, String k) =>
         rows.where((r) => r.$1.startsWith(k)).firstOrNull?.$2 ?? '-';
     // มือถือ: ทุกค่าเป็น widget ชุดเดียวกับหน้าผู้ป่วย (ผู้ใช้ 2026-12-14 "ทำเป็น widget สิ" · "พวกนี้ล่ะ")
@@ -5185,7 +5196,8 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
     final mo = m == null ? null : int.parse(m.group(3)!);
     final total = m == null ? null : e! + v! + mo!;
     final pupil = erPupilOf(_case);
-    final pupilBad = pupil.contains('ช้า');
+    final pupilBad = erPupilState(_case)?.$2 ?? false;
+    final (pr, pl) = erPupilSides(_case);
     // แบบการ์ด V/S: พื้นขาวขอบบาง (ผิดปกติ = แดงทึบ ตัวขาว) · ภาพประกอบชิดขวา
     // bg = ภาพเต็มการ์ด (ชิดขวา เต็มความสูง) จางเข้าพื้นการ์ดทางซ้ายใต้ข้อความ
     Widget tile(String label, String value, String sub, bool bad, Widget art,
@@ -5297,11 +5309,10 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
                 scale: 1.1,
                 alignment: const Alignment(0.0, -0.24),
                 child: Image.asset(
-                    'assets/images/er_pupil_${_case.sex == 'หญิง' ? 'f' : 'm'}${mm.round().clamp(1, 8)}.png',
+                    'assets/images/er_pupil_${_sexOf(_case.hn) == 'หญิง' ? 'f' : 'm'}${mm.round().clamp(1, 8)}.png',
                     fit: BoxFit.cover,
                     alignment: Alignment.topCenter,
                     errorBuilder: (_, __, ___) => const SizedBox.shrink()))));
-    final size = pupil.split(' · ').first;
     // GCS: แถบคะแนนชุดเดียวกับหน้าประเมิน GCS (คะแนนใหญ่ /15 · E V M · ระดับ + แถบ 3–15)
     // 2 ช่องต่อแถว: GCS (แถบคะแนน) | รูม่านตา · สูงเท่ากัน
     // GCS แบบเดียวกับช่องรูม่านตา: ชื่อ · คะแนนใหญ่ /15 · E V M · ระดับ + แถบ 3–15 ชิดขวา
@@ -5341,8 +5352,12 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
     final pupilTile = Row(children: [
       tile(
           'รูม่านตา',
-          pupil == '-' ? '-' : 'R ${size.replaceAll(' mm', '')}  L $size',
-          pupil == '-' ? 'ยังไม่ประเมิน' : pupil.split(' · ').skip(1).join(' '),
+          pupil == '-' ? '-' : 'R $pr  L $pl mm',
+          pupil == '-'
+              ? 'ยังไม่ประเมิน'
+              : _case.blank
+                  ? erPupilState(_case)?.$1 ?? ''
+                  : pupil.split(' · ').skip(1).join(' '),
           pupilBad,
           const SizedBox.shrink(),
           bg: pupilBg),
@@ -5367,21 +5382,27 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
   }
 
   Widget _bodyRow() {
-    if (_case.blank) {
-      return Text('น้ำหนัก ส่วนสูง ยังไม่ได้วัด',
+    if (!erBodyKnown(_case)) {
+      final kg = _case.added?.kg, cm = _case.added?.cm;
+      return Text(
+          kg != null
+              ? 'น้ำหนัก $kg kg ส่วนสูงยังไม่ได้วัด'
+              : cm != null
+                  ? 'ส่วนสูง ${cm.toStringAsFixed(0)} cm น้ำหนักยังไม่ได้วัด'
+                  : 'น้ำหนัก ส่วนสูง ยังไม่ได้วัด',
           style: _t(13.0, color: _ink3));
     }
     final b = erBody(_case);
     String n1(double x) =>
         x % 1 == 0 ? x.toStringAsFixed(0) : x.toStringAsFixed(1);
-    final bt = _case.bt.last;
+    final bt = _case.bt.lastOrNull;
     // ค่าผิดปกติเป็นแดง: BT นอก 36.0–37.5 °C · BMI นอก 18.5–24.9 (WHO)
     // น้ำหนัก / ส่วนสูง / BSA ไม่มีช่วงปกติตายตัว
     final items = [
       ('น้ำหนัก', n1(b.kg), 'kg', false),
       ('ส่วนสูง', '${b.cm}', 'cm', false),
       // อุณหภูมิล่าสุด ต่อจากส่วนสูง (แถวนี้ต้องคงเดิม ผู้ใช้ยืนยัน 2026-10-14)
-      ('BT', n1(bt), '°C', bt < 36.0 || bt > 37.5),
+      if (bt != null && bt > 0.0) ('BT', n1(bt), '°C', bt < 36.0 || bt > 37.5),
       ('BMI', b.bmi.toStringAsFixed(1), 'kg/m²', b.bmi < 18.5 || b.bmi >= 25.0),
       ('BSA', b.bsa.toStringAsFixed(2), 'm²', false),
     ];

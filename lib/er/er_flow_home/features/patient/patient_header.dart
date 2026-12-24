@@ -684,28 +684,30 @@ extension _FeaturesPatientPatientHeaderPart on _ErFlowHomeWidgetState {
           ClipOval(
             child: _facePic(p.hn, width: 38.0, height: 38.0, fit: BoxFit.cover),
           ),
-          Positioned(
-            right: -3.0,
-            bottom: -3.0,
-            child: Container(
-              width: 17.0,
-              height: 17.0,
-              decoration: BoxDecoration(
-                // เพศ (ผู้ใช้ 2026-12-18): วงขาว ไอคอนสี หญิง = ชมพู · ชาย = ฟ้า
-                color: Colors.white,
-                shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+          if (_sexOf(c.hn).isNotEmpty)
+            Positioned(
+              right: -3.0,
+              bottom: -3.0,
+              child: Container(
+                width: 17.0,
+                height: 17.0,
+                decoration: BoxDecoration(
+                  // เพศ (ผู้ใช้ 2026-12-18): วงขาว ไอคอนสี หญิง = ชมพู · ชาย = ฟ้า
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  border:
+                      Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+                ),
+                child: Icon(
+                    _sexOf(c.hn) == 'หญิง'
+                        ? Icons.female_rounded
+                        : Icons.male_rounded,
+                    size: 11.0,
+                    color: _sexOf(c.hn) == 'หญิง'
+                        ? const Color(0xFFE8559A)
+                        : const Color(0xFF3B8DF0)),
               ),
-              child: Icon(
-                  c.sex.contains('หญิง')
-                      ? Icons.female_rounded
-                      : Icons.male_rounded,
-                  size: 11.0,
-                  color: c.sex.contains('หญิง')
-                      ? const Color(0xFFE8559A)
-                      : const Color(0xFF3B8DF0)),
             ),
-          ),
         ]),
       ),
       const SizedBox(width: 10.0),

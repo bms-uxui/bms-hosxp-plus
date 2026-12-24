@@ -1148,9 +1148,82 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
     return (null, const []);
   }
 
+  /// เก็บค่าที่ไม่ใช่สัญญาณชีพลงเคสของผู้ป่วยใหม่ หน้าผู้ป่วยเห็นทันที (2026-12-24)
+  /// ช่องกรอกใช้ร่วมกันทุกเคส: เก็บเฉพาะกลุ่มที่ฟอร์มที่กำลังบันทึกเป็นเจ้าของ
+  /// [body] น้ำหนัก ส่วนสูง · [neuro] ความรู้สึกตัว GCS รูม่านตา ความปวด · [cc] อาการสำคัญ
+  /// ช่องว่าง = ไม่ทับค่าเดิม
+  void _triInfoCommit(String hn,
+      {bool body = false, bool neuro = false, bool cc = false}) {
+    if (!erCaseOf(hn).blank) return;
+    final a = ErAdded();
+    final old = erAdded[hn];
+    a
+      ..cc = old?.cc
+      ..gcs = old?.gcs
+      ..loc = old?.loc
+      ..kg = old?.kg
+      ..cm = old?.cm
+      ..pain = old?.pain
+      ..pupilR = old?.pupilR
+      ..pupilL = old?.pupilL
+      ..bodyAt = old?.bodyAt;
+    var any = false;
+    if (body) {
+      final kg = _triVal('wt'), cm = _triVal('ht');
+      if (kg != null && kg > 0.0) a.kg = kg;
+      if (cm != null && cm > 0.0) a.cm = cm;
+      if (kg != null || cm != null) {
+        a.bodyAt = _qClock(_triVsAt ?? DateTime.now());
+        any = true;
+      }
+    }
+    if (neuro) {
+      // ประเมินไม่ครบ E V M หรือตาบวมปิด (C) = ไม่มีคะแนนรวม ไม่เดาแทน
+      int? sc(String? x) => x == null || x.startsWith('C')
+          ? null
+          : int.tryParse(x.substring(1, 2));
+      if (sc(_triE) != null && sc(_triV) != null && sc(_triM) != null) {
+        a.gcs = '$_triE $_triV $_triM';
+        any = true;
+      }
+      if (_triLoc case final l?) {
+        a.loc = l;
+        any = true;
+      }
+      if (_triPain case final p?) {
+        a.pain = p;
+        any = true;
+      }
+      (double?, String?)? eye(String k) {
+        final mm = double.tryParse(_triPupil[k] ?? ''), re = _triPupil['${k}r'];
+        return mm == null && re == null ? null : (mm, re);
+      }
+
+      if (eye('R') case final r?) {
+        a.pupilR = r;
+        any = true;
+      }
+      if (eye('L') case final l?) {
+        a.pupilL = l;
+        any = true;
+      }
+    }
+    if (cc) {
+      final t = [..._qCc, _regCtl('cc').text.trim()]
+          .where((x) => x.isNotEmpty)
+          .join(', ');
+      if (t.isNotEmpty) {
+        a.cc = t;
+        any = true;
+      }
+    }
+    if (any) erAdded[hn] = a;
+  }
+
   /// ส่งค่า V/S ที่กรอกตอนคัดกรองไปเป็นรอบล่าสุดของผู้ป่วย (หน้าผู้ป่วยเห็นทันที)
   /// ค่าที่ไม่ได้วัด ใช้ค่าล่าสุดเดิมของเคส · ไม่กรอกเลย = ไม่เพิ่มรอบ
   void _triVsCommit(String hn) {
+    _triInfoCommit(hn, body: true);
     const keys = ['hr', 'sbp', 'dbp', 'spo2', 'rr', 'bt'];
     if (keys.every((k) => _triVal(k) == null)) return;
     final c = erCaseOf(hn);
@@ -1170,6 +1243,7 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
   void _triSend(int level) {
     final p = _triP!;
     _triVsCommit(p.hn);
+    _triInfoCommit(p.hn, neuro: true);
     final i = _patients.indexWhere((x) => x.hn == p.hn);
     final cc = _regSent[p.hn]?.$2 ?? const [];
     _triLogAdd(p.hn, p.esi?.level, level, _triAdvise().$2.join(', '));

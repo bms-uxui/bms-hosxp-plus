@@ -750,7 +750,12 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
             (src == 'DX' ? dx?.text.split('(').first.trim() : null) ??
             cc ??
             _clyLabelText(t),
-        sub: src == 'CC' ? c.cc : t.th,
+        // หัวข้อเป็นข้อความเดียวกับอาการสำคัญทั้งประโยค = ไม่พูดซ้ำ
+        sub: src != 'CC'
+            ? t.th
+            : _ptClause(c.cc, t.hit)?.trim() == c.cc.trim()
+                ? ''
+                : c.cc,
         code: t.code,
         focus: _ptFocusOf(t),
         open: () => _openSymPane(t),
@@ -1574,6 +1579,7 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
         ];
     // มีแค่เตียงกับเวลา = แยกเป็นไทล์ใต้การ์ด (_ptFewTiles)
     final few = statsOf == null && _ptFewStats(p, c);
+    final sex = _sexOf(c.hn);
     // แถวข้อมูลสำคัญแบบรายการ (ภาพอ้างอิง ผู้ใช้ 2026-12-08): ไอคอน · ชื่อ · จำนวน · ›
     return Padding(
       padding: const EdgeInsets.only(bottom: 16.0),
@@ -1612,30 +1618,31 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                       ),
                     ),
                   ),
-                  // เพศห้อยมุมขวาล่างของรูป (ผู้ใช้ 2026-12-08) วงกรมท่าขอบขาว ♀/♂
-                  Positioned(
-                    right: -4.0,
-                    bottom: -2.0,
-                    child: Container(
-                      width: 28.0,
-                      height: 28.0,
-                      decoration: BoxDecoration(
-                        // เพศ (ผู้ใช้ 2026-12-18): วงขาว ไอคอนสี หญิง = ชมพู · ชาย = ฟ้า
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                            color: const Color(0xFFDADCE0), width: 0.5),
+                  // เพศห้อยมุมขวาล่างของรูป (ผู้ใช้ 2026-12-08) วงกรมท่าขอบขาว ♀/♂ · ไม่รู้ = ไม่มีป้าย
+                  if (sex.isNotEmpty)
+                    Positioned(
+                      right: -4.0,
+                      bottom: -2.0,
+                      child: Container(
+                        width: 28.0,
+                        height: 28.0,
+                        decoration: BoxDecoration(
+                          // เพศ (ผู้ใช้ 2026-12-18): วงขาว ไอคอนสี หญิง = ชมพู · ชาย = ฟ้า
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                              color: const Color(0xFFDADCE0), width: 0.5),
+                        ),
+                        child: Icon(
+                            sex == 'หญิง'
+                                ? Icons.female_rounded
+                                : Icons.male_rounded,
+                            size: 18.0,
+                            color: sex == 'หญิง'
+                                ? const Color(0xFFE8559A)
+                                : const Color(0xFF3B8DF0)),
                       ),
-                      child: Icon(
-                          c.sex.contains('หญิง')
-                              ? Icons.female_rounded
-                              : Icons.male_rounded,
-                          size: 18.0,
-                          color: c.sex.contains('หญิง')
-                              ? const Color(0xFFE8559A)
-                              : const Color(0xFF3B8DF0)),
                     ),
-                  ),
                 ]),
           ),
           const SizedBox(width: 16.0),
@@ -9726,11 +9733,31 @@ $_csPickRule
   /// ใช้ทั้งหน้าผู้ป่วยและหน้าการส่งตรวจมือถือ (ผู้ใช้ 2026-12-14 "พวกนี้ล่ะ")
   Widget _ptBodyBento() {
     final c = _case;
-    if (c.blank) {
-      return _ptWaitCard(sub: 'รอพยาบาลวัด', items: const [
-        ('น้ำหนัก', 'er_vs_ic_wt'),
-        ('ส่วนสูง', 'er_vs_ic_ht'),
-      ]);
+    if (!erBodyKnown(c)) {
+      final kg = c.added?.kg, cm = c.added?.cm;
+      if (kg == null && cm == null) {
+        return _ptWaitCard(sub: 'รอพยาบาลวัด', items: const [
+          ('น้ำหนัก', 'er_vs_ic_wt'),
+          ('ส่วนสูง', 'er_vs_ic_ht'),
+        ]);
+      }
+      // วัดมาค่าเดียว: ค่าที่มี + ค่าที่ยังรอ (BMI BSA ต้องมีครบสองค่า)
+      String f(double v) =>
+          v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(1);
+      Widget t(String lb, double? v, String unit) => Expanded(
+          child: _ptTile(
+              lb, v == null ? 'รอวัด' : f(v), v == null ? '' : unit, '', false,
+              w: null,
+              h: null,
+              pad: const EdgeInsets.fromLTRB(16.0, 12.0, 12.0, 12.0)));
+      return SizedBox(
+        height: 76.0,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          t('น้ำหนัก', kg, 'kg'),
+          const SizedBox(width: _ptTileGap),
+          t('ส่วนสูง', cm, 'cm'),
+        ]),
+      );
     }
     final b = erBody(c);
     // ค่าครั้งก่อน (visit ล่าสุดใน EMR) → ป้ายการเปลี่ยนแปลงมุมขวาบน แบบไทล์สัญญาณชีพ
@@ -10709,9 +10736,17 @@ $_csPickRule
     // [art] = ภาพประกอบมุมขวาล่างแบบไทล์สัญญาณชีพ (น้ำหนัก/ส่วนสูง = ภาพชุดเดียวกับการ์ดคัดกรอง _vsArtImg)
     // [artWhole] = ภาพตัวหนังสือ (BMI/BSA) ต้องเห็นครบทุกตัว: วางในการ์ด ไม่ล้นขอบ (ผู้ใช้ 2026-12-08)
     // น้ำหนัก/ส่วนสูงวัดพร้อมสัญญาณชีพรอบแรก (ค่าเดียวกับตารางคัดกรอง erBody)
-    final bodyAt = c.blank || c.times.isEmpty ? '' : _clock(c.times.first);
+    final bodyAt = c.blank
+        ? (c.added?.bodyAt == null ? '' : _clock(c.added!.bodyAt!))
+        : c.times.isEmpty
+            ? ''
+            : _clock(c.times.first);
     // ผู้ป่วยใหม่ยังไม่ได้วัดอะไรเลย: รวมเป็นการ์ดเดียว ไม่ใช่หัวข้อว่างเรียงกัน (ผู้ใช้ 2026-12-23)
-    if (c.blank && c.times.isEmpty) {
+    if (c.blank &&
+        c.times.isEmpty &&
+        c.added?.kg == null &&
+        c.added?.cm == null &&
+        _ptNeuroMiss(c).length == 2) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(16.0, _ptSecTop, 16.0, 0.0),
         child:
@@ -10832,6 +10867,19 @@ $_csPickRule
         );
     // จำนวนสัญญาณชีพเป็นคี่ = ตัวสุดท้ายเต็มแถว
     return [
+      if (only == null && c.blank && c.times.isEmpty) ...[
+        _ptWaitCard(
+            title: 'รอผลจากพยาบาล',
+            sub: 'วัดตอนคัดกรองหรือข้างเตียง ค่าล่าสุดจะขึ้นที่นี่',
+            items: const [
+              ('ชีพจร', 'er_vs_ic_hr'),
+              ('ความดัน', 'er_vs_ic_bp'),
+              ('หายใจ', 'er_vs_ic_rr'),
+              ('ออกซิเจน', 'er_vs_ic_spo2'),
+              ('อุณหภูมิ', 'er_vs_ic_bt'),
+            ]),
+        const SizedBox(height: _ptTileGap),
+      ],
       for (var i = 0; i < cards.length; i += 2) ...[
         if (i > 0) const SizedBox(height: 8.0),
         pair(cards[i], i + 1 < cards.length ? cards[i + 1] : null),
@@ -10866,12 +10914,11 @@ $_csPickRule
     final mo = m == null ? null : int.parse(m.group(3)!);
     final total = m == null ? null : e! + v! + mo!;
     final pupil = erPupilOf(c);
-    final slow = pupil.contains('ช้า');
-    final mm = double.tryParse(
-            RegExp(r'(\d+(?:\.\d+)?)\s*mm').firstMatch(pupil)?.group(1) ??
-                '') ??
-        3.0;
-    final mmS = mm == mm.roundToDouble() ? '${mm.toInt()}' : '$mm';
+    // รายข้าง: ขนาดไม่เท่ากันต้องเห็น (ผู้ป่วยใหม่ = ค่าที่บันทึกจริง)
+    final (pr, pl) = erPupilSides(c);
+    final state = erPupilState(c);
+    final slow = state?.$2 ?? false;
+    final mm = double.tryParse(pr) ?? double.tryParse(pl) ?? 3.0;
     final gcs = _ptVsCardFrame(
       lb: 'GCS',
       val: total == null ? '-' : '$total',
@@ -10918,7 +10965,7 @@ $_csPickRule
               stops: [0.0, 0.4, 1.0],
             ).createShader(r),
             child: Image.asset(
-                'assets/images/er_pupil_${c.sex == 'หญิง' ? 'f' : 'm'}${mm.round().clamp(1, 8)}.png',
+                'assets/images/er_pupil_${_sexOf(c.hn) == 'หญิง' ? 'f' : 'm'}${mm.round().clamp(1, 8)}.png',
                 fit: BoxFit.cover,
                 alignment: const Alignment(0.0, -0.3),
                 errorBuilder: (_, __, ___) => const SizedBox.shrink()),
@@ -10932,7 +10979,7 @@ $_csPickRule
               children: [
                 Row(mainAxisSize: MainAxisSize.min, children: [
                   Text('รูม่านตา', style: _t(13.5, color: _inkTitle)),
-                  if (pupil != '-') ...[
+                  if (state != null) ...[
                     const SizedBox(width: 8.0),
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -10943,14 +10990,14 @@ $_csPickRule
                             : const Color(0xFFF1F2F4),
                         borderRadius: BorderRadius.circular(100.0),
                       ),
-                      child: Text(slow ? 'ช้า' : 'ตอบสนอง',
+                      child: Text(state.$1,
                           style: _t(13.0, color: slow ? _red : _ink2)),
                     ),
                   ],
                 ]),
                 Text.rich(TextSpan(children: [
                   TextSpan(
-                      text: pupil == '-' ? '-' : 'R $mmS  L $mmS',
+                      text: pupil == '-' ? '-' : 'R $pr  L $pl',
                       style: _num(26.0, color: slow ? _red : _inkTitle)),
                   if (pupil != '-')
                     TextSpan(text: ' mm', style: _t(11.5, color: _ink3)),
@@ -13562,51 +13609,53 @@ class _PtPlotHeroState extends State<_PtPlotHero>
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: _pt(22.0, color: _inkTitle).copyWith(height: 1.3)),
-                  const SizedBox(height: 4.0),
+                  if (x.sub.isNotEmpty) const SizedBox(height: 4.0),
                   // คำอธิบายสูงสุด 3 บรรทัด (ผู้ใช้ 2026-12-08 เดิม 5 ชนปุ่ม FYI)
                   // ยาวเกิน 3 บรรทัด = ตัดแล้วต่อท้ายด้วย "… อ่านต่อ" (ผู้ใช้ 2026-12-08 text button ท้ายประโยค)
                   // แตะคำอธิบาย = ข้อความเต็มใน sheet
-                  LayoutBuilder(builder: (context, c) {
-                    final st = _pt(13.0, color: _ink2);
-                    final more = _pt(13.0, color: _blue);
-                    bool fits(String t, {bool tail = false}) {
-                      final tp = TextPainter(
-                        text: TextSpan(style: st, children: [
-                          TextSpan(text: t),
-                          if (tail) TextSpan(text: 'อ่านต่อ', style: more),
-                        ]),
-                        maxLines: 3,
-                        textDirection: TextDirection.ltr,
-                      )..layout(maxWidth: c.maxWidth);
-                      final ok = !tp.didExceedMaxLines;
-                      tp.dispose();
-                      return ok;
-                    }
-
-                    if (fits(x.sub)) return Text(x.sub, style: st);
-                    var lo = 0, hi = x.sub.length;
-                    while (lo < hi) {
-                      final m = (lo + hi + 1) ~/ 2;
-                      if (fits('${x.sub.substring(0, m).trimRight()}… ',
-                          tail: true)) {
-                        lo = m;
-                      } else {
-                        hi = m - 1;
+                  if (x.sub.isNotEmpty)
+                    LayoutBuilder(builder: (context, c) {
+                      final st = _pt(13.0, color: _ink2);
+                      final more = _pt(13.0, color: _blue);
+                      bool fits(String t, {bool tail = false}) {
+                        final tp = TextPainter(
+                          text: TextSpan(style: st, children: [
+                            TextSpan(text: t),
+                            if (tail) TextSpan(text: 'อ่านต่อ', style: more),
+                          ]),
+                          maxLines: 3,
+                          textDirection: TextDirection.ltr,
+                        )..layout(maxWidth: c.maxWidth);
+                        final ok = !tp.didExceedMaxLines;
+                        tp.dispose();
+                        return ok;
                       }
-                    }
-                    return GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _readMore(x),
-                      child: Text.rich(
-                        TextSpan(style: st, children: [
-                          TextSpan(
-                              text: '${x.sub.substring(0, lo).trimRight()}… '),
-                          TextSpan(text: 'อ่านต่อ', style: more),
-                        ]),
-                        maxLines: 3,
-                      ),
-                    );
-                  }),
+
+                      if (fits(x.sub)) return Text(x.sub, style: st);
+                      var lo = 0, hi = x.sub.length;
+                      while (lo < hi) {
+                        final m = (lo + hi + 1) ~/ 2;
+                        if (fits('${x.sub.substring(0, m).trimRight()}… ',
+                            tail: true)) {
+                          lo = m;
+                        } else {
+                          hi = m - 1;
+                        }
+                      }
+                      return GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _readMore(x),
+                        child: Text.rich(
+                          TextSpan(style: st, children: [
+                            TextSpan(
+                                text:
+                                    '${x.sub.substring(0, lo).trimRight()}… '),
+                            TextSpan(text: 'อ่านต่อ', style: more),
+                          ]),
+                          maxLines: 3,
+                        ),
+                      );
+                    }),
                 ],
               ),
             ),
@@ -18488,6 +18537,18 @@ class _AiAvatarState extends State<_AiAvatar> {
   }
 }
 
+/// เพศของผู้ป่วย 'หญิง' / 'ชาย' · เคสไม่มีข้อมูลเพศ = ดูจากคำนำหน้าชื่อ · '' = ไม่รู้ (ไม่เดา)
+/// (ผู้ใช้ 2026-12-24: นางสาวขึ้นสัญลักษณ์ผู้ชาย)
+String _sexOf(String hn) {
+  final s = erCaseOf(hn).sex;
+  if (s.contains('หญิง')) return 'หญิง';
+  if (s.contains('ชาย')) return 'ชาย';
+  final n = _patients.where((p) => p.hn == hn).firstOrNull?.name.trim() ?? '';
+  if (RegExp(r'^(นาง|น\.ส\.|ด\.ญ\.|เด็กหญิง)').hasMatch(n)) return 'หญิง';
+  if (RegExp(r'^(นาย|ด\.ช\.|เด็กชาย)').hasMatch(n)) return 'ชาย';
+  return '';
+}
+
 /// รูปหน้าผู้ป่วย · ผู้ป่วยที่ยังไม่รู้ว่าเป็นใคร (รอระบุตัวตน) = รูปเงาคน
 /// ไม่ใช่รูปสุ่มของคนอื่น (ผู้ใช้ 2026-12-23) · รู้ตัวแล้ว = รูปเดียวกับที่เห็นตอนค้นหา
 Widget _facePic(String hn,
@@ -18495,7 +18556,9 @@ Widget _facePic(String hn,
     double? width,
     double? height,
     ImageErrorWidgetBuilder? errorBuilder}) {
-  if (erNewCases[hn]?.ageLabel != null) {
+  // ไม่มีข้อมูลผู้ป่วยเลย หรือยังไม่ระบุตัวตน = รูปเงาคน ไม่ใช้รูปคนอื่น
+  if (erNewCases[hn]?.ageLabel != null ||
+      (erCases[hn] == null && erNewCases[hn] == null)) {
     return SizedBox(
       width: width,
       height: height,

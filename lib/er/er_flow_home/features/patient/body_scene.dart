@@ -142,7 +142,7 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
         if (p.bed != null) p.bed!: p,
     };
     final sel = _sceneSelected(phase);
-    bool female(String hn) => erCaseOf(hn).sex.contains('หญิง');
+    bool female(String hn) => _sexOf(hn) == 'หญิง';
     // ผู้ป่วยที่ยังไม่ได้เตียง: หน้ารายละเอียดยืมเตียงแรกแสดงร่าง ใช้เพศของคนนี้แทน
     final borrow = _detail && sel.bed == null ? _roomBeds.first : null;
     // ลำดับเตียงในฉาก = ลำดับรายชื่อฝั่งซ้าย (คนที่มีเตียงก่อน แล้วเตียงที่เหลือ)
@@ -281,7 +281,7 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
                         final how = _regSent[p.hn]?.$1 ?? c.arrival;
                         return ErRoomWaiter(
                           color: p.esi?.color ?? _ink3,
-                          female: c.sex.contains('หญิง'),
+                          female: _sexOf(c.hn) == 'หญิง',
                           wheelchair: how == 'รถนั่ง' ||
                               how.startsWith('ส่งตัว') ||
                               how.startsWith('ส่งต่อ'),

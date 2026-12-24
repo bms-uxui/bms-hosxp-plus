@@ -113,9 +113,24 @@ class ErNote {
   final String? kind;
 }
 
+/// ข้อมูลที่บันทึกให้ผู้ป่วยใหม่ระหว่างใช้งาน (นอกเหนือสัญญาณชีพ) · null = ยังไม่บันทึก
+/// ยังไม่ส่งเข้า HOSxP
+class ErAdded {
+  String? cc, gcs, loc;
+  double? kg, cm;
+  int? pain;
+
+  /// รูม่านตา: (ขนาด มม., การตอบสนอง React / Sluggish / Fixed)
+  (double?, String?)? pupilR, pupilL;
+
+  /// เวลาที่ชั่งน้ำหนัก/วัดส่วนสูง (HH:mm)
+  String? bodyAt;
+}
+
 class ErCase {
   const ErCase({
     this.blank = false,
+    this.added,
     this.ageLabel,
     required this.hn,
     required this.age,
@@ -156,6 +171,9 @@ class ErCase {
 
   /// ผู้ป่วยใหม่ที่ยังไม่มีข้อมูลการรักษา: ค่าว่างแปลว่า "ยังไม่ทราบ" ไม่ใช่ "ไม่มี"
   final bool blank;
+
+  /// ข้อมูลที่บันทึกเพิ่มของผู้ป่วยใหม่ (ค่าที่มีช่องในเคสอยู่แล้ว erCaseOf รวมให้แล้ว)
+  final ErAdded? added;
 
   /// ช่วงวัยที่รู้คร่าว ๆ (เด็ก ผู้ใหญ่ สูงอายุ) เมื่อยังไม่รู้อายุจริง
   final String? ageLabel;
@@ -1240,6 +1258,9 @@ void erVsAdd(String hn, String time, double hr, double sbp, double dbp,
         double spo2, double rr, double bt) =>
     erVsAdded.putIfAbsent(hn, () => []).add((time, hr, sbp, dbp, spo2, rr, bt));
 
+/// ข้อมูลที่บันทึกเพิ่มของผู้ป่วยใหม่ (ต่อ HN)
+final Map<String, ErAdded> erAdded = {};
+
 /// ผู้ป่วยที่รับเข้าระหว่างใช้งาน (ต่อ HN): เคสว่างพร้อมเท่าที่รู้ตอนรับ เช่น เพศ วัย แพ้ยา
 final Map<String, ErCase> erNewCases = {};
 
@@ -1275,13 +1296,15 @@ ErCase erBlankCase(String hn,
     );
 
 /// เคสของ HN นี้ · ผู้ป่วยใหม่ = เคสว่าง (เดิมคืนเคสของคนแรก = เห็นอาการและยาของคนอื่น)
-/// รวมรอบ V/S ที่บันทึกเพิ่ม
+/// รวมรอบ V/S ที่บันทึกเพิ่ม · ผู้ป่วยใหม่รวมอาการสำคัญ GCS ความปวด ฯลฯ ที่บันทึกแล้ว ([erAdded])
 ErCase erCaseOf(String hn) {
   final c = erCases[hn] ?? erNewCases[hn] ?? erBlankCase(hn);
-  final add = erVsAdded[c.hn];
-  if (add == null || add.isEmpty) return c;
+  final add = erVsAdded[c.hn] ?? const [];
+  final info = c.blank ? erAdded[c.hn] : null;
+  if (add.isEmpty && info == null) return c;
   return ErCase(
     blank: c.blank,
+    added: info,
     ageLabel: c.ageLabel,
     hn: c.hn,
     age: c.age,
@@ -1290,12 +1313,12 @@ ErCase erCaseOf(String hn) {
     right: c.right,
     arrival: c.arrival,
     condition: c.condition,
-    cc: c.cc,
+    cc: info?.cc ?? c.cc,
     onset: c.onset,
     hpi: c.hpi,
-    painScore: c.painScore,
-    gcs: c.gcs,
-    consciousness: c.consciousness,
+    painScore: info?.pain ?? c.painScore,
+    gcs: info?.gcs ?? c.gcs,
+    consciousness: info?.loc ?? c.consciousness,
     dx: c.dx,
     allergies: c.allergies,
     underlying: c.underlying,

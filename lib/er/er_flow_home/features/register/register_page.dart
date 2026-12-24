@@ -3387,6 +3387,8 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
           allergies: _regAllergy.toList());
     }
     _triVsCommit(_regHn);
+    // พิมพ์อาการเองโดยไม่ได้เลือกจากรายการ = ใช้ข้อความนั้น
+    _triInfoCommit(_regHn, neuro: true, cc: _qCc.isEmpty);
     if (resus || esi != null) {
       _triLogAdd(_regHn, null, resus ? 1 : esi!,
           resus ? 'ส่ง RESUS ทันที' : _triAdvise().$2.join(', '));
@@ -5663,6 +5665,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
             underlying: r.under);
         erNewCases.remove(hn);
         if (erVsAdded.remove(hn) case final v?) erVsAdded[newHn] = v;
+        if (erAdded.remove(hn) case final v?) erAdded[newHn] = v;
       }
       m.identified.add(newHn);
       // อยู่หน้าเดิม (การ์ดเดิมใต้พื้นเขียว) แล้วแสดงสำเร็จ ไม่เด้งกลับภาพรวม
