@@ -310,7 +310,10 @@ class _ErFlowHomeWidgetState extends State<ErFlowHomeWidget>
         child: SelectionArea(
             contextMenuBuilder: _erSelToolbar,
             onSelectionChanged: (c) => _erSelText = c?.plainText ?? '',
-            child: _buildPage(context)),
+            // ค่าตั้งต้นของแถบสถานะ = ตัวเข้ม · หน้าที่พื้นมืดกำหนดเองข้างใน
+            // (เดิมแนวนอนไม่ได้กำหนด หมุนจากแนวตั้งแล้วค้างตัวขาวบนพื้นอ่อน)
+            child: AnnotatedRegion<SystemUiOverlayStyle>(
+                value: SystemUiOverlayStyle.dark, child: _buildPage(context))),
       ),
     );
   }

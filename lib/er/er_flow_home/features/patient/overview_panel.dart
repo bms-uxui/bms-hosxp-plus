@@ -4343,6 +4343,25 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
                       ),
                     )),
               ]);
+          // ยังไม่มีใครบันทึก = บอกตรง ๆ แบบการ์ด HPI ไม่มีผู้บันทึกหรือปุ่มคัดลอก
+          if (recs.isEmpty && lead.isEmpty) {
+            return Container(
+              padding: const EdgeInsets.fromLTRB(20.0, 16.0, 16.0, 16.0),
+              decoration: BoxDecoration(
+                color: _panel,
+                borderRadius: BorderRadius.circular(18.0),
+                border: Border.all(color: const Color(0xFFDADCE0), width: 0.5),
+              ),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ccTitle,
+                    const SizedBox(height: 12.0),
+                    Text('ยังไม่ได้บันทึก',
+                        style: _t(13.0, color: _ink3, weight: FontWeight.w500)),
+                  ]),
+            );
+          }
           if (!multi) {
             return Stack(children: [
               Container(
@@ -5412,7 +5431,7 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
       ('BSA', b.bsa.toStringAsFixed(2), 'm²', false),
     ];
     // ไม่มีเส้นคั่นใต้แถว (ระยะห่างแยกส่วนพอ)
-    return Container(
+    final row = Container(
       padding: const EdgeInsets.only(bottom: 4.0),
       // แผงแคบ: ค่าเรียงต่อกันขึ้นบรรทัดใหม่ (ไม่มีเส้นคั่น) แทนการบีบจนล้น
       child: LayoutBuilder(builder: (context, box) {
@@ -5460,6 +5479,14 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
         ]);
       }),
     );
+    // น้ำหนักจาก visit ก่อน: บอกที่มา ไม่ให้เข้าใจว่าชั่งวันนี้
+    final from = _case.added?.bodyFrom;
+    if (from == null) return row;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      row,
+      Text('น้ำหนัก ส่วนสูง จาก visit ล่าสุด $from',
+          style: _t(12.0, color: _ink3)),
+    ]);
   }
 
   /// การ์ดผลแล็บล่าสุด: ค่า · H/L · ช่วงอ้างอิง · ตำแหน่งเทียบช่วงปกติ

@@ -25,6 +25,9 @@ mixin _FeaturesRegisterRegisterPageState on State<ErFlowHomeWidget> {
 
   /// ยาที่แพ้ · ไม่มีประวัติแพ้ = ยืนยันแล้วว่าไม่มี (ต่างจากยังไม่ได้ถาม)
   final List<String> _regAllergy = [];
+
+  /// โรคประจำตัวจากประวัติ (ว่าง = ไม่มีข้อมูล หรือไม่มีโรค)
+  final List<String> _regUnder = [];
   bool _regNoAllergy = false;
 
   /// ผู้ป่วยนิรนาม (หมดสติ ไม่มีบัตร) ลงทะเบียนก่อน แก้ชื่อทีหลัง
@@ -226,6 +229,17 @@ mixin _FeaturesRegisterRegisterPageState on State<ErFlowHomeWidget> {
 
   /// ข้อมูลที่ได้จากหน้าลงทะเบียน: hn → (มาโดย, อาการสำคัญ, แพ้ยา)
   final Map<String, (String, List<String>, List<String>)> _regSent = {};
+
+  /// การมาถึงที่กรอกตอนรับ: hn → เวลา เวร ประเภทการมา หน่วยที่ส่งมา ผู้นำส่ง
+  final Map<
+      String,
+      ({
+        DateTime at,
+        String? shift,
+        String? type,
+        String? from,
+        String? bringer
+      })> _regArr = {};
 }
 
 extension _FeaturesRegisterRegisterPagePart on _ErFlowHomeWidgetState {
@@ -318,6 +332,7 @@ extension _FeaturesRegisterRegisterPagePart on _ErFlowHomeWidgetState {
     _regDob = null;
     _regPhoto = null;
     _regAllergy.clear();
+    _regUnder.clear();
     _regNoAllergy = false;
     _regUnknown = false;
     _qFound = false;
@@ -452,16 +467,7 @@ extension _FeaturesRegisterRegisterPagePart on _ErFlowHomeWidgetState {
 
   /// อายุแบบ ปี เดือน วัน (รูปแบบมาตรฐานของแอป ErCase.ageText) จากวันเกิด
   String _ageYmd(DateTime d) {
-    final now = DateTime.now();
-    var y = now.year - d.year, m = now.month - d.month, dd = now.day - d.day;
-    if (dd < 0) {
-      m--;
-      dd += DateTime(now.year, now.month, 0).day;
-    }
-    if (m < 0) {
-      y--;
-      m += 12;
-    }
+    final (y, m, dd) = erAgeOf(d);
     return '$y ปี $m เดือน $dd วัน';
   }
 
@@ -3329,6 +3335,10 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       _regAllergy
         ..clear()
         ..add('Penicillin');
+      _regUnder
+        ..clear()
+        ..addAll(const ['DM', 'HT']);
+      _regBlood = 'O';
       // รูปจากบัตร (จำลอง: ใช้ใบหน้าชายให้ตรงกับเพศในบัตร)
       _regPhoto = _faceUrl('670123456');
     });
@@ -3363,6 +3373,8 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       _regDob = DateTime(1998, 6, 14);
       _regSex = 'หญิง';
       _regAllergy.clear();
+      _regUnder.clear();
+      _regBlood = null;
       _regPhoto = _faceUrl('670123459');
       _triBand = _triBandOf(DateTime.now().year - 1998);
     });
@@ -3380,23 +3392,35 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     if (erCases[_regHn] == null) {
       erNewCases[_regHn] = erBlankCase(_regHn,
           sex: _regSex == 'ไม่ระบุ' ? null : _regSex,
-          age: _regUnknown || _regDob == null
-              ? null
-              : DateTime.now().year - _regDob!.year,
+          age: _regUnknown || _regDob == null ? null : erAgeOf(_regDob!).$1,
+          dob: _regUnknown ? null : _regDob,
+          bloodGroup: _regBlood == '?' ? '' : _regBlood ?? '',
           cc: _qCc.join(', '),
-          allergies: _regAllergy.toList());
+          allergies: _regAllergy.toList(),
+          underlying: _regUnder.toList());
     }
+    _regArr[_regHn] = (
+      at: _qAt,
+      shift: _qShift,
+      type: _qArrType,
+      from: _qFrom,
+      bringer: _qBringer
+    );
     _triVsCommit(_regHn);
-    // พิมพ์อาการเองโดยไม่ได้เลือกจากรายการ = ใช้ข้อความนั้น
-    _triInfoCommit(_regHn, neuro: true, cc: _qCc.isEmpty);
+    // อาการที่เลือก + ข้อความที่พิมพ์เพิ่ม (เหมือนหน้าสรุป)
+    _triInfoCommit(_regHn, neuro: true, cc: true);
     if (resus || esi != null) {
       _triLogAdd(_regHn, null, resus ? 1 : esi!,
           resus ? 'ส่ง RESUS ทันที' : _triAdvise().$2.join(', '));
     }
     _patients.insert(
         0,
-        _P(_regHn, name,
-            esi != null && !resus ? _Stage.waitDoctor : _Stage.triage, 0,
+        _P(
+            _regHn,
+            name,
+            esi != null && !resus ? _Stage.waitDoctor : _Stage.triage,
+            // นับจากเวลามาถึงที่กรอก ไม่ใช่ตอนกดส่ง
+            DateTime.now().difference(_qAt).inMinutes.clamp(0, 99999),
             esi: resus
                 ? _Esi.one
                 : esi == null
@@ -3769,7 +3793,10 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                 ),
                 Expanded(
                   child: _regAllergy.isEmpty
-                      ? Text('ไม่มีประวัติแพ้ แตะเพื่อเลือกยา',
+                      ? Text(
+                          _qFound || _regNoAllergy
+                              ? 'ไม่มีประวัติแพ้ แตะเพื่อเลือกยา'
+                              : 'ยังไม่ได้ถาม แตะเพื่อเลือกยา',
                           style: _t(14.0, color: _g5, weight: FontWeight.w500))
                       : Wrap(spacing: 6.0, runSpacing: 6.0, children: [
                           for (final a in _regAllergy)
@@ -3896,7 +3923,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     }
 
     final dob = _regDob;
-    final age = dob == null ? null : DateTime.now().year - dob.year;
+    final age = dob == null ? null : erAgeOf(dob).$1;
     final news = _triNews();
     final risk = _triNewsRisk();
     final gcs = _triCtl('gcs').text;
@@ -3976,7 +4003,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       ('RR', f('rr') == null ? null : '${f('rr')} /min'),
       ('BT', f('bt') == null ? null : '${f('bt')} °C'),
       ('SpO₂', f('spo2') == null ? null : '${f('spo2')} %'),
-      ('DTX', f('dtx') == null ? null : '${f('dtx')} mg/dL'),
+      if (f('dtx') != null) ('DTX', '${f('dtx')} mg/dL'),
       ('น้ำหนัก', f('wt') == null ? null : '${f('wt')} kg'),
       ('ส่วนสูง', f('ht') == null ? null : '${f('ht')} cm'),
     ];
@@ -4005,9 +4032,12 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                       card('ผู้ป่วย', 'ประวัติ', 'ผู้ป่วย', [
                         kv(
                             'ชื่อ',
-                            txt('name') == null
-                                ? null
-                                : '${_regPick['prefix'] ?? ''}${txt('name')}'),
+                            // ไม่ทราบชื่อ = ชื่อชั่วคราวที่ระบบตั้งให้
+                            _regUnknown
+                                ? _regName
+                                : txt('name') == null
+                                    ? null
+                                    : '${_regPick['prefix'] ?? ''}${txt('name')}'),
                         kv(
                             'HN',
                             _regHn.isEmpty
@@ -4029,8 +4059,11 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                         kv('โทรศัพท์', txt('phone')),
                         kv(
                             'แพ้ยา',
+                            // ยังไม่ได้ถาม ≠ ไม่แพ้: บอกว่าไม่มีได้เฉพาะเมื่อมีประวัติหรือยืนยันแล้ว
                             _regAllergy.isEmpty
-                                ? 'ไม่มีประวัติแพ้ยา'
+                                ? (_qFound || _regNoAllergy
+                                    ? 'ไม่มีประวัติแพ้ยา'
+                                    : null)
                                 : _regAllergy.join(', '),
                             red: _regAllergy.isNotEmpty),
                       ]),
@@ -4066,7 +4099,10 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                         kv(
                             'GCS',
                             gcs.isEmpty
-                                ? null
+                                ? switch (_triGcsClosed()) {
+                                    final s? => '$s ตาบวมปิด ไม่มีคะแนนรวม',
+                                    _ => null,
+                                  }
                                 : '$gcs/15  ${_triE ?? ''} ${_triV ?? ''} ${_triM ?? ''}'
                                     .trim(),
                             red: (int.tryParse(gcs) ?? 15) <= 12),
@@ -4653,7 +4689,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
   }
 
   Widget _qReadResult() {
-    final age = _regDob == null ? null : DateTime.now().year - _regDob!.year;
+    final age = _regDob == null ? null : erAgeOf(_regDob!).$1;
     Widget meta(String k, String v) => Padding(
           padding: const EdgeInsets.only(top: 4.0),
           child: Row(children: [
@@ -5736,7 +5772,8 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
 
     for (final m in <Map<String, dynamic>>[
       // สัญญาณชีพ คัดกรอง ซักประวัติ
-      erVsAdded, erAdded, _hxRecs, _triLog, _regSent, _ftOpened, _ftCriteria,
+      erVsAdded, erAdded, _hxRecs, _triLog, _regSent, _regArr, _ftOpened,
+      _ftCriteria,
       // HPI ตรวจร่างกาย หัตถการ อุบัติเหตุ
       _hpiLog, _peShots, _procShots, _accStore, _accDrafts, _accNarratives,
       _accNarrBy, _accLive,
@@ -6846,8 +6883,9 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                   if (sel)
                     // สายโผล่จากมุมขวาบน ล้นขอบปุ่ม (ปุ่มตัดส่วนเกิน) · ปลายหมุด/ป้ายชี้เข้าปุ่ม
                     Positioned(
-                      right: -24.0,
-                      top: -18.0,
+                      // เยื้องออกมุม: คำยาวสุด "ฉุกเฉินวิกฤต" ต้องอ่านครบ
+                      right: -38.0,
+                      top: -24.0,
                       width: 96.0,
                       height: 64.0,
                       // เลือกสีนี้ = สายม้วนคลี่ออก + กดหมุด (ท่าปรากฏของ _esiBand)
@@ -7951,9 +7989,13 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       pageBuilder: (ctx, anim, _) {
         final size = MediaQuery.sizeOf(ctx);
         final w = math.min(820.0, size.width - 96.0);
-        final h = math.min(480.0, size.height - 140.0);
+        // แป้นพิมพ์ขึ้น = การ์ดเตี้ยลงและอยู่เหนือแป้น ช่องกรอกกับปุ่มต้องเห็นเสมอ
+        final kb = MediaQuery.viewInsetsOf(ctx).bottom;
+        final top = kb > 0.0 ? MediaQuery.paddingOf(ctx).top + 8.0 : 0.0;
+        final room = size.height - top - (kb > 0.0 ? kb + 16.0 : 0.0);
+        final h = math.min(480.0, kb > 0.0 ? room : room - 140.0);
         final dst =
-            Rect.fromLTWH((size.width - w) / 2, (size.height - h) / 2, w, h);
+            Rect.fromLTWH((size.width - w) / 2, top + (room - h) / 2, w, h);
         final from = src ?? dst.deflate(40.0);
         final tab = 14.0 + _qTagW(tag) + 12.0 + 6.0;
         return StatefulBuilder(builder: (ctx, set) {
@@ -8814,10 +8856,14 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                           dy: 14.0,
                           ms: 360,
                           instant: true,
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
+                          // แนวตั้งหัวข้อขึ้น 2 บรรทัด สูงเกินการ์ดได้ = เลื่อนดู
+                          child: Center(
+                              child: SingleChildScrollView(
+                                  child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
                                 Text(
                                     live.isEmpty
                                         ? 'ลงทะเบียนส่งตรวจอุบัติเหตุหมู่'
@@ -8886,7 +8932,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                                       }, primary: true, shimmer: true),
                                       _qPill('ยกเลิก', _mciClose),
                                     ]),
-                              ]),
+                              ]))),
                         ),
                       ),
                     ]),
@@ -12502,7 +12548,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       if (_regSex != null && _regSex != 'ไม่ระบุ') _regSex!,
       if (_qFound || ((_qNew || _regUnknown) && _regHn.isNotEmpty))
         'HN $_regHn',
-      if (_qFound) 'หมู่เลือด O',
+      if (_regBlood case final b? when b != '?') 'หมู่เลือด $b',
     ];
     final (sug, _) = _triAdvise();
     final level = _triPick ?? sug;
@@ -12514,15 +12560,27 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       (
         'แพ้ยา / อาหาร',
         _regAllergy.isEmpty
-            ? (_qFound ? 'ไม่มี' : '-')
+            ? (_triP != null
+                ? erCaseOf(_triP!.hn).none('ไม่มี')
+                : _qFound
+                    ? 'ไม่มี'
+                    : '-')
             : _regAllergy.join(', ').toUpperCase(),
         _regAllergy.isNotEmpty
       ),
-      ('โรคประจำตัว', _qFound ? 'DM, HT' : '-', false),
+      (
+        'โรคประจำตัว',
+        _regUnder.isNotEmpty
+            ? _regUnder.join(', ')
+            : _triP != null
+                ? erCaseOf(_triP!.hn).none('ไม่มี')
+                : '-',
+        false
+      ),
       (
         'GCS',
         gcs == null
-            ? '-'
+            ? _triGcsClosed() ?? '-'
             : (gcs == gcs.roundToDouble() ? '${gcs.toInt()}' : '$gcs'),
         gcs != null && gcs <= 12
       ),
@@ -12728,7 +12786,11 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
               _triVal('sbp') != null,
           tri[0]
         ),
-        ('ความรู้สึกตัว GCS', _triVal('gcs') != null, tri[1]),
+        (
+          'ความรู้สึกตัว GCS',
+          _triVal('gcs') != null || _triGcsClosed() != null,
+          tri[1]
+        ),
         ('ระดับความปวด', _triPain != null, tri[6]),
         // NEWS2: แสดงเป็น banner ใต้การ์ดสัญญาณชีพแล้ว ไม่มีการ์ดแยก (tri[2])
         ('ต้องช่วยชีวิตทันที', adv != null, tri[3]),
@@ -12819,12 +12881,13 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
               ('RR', vs('rr'), 'vs:rr'),
               ('BT', vs('bt'), 'vs:bt'),
               ('SpO₂', vs('spo2'), 'vs:spo2'),
-              ('DTX', true, 'vs:dtx'),
+              // ฟอร์มนี้ไม่มีช่อง DTX: ขึ้นเมื่อได้ค่าจากคำเล่าเท่านั้น
+              if (vs('dtx')) ('DTX', true, null),
               ('น้ำหนัก ส่วนสูง', vs('wt') && vs('ht'), 'vs:wt'),
             ],
           'ความรู้สึกตัว GCS' => [
               ('ความรู้สึกตัว', _triLoc != null, null),
-              ('GCS', vs('gcs'), 'pick:การลืมตา'),
+              ('GCS', vs('gcs') || _triGcsClosed() != null, 'pick:การลืมตา'),
               ('รูม่านตา', _triPupil.isNotEmpty, null),
             ],
           _ => const [],
@@ -13207,15 +13270,20 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
           width: 124.0,
           color: _panelSoft,
           padding: const EdgeInsets.only(left: 8.0),
-          child: Stack(clipBehavior: Clip.none, children: [
-            if (onIdx >= 0) blob(),
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              for (final t in tabs) ...[
-                tab(t),
-                const SizedBox(height: tabGap),
-              ],
-            ]),
-          ]),
+          // แป้นพิมพ์ขึ้นแล้วเตี้ยกว่าเมนู = เลื่อนได้ ไม่ล้น
+          child: SingleChildScrollView(
+              clipBehavior: Clip.none,
+              child: Stack(clipBehavior: Clip.none, children: [
+                if (onIdx >= 0) blob(),
+                Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final t in tabs) ...[
+                        tab(t),
+                        const SizedBox(height: tabGap),
+                      ],
+                    ]),
+              ])),
         ),
         Expanded(
           child: AnimatedContainer(
@@ -13942,9 +14010,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                         photo: _regPhoto,
                         name: _regName,
                         hn: _regHn,
-                        age: _regDob == null
-                            ? null
-                            : DateTime.now().year - _regDob!.year,
+                        age: _regDob == null ? null : erAgeOf(_regDob!).$1,
                         cid: _qMaskCid(_regCtl('cid').text),
                         allergy: _regAllergy.join(', ')),
                     const SizedBox(height: 16.0),
@@ -14293,7 +14359,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
               final dh = math.min(540.0, box.maxHeight - 120.0);
               final dst = Rect.fromLTWH(40.0 + (box.maxWidth - 80.0 - dw) / 2,
                   24.0 + (box.maxHeight - 120.0 - dh) / 2, dw, dh);
-              return KeyedSubtree(
+              final stage = KeyedSubtree(
                 key: _qStageKey,
                 child: TweenAnimationBuilder<double>(
                   tween: Tween(
@@ -14831,6 +14897,13 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                   },
                 ),
               );
+              // มือถือมีแผ่นพิมพ์ของตัวเองแล้ว
+              return phone
+                  ? stage
+                  : _KbLift(
+                      // ค้นหา: เผื่อการ์ดผลใต้ช่องให้เห็นครบ รวมป้ายแพ้ยา
+                      below: _qHnView ? 164.0 : 24.0,
+                      child: stage);
             }),
           ]),
         ),
@@ -14943,7 +15016,8 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
             // แพ้ยาจาก HOSxP: แก้/เพิ่มได้ ตรวจสอบกับผู้ป่วยอีกครั้ง
             _qAllergyRow(),
             _qRow('สิทธิการรักษา', 'UC (บัตรทอง)'),
-            _qRow('โรคประจำตัว', 'DM, HT'),
+            _qRow('โรคประจำตัว',
+                _regUnder.isEmpty ? 'ยังไม่มีข้อมูล' : _regUnder.join(', ')),
             _qRow('มาล่าสุด', '12 ส.ค. 2567  OPD', last: true),
             const SizedBox(height: 16.0),
           ],
@@ -16738,6 +16812,86 @@ class _QPing extends CustomPainter {
 
 /// motion ตอนเปิดหน้าส่งตรวจ: เลื่อนขึ้น [dy] + จางเข้า (+ ขยายจาก [scale]) หลังรอ [delay] ms
 /// ใช้เรียงลำดับ: พื้นหลังค่อย ๆ นิ่ง → ทักทาย 2 บรรทัด → การ์ดทีละใบ → ปุ่มล่าง · dock เด้งขึ้นจากขอบล่าง
+/// แท็บเล็ต: แป้นพิมพ์ขึ้นมาบังช่องที่กำลังพิมพ์ = เลื่อนทั้งการ์ดขึ้นเท่าที่ต้องใช้
+/// (หน้านี้ไม่ย่อตามแป้นพิมพ์ ช่องครึ่งล่างของการ์ดเคยพิมพ์แล้วมองไม่เห็น)
+class _KbLift extends StatefulWidget {
+  const _KbLift({required this.child, this.below = 24.0});
+  final Widget child;
+
+  /// ระยะใต้ช่องที่ต้องเห็นเหนือแป้นพิมพ์
+  final double below;
+  @override
+  State<_KbLift> createState() => _KbLiftState();
+}
+
+class _KbLiftState extends State<_KbLift> with WidgetsBindingObserver {
+  final GlobalKey _inner = GlobalKey();
+  double _up = 0.0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    FocusManager.instance.addListener(_measure);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_measure);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeMetrics() => _measure();
+
+  @override
+  void didUpdateWidget(_KbLift old) {
+    super.didUpdateWidget(old);
+    if (old.below != widget.below) _measure();
+  }
+
+  void _measure() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final v = View.of(context);
+        final kb = v.viewInsets.bottom / v.devicePixelRatio;
+        final f = FocusManager.instance.primaryFocus?.context;
+        final outer = context.findRenderObject();
+        final inner = _inner.currentContext?.findRenderObject();
+        final box = f?.findRenderObject();
+        var up = 0.0;
+        if (kb > 0.0 &&
+            f != null &&
+            f.findAncestorStateOfType<_KbLiftState>() == this &&
+            outer is RenderBox &&
+            box is RenderBox &&
+            box.hasSize) {
+          // วัดในพิกัดของเนื้อหา ไม่รวมระยะที่เลื่อนอยู่
+          final bottom = outer.localToGlobal(Offset.zero).dy +
+              box
+                  .localToGlobal(Offset(0.0, box.size.height), ancestor: inner)
+                  .dy;
+          final limit =
+              v.physicalSize.height / v.devicePixelRatio - kb - widget.below;
+          up = math.max(0.0, bottom - limit);
+        }
+        if ((up - _up).abs() > 0.5) setState(() => _up = up);
+      });
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(end: _up),
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        // เลื่อนอยู่ = ตัดที่ขอบล่างแถบสถานะ ไม่ให้การ์ดไปซ้อนใต้นาฬิกา
+        builder: (context, v, child) => ClipRect(
+          clipBehavior: v > 0.0 ? Clip.hardEdge : Clip.none,
+          child: Transform.translate(offset: Offset(0.0, -v), child: child),
+        ),
+        child: KeyedSubtree(key: _inner, child: widget.child),
+      );
+}
+
 class _QRise extends StatefulWidget {
   const _QRise(
       {super.key,

@@ -1432,6 +1432,8 @@ const Map<String, List<(String, String, List<ErLab>)>> _labHistory = {
 };
 
 String _arrivalTime(ErCase c) {
+  // ผู้ป่วยใหม่: เวลามาถึงที่กรอกตอนรับ
+  if (c.added?.at case final a?) return a;
   final ts = [...c.times, ...c.events.map((e) => e.time)]..sort();
   return ts.isEmpty ? '-' : ts.first;
 }

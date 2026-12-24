@@ -1104,7 +1104,7 @@ extension _TabsOverviewOverviewScenePart on _ErFlowHomeWidgetState {
     final at = steps.indexOf(now);
     Color line(bool reached) =>
         reached ? _green : Colors.white.withValues(alpha: 0.28);
-    return Row(
+    final row = Row(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1126,6 +1126,8 @@ extension _TabsOverviewOverviewScenePart on _ErFlowHomeWidgetState {
               );
             }),
         ]);
+    // แถบแคบกว่าขั้นตอน (ช่วงหมุนจอ) = ย่อ ไม่ล้น
+    return FittedBox(fit: BoxFit.scaleDown, child: row);
   }
 
   /// หนึ่ง checkpoint: แตะแล้วขึ้น tooltip ชื่อช่วง + เวลาเริ่ม + ผู้ดูแล
@@ -1325,11 +1327,16 @@ extension _TabsOverviewOverviewScenePart on _ErFlowHomeWidgetState {
                                     color: _ink3, weight: FontWeight.w600)),
                             const SizedBox(height: 2.0),
                             // แสดงอาการสำคัญเต็มข้อความ (ไม่ตัด …) · ยาวเกินช่อง = การ์ดสูงขึ้นตาม
+                            // ผู้ป่วยใหม่: บอกว่ายังไม่ได้บันทึก ไม่ปล่อยว่าง
                             Text(
-                              erCaseOf(p.hn).cc,
+                              erCaseOf(p.hn).cc.trim().isEmpty
+                                  ? 'ยังไม่ได้บันทึก'
+                                  : erCaseOf(p.hn).cc,
                               style: _t(13.5,
                                   height: 1.45,
-                                  color: _inkTitle,
+                                  color: erCaseOf(p.hn).cc.trim().isEmpty
+                                      ? _ink3
+                                      : _inkTitle,
                                   weight: FontWeight.w600),
                             ),
                           ]),

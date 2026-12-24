@@ -10790,7 +10790,9 @@ $_csPickRule
         _ptSecHead(Row(key: _ptIdxKeys[1], children: [
           Expanded(
               child: Text('น้ำหนักและส่วนสูง', style: _t(14.0, color: _ink))),
-          if (bodyAt.isNotEmpty)
+          if (c.added?.bodyFrom case final d?)
+            Text('จาก visit ล่าสุด $d', style: _t(12.0, color: _ink3))
+          else if (bodyAt.isNotEmpty)
             Text('วัดเมื่อ $bodyAt', style: _t(12.0, color: _ink3)),
         ])),
         const SizedBox(height: _ptSecBot),

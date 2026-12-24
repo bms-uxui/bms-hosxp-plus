@@ -59,6 +59,11 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
         void pin(double px) {
           // มือถือ: สัญญาณชีพอยู่แท็บของตัวเองแล้ว ไม่มีแถบค่าติดบน
           if (_ptPhone) return;
+          // ยังไม่เคยวัด = ไม่มีค่าให้ติดบน (เดิมเป็นกล่องว่าง)
+          if (_case.times.isEmpty) {
+            if (_vsPinT.value != 0.0) _vsPinT.value = 0.0;
+            return;
+          }
           final ro = _vsCardKey.currentContext?.findRenderObject();
           final h = ro is RenderBox && ro.hasSize ? ro.size.height : 600.0;
           final t = ((px - (12.0 + h - 84.0)) / 40.0).clamp(0.0, 1.0);
@@ -1876,6 +1881,12 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
               child: _soRoundTrackOf(_caseP().hn, t.title),
             ),
         ],
+        if (tasks.isEmpty && !fast)
+          Padding(
+            padding: const EdgeInsets.only(top: 4.0),
+            child: Text('ยังไม่มีคำสั่งแพทย์',
+                style: _t(13.0, color: _ink3, weight: FontWeight.w500)),
+          ),
         if (left.isEmpty && done > 0)
           _gListRow(
             first: true,

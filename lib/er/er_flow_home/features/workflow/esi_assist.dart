@@ -1045,7 +1045,10 @@ extension _TriagePhonePart on _ErFlowHomeWidgetState {
         row(
             'GCS',
             e == null || v == null || m == null
-                ? null
+                ? switch (_triGcsClosed()) {
+                    final s? => '$s ตาบวมปิด ไม่มีคะแนนรวม',
+                    _ => null,
+                  }
                 : '${e + v + m}/15 (E$e V$v M$m)',
             1),
         row(

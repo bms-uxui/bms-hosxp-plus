@@ -116,21 +116,31 @@ extension _FeaturesPatientEmrProgressPart on _ErFlowHomeWidgetState {
           ),
     ];
     final doctor = info['แพทย์เจ้าของไข้'] ?? '-';
+    // ผู้ป่วยใหม่: การมาถึงที่กรอกตอนรับ
+    final arr = c.blank ? _regArr[c.hn] : null;
     final now = _EmrVisit(
-      date: cell('วันที่เข้าห้องฉุกเฉิน'),
+      date: arr == null
+          ? cell('วันที่เข้าห้องฉุกเฉิน')
+          : '${'${arr.at.day}'.padLeft(2, '0')}/'
+              '${'${arr.at.month}'.padLeft(2, '0')}/${arr.at.year + 543}',
       place: 'ER',
-      time: cell('เวลาที่เข้าห้องฉุกเฉิน'),
-      shift: cell('เวร'),
+      time: arr == null
+          ? cell('เวลาที่เข้าห้องฉุกเฉิน')
+          : _clock(_qClock(arr.at)),
+      shift: arr?.shift ?? cell('เวร'),
       sender: cell('พยาบาลคัดกรอง / เวลา').split(' · ').first,
-      arrival: cell('ประเภทการมา'),
+      arrival: arr?.type ?? cell('ประเภทการมา'),
       dept: 'อุบัติเหตุและฉุกเฉิน',
       status: p.stage.label,
       doctor: doctor,
       // visit นี้มีข้อมูลรับเข้าเพิ่ม (เดิมอยู่หน้าประวัติ)
       extra: [
-        ('สภาพผู้ป่วย', cell('สภาพผู้ป่วย')),
-        ('มาจากหน่วยบริการ', cell('มาจากหน่วยบริการ')),
-        ('ผู้นำส่ง', cell('ผู้นำส่ง')),
+        (
+          'สภาพผู้ป่วย',
+          (arr == null ? null : _regSent[c.hn]?.$1) ?? cell('สภาพผู้ป่วย')
+        ),
+        ('มาจากหน่วยบริการ', arr?.from ?? cell('มาจากหน่วยบริการ')),
+        ('ผู้นำส่ง', arr?.bringer ?? cell('ผู้นำส่ง')),
         ('เตียง', info['เตียง'] ?? '-'),
         ('พยาบาล', info['พยาบาล'] ?? '-'),
       ],
