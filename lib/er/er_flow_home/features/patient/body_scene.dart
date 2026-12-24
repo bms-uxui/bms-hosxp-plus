@@ -142,7 +142,7 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
         if (p.bed != null) p.bed!: p,
     };
     final sel = _sceneSelected(phase);
-    bool female(String hn) => erCaseOf(hn).sex.contains('หญิง');
+    bool female(String hn) => _sexOf(hn) == 'หญิง';
     // ผู้ป่วยที่ยังไม่ได้เตียง: หน้ารายละเอียดยืมเตียงแรกแสดงร่าง ใช้เพศของคนนี้แทน
     final borrow = _detail && sel.bed == null ? _roomBeds.first : null;
     // ลำดับเตียงในฉาก = ลำดับรายชื่อฝั่งซ้าย (คนที่มีเตียงก่อน แล้วเตียงที่เหลือ)
@@ -281,7 +281,7 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
                         final how = _regSent[p.hn]?.$1 ?? c.arrival;
                         return ErRoomWaiter(
                           color: p.esi?.color ?? _ink3,
-                          female: c.sex.contains('หญิง'),
+                          female: _sexOf(c.hn) == 'หญิง',
                           wheelchair: how == 'รถนั่ง' ||
                               how.startsWith('ส่งตัว') ||
                               how.startsWith('ส่งต่อ'),
@@ -558,9 +558,11 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
     }
     if (ev.startsWith('ถูก')) ev = ev.substring(3).trim();
     // ไม่มีเหตุในวลี = อาการหลักจากทั้งข้อความ (ปวด บวม เจ็บ ชา แผล ผื่น)
-    if (ev.isEmpty) {
+    // ตำแหน่งที่มีอาการอยู่ในคำแล้ว ("ปวดศีรษะ") ไม่เติมซ้ำ
+    const signs = ['ปวด', 'บวม', 'เจ็บ', 'ชา', 'ผื่น', 'แผล'];
+    if (ev.isEmpty && !signs.any(hit.contains)) {
       ev = [
-        for (final k in const ['ปวด', 'บวม', 'เจ็บ', 'ชา', 'ผื่น', 'แผล'])
+        for (final k in signs)
           if (cc.contains(k)) k
       ].take(2).join('');
     }
@@ -976,7 +978,8 @@ extension _FeaturesPatientBodyScenePart on _ErFlowHomeWidgetState {
     while (take < parts.length && parts.take(take).join(' ').length < 6) {
       take++;
     }
-    final ccTitle = parts.take(take).join(' ');
+    // หลายอาการคั่นด้วยลูกน้ำ: หัวเรื่องไม่มีลูกน้ำห้อยท้าย
+    final ccTitle = parts.take(take).join(' ').replaceFirst(RegExp(r',$'), '');
     final ccRest = parts.skip(take).join(' ');
     final bad = [
       for (final v in _vitalsFor(c))

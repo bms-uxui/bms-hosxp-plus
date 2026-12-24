@@ -69,6 +69,31 @@ List<ErTable> erTablesFor(String hn, ErTab tab) {
   final all = _tablesOf(c, x, tab);
   // ผู้ป่วยใหม่: เหลือแต่หัวตาราง (ตารางมีค่าตั้งต้นจำลอง เช่น รูม่านตา น้ำหนัก) · สัญญาณชีพมีเฉพาะที่วัดจริง
   if (!c.blank || tab == ErTab.vitals) return all;
+  // การส่งตรวจ: บันทึกแล้ว = แสดงเฉพาะค่าที่บันทึกจริง ตัดหมวดที่เป็นค่าตั้งต้นจำลองและช่องที่ยังว่าง
+  if (tab == ErTab.triage && (c.added != null || c.times.isNotEmpty)) {
+    const mock = {
+      'ข้อมูลรับเข้า',
+      'ข้อมูลการมา',
+      'ประเภทผู้ป่วย',
+      'ระดับความเร่งด่วน (ESI)',
+      'ผู้คัดกรอง'
+    };
+    final t = all.first;
+    final keep = [
+      for (final (i, r) in t.rows.indexed)
+        if (!mock.contains(r[0]) &&
+            !const {'', '-', 'ยังไม่ประเมิน'}.contains(r[2]))
+          i
+    ];
+    return [
+      ErTable(title: t.title, columns: t.columns, rows: [
+        for (final i in keep) t.rows[i]
+      ], alerts: {
+        for (final (n, i) in keep.indexed)
+          if (t.alerts.contains((i, 2))) (n, 2)
+      })
+    ];
+  }
   return [
     for (final t in all)
       ErTable(title: t.title, columns: t.columns, rows: const [])
@@ -1218,10 +1243,52 @@ const _allergyInfo = {
 }
 
 /// รูม่านตา (ค่าเดียวกับตารางคัดกรอง): ขนาด · การตอบสนอง · ช้าเมื่อ GCS < 15
+/// ผู้ป่วยใหม่ = ค่าที่บันทึกจริงเท่านั้น (ไม่คำนวณจาก GCS) · รายข้างดู [erPupilSides]
 String erPupilOf(ErCase c) {
+  if (c.blank) {
+    final s = [c.added?.pupilR, c.added?.pupilL].nonNulls;
+    if (s.isEmpty) return '-';
+    final mm = s.map((e) => e.$1).nonNulls.firstOrNull;
+    final re = s.map((e) => e.$2).nonNulls;
+    return [
+      mm == null ? '-' : '${_mm(mm)} mm',
+      if (re.isNotEmpty) re.any((r) => r != 'React') ? 'ช้า' : 'React',
+    ].join(' · ');
+  }
   final evm = _evm(c.gcs);
   if (evm == null) return '-';
   return evm.$1 + evm.$2 + evm.$3 < 15 ? '3 mm · ช้า' : '3 mm · React';
+}
+
+String _mm(double v) =>
+    v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(1);
+
+/// ขนาดรูม่านตา (มม.) ขวา, ซ้าย · '-' = ไม่ได้วัดข้างนั้น
+(String, String) erPupilSides(ErCase c) {
+  if (c.blank) {
+    String f((double?, String?)? e) => e?.$1 == null ? '-' : _mm(e!.$1!);
+    return (f(c.added?.pupilR), f(c.added?.pupilL));
+  }
+  final m = RegExp(r'(\d+(?:\.\d+)?)\s*mm').firstMatch(erPupilOf(c))?.group(1);
+  return (m ?? '-', m ?? '-');
+}
+
+/// ป้ายสถานะรูม่านตา (ข้อความ, ผิดปกติ) · null = ไม่มีข้อมูลพอ
+/// ไม่เท่ากัน = ต่างกันตั้งแต่ 1 มม. (เกณฑ์เดียวกับหน้าคัดกรอง)
+(String, bool)? erPupilState(ErCase c) {
+  if (!c.blank) {
+    final p = erPupilOf(c);
+    if (p == '-') return null;
+    return p.contains('ช้า') ? ('ช้า', true) : ('ตอบสนอง', false);
+  }
+  final r = c.added?.pupilR, l = c.added?.pupilL;
+  final re = [r?.$2, l?.$2].nonNulls;
+  if (re.contains('Fixed')) return ('ไม่ตอบสนอง', true);
+  if (r?.$1 != null && l?.$1 != null && (r!.$1! - l!.$1!).abs() >= 1.0) {
+    return ('ไม่เท่ากัน', true);
+  }
+  if (re.contains('Sluggish')) return ('ช้า', true);
+  return re.isEmpty ? null : ('ตอบสนอง', false);
 }
 
 /// อาการสำคัญบันทึกได้หลายคน (คัดกรอง แพทย์ พยาบาลประจำเตียง) เก่า → ใหม่
@@ -1365,8 +1432,16 @@ const Map<String, List<(String, String, List<ErLab>)>> _labHistory = {
 };
 
 String _arrivalTime(ErCase c) {
+  // ผู้ป่วยใหม่: เวลามาถึงที่กรอกตอนรับ
+  if (c.added?.at case final a?) return a;
   final ts = [...c.times, ...c.events.map((e) => e.time)]..sort();
   return ts.isEmpty ? '-' : ts.first;
+}
+
+/// ตาบวมปิด (E = C): ลืมตาประเมินไม่ได้ จึงไม่มีคะแนนรวม · คืน (V, M) · null = ไม่ใช่กรณีนี้
+(int, int)? erGcsClosed(String? g) {
+  final m = RegExp(r'^C\D*V(\d).*M(\d)').firstMatch(g ?? '');
+  return m == null ? null : (int.parse(m.group(1)!), int.parse(m.group(2)!));
 }
 
 (int, int, int)? _evm(String? g) {
@@ -1437,6 +1512,10 @@ String _bringer(String arrival) {
 /// น้ำหนัก/ส่วนสูงโดยประมาณตามเพศ-อายุ เยื้องตาม HN ให้แต่ละคนไม่ซ้ำกัน
 /// น้ำหนัก (kg) · ส่วนสูง (cm) · BMI (kg/m²) — ค่าเดียวกับตารางคัดกรอง
 /// BSA (m²) สูตร Mosteller = √(cm × kg / 3600)
+/// ผู้ป่วยใหม่: มีค่าจริงเมื่อบันทึกครบทั้งน้ำหนักและส่วนสูง (เช็กก่อนเรียก [erBody])
+bool erBodyKnown(ErCase c) =>
+    !c.blank || (c.added?.kg != null && c.added?.cm != null);
+
 ({double kg, int cm, double bmi, double bsa}) erBody(ErCase c) {
   final (kg, cm) = _bodySize(c);
   final m = cm / 100.0;
@@ -1449,6 +1528,7 @@ String _bringer(String arrival) {
 }
 
 (double, int) _bodySize(ErCase c) {
+  if (c.blank && erBodyKnown(c)) return (c.added!.kg!, c.added!.cm!.round());
   final d = int.parse(c.hn.substring(c.hn.length - 2)) % 7;
   if (c.age < 12) return (18.0 + c.age * 2.2 + d, 100 + c.age * 5 + d);
   final male = c.sex.contains('ชาย');
@@ -1461,10 +1541,19 @@ ErTable _triage(ErCase c, _Extra x) {
   String v(List<double> s, [int dp = 0]) =>
       s.isEmpty ? '-' : s.first.toStringAsFixed(dp);
   final (wt, ht) = _bodySize(c);
-  final evm = _evm(c.gcs);
-  final pupil = evm != null && evm.$1 + evm.$2 + evm.$3 < 15
-      ? '3 mm · React (ตอบสนองช้า)'
-      : '3 mm · React';
+  final evm = _evm(c.gcs), vm = erGcsClosed(c.gcs);
+  // ผู้ป่วยใหม่ = ค่าที่บันทึกจริงเท่านั้น
+  String side((double?, String?)? e) => e == null
+      ? '-'
+      : [if (e.$1 != null) '${_mm(e.$1!)} mm', if (e.$2 != null) e.$2!]
+          .join(' · ');
+  final pupil = evm == null
+      ? '-'
+      : evm.$1 + evm.$2 + evm.$3 < 15
+          ? '3 mm · React (ตอบสนองช้า)'
+          : '3 mm · React';
+  final (pupilL, pupilR) =
+      c.blank ? (side(c.added?.pupilL), side(c.added?.pupilR)) : (pupil, pupil);
   final rows = <List<String>>[
     ['ข้อมูลรับเข้า', 'วันที่เข้าห้องฉุกเฉิน', _visitDate],
     ['ข้อมูลรับเข้า', 'เวลาที่เข้าห้องฉุกเฉิน', t == '-' ? '-' : '$t น.'],
@@ -1479,8 +1568,16 @@ ErTable _triage(ErCase c, _Extra x) {
     ['ข้อมูลการมา', 'ผู้นำส่ง', _bringer(c.arrival)],
     ['ประเภทผู้ป่วย', 'ประเภทผู้ป่วย', triaged ? x.ptype : 'รอประเมิน'],
     ['อาการสำคัญ', 'อาการสำคัญ', c.cc],
-    ['Vital Sign', 'น้ำหนัก (kg)', wt.toStringAsFixed(1)],
-    ['Vital Sign', 'ส่วนสูง (cm)', '$ht'],
+    [
+      'Vital Sign',
+      'น้ำหนัก (kg)',
+      c.blank ? c.added?.kg?.toStringAsFixed(1) ?? '-' : wt.toStringAsFixed(1)
+    ],
+    [
+      'Vital Sign',
+      'ส่วนสูง (cm)',
+      c.blank ? c.added?.cm?.toStringAsFixed(0) ?? '-' : '$ht'
+    ],
     ['Vital Sign', 'อุณหภูมิ (°C)', v(c.bt, 1)],
     [
       'Vital Sign',
@@ -1494,25 +1591,31 @@ ErTable _triage(ErCase c, _Extra x) {
     [
       'การประเมินระดับความรู้สึกตัว (GCS)',
       'การลืมตา',
-      evm == null ? 'ยังไม่ประเมิน' : _eOpt[evm.$1]!
+      evm == null
+          ? (vm == null ? 'ยังไม่ประเมิน' : 'C-ตาบวมปิด')
+          : _eOpt[evm.$1]!
     ],
     [
       'การประเมินระดับความรู้สึกตัว (GCS)',
       'ตอบสนองการพูด',
-      evm == null ? 'ยังไม่ประเมิน' : _vOpt[evm.$2]!
+      evm == null
+          ? (vm == null ? 'ยังไม่ประเมิน' : _vOpt[vm.$1]!)
+          : _vOpt[evm.$2]!
     ],
     [
       'การประเมินระดับความรู้สึกตัว (GCS)',
       'การเคลื่อนไหว',
-      evm == null ? 'ยังไม่ประเมิน' : _mOpt[evm.$3]!
+      evm == null
+          ? (vm == null ? 'ยังไม่ประเมิน' : _mOpt[vm.$2]!)
+          : _mOpt[evm.$3]!
     ],
     [
       'ระดับความเจ็บปวด',
       'ระดับความเจ็บปวด (0-10)',
-      c.painScore == null ? '0' : '${c.painScore}'
+      c.painScore == null ? (c.blank ? '-' : '0') : '${c.painScore}'
     ],
-    ['รูม่านตา (Pupils)', 'ด้านซ้าย (L)', evm == null ? '-' : pupil],
-    ['รูม่านตา (Pupils)', 'ด้านขวา (R)', evm == null ? '-' : pupil],
+    ['รูม่านตา (Pupils)', 'ด้านซ้าย (L)', pupilL],
+    ['รูม่านตา (Pupils)', 'ด้านขวา (R)', pupilR],
     [
       'ระดับความเร่งด่วน (ESI)',
       'ระดับความเร่งด่วน (ESI)',

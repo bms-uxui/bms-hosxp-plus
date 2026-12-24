@@ -500,7 +500,11 @@ extension _TriagePhonePart on _ErFlowHomeWidgetState {
     _qCcNo.clear();
     _qCcAuto.clear();
     final rest = <String>[];
-    for (final x in (_hxRecs[hn]?.last['อาการสำคัญ'] ?? '').split(', ')) {
+    // ผู้ป่วยใหม่ที่มีอาการสำคัญแล้ว = เริ่มจากข้อความนั้น (บันทึกซ้ำแล้วของเดิมไม่หาย)
+    final seed = cs.blank && cs.cc.trim().isNotEmpty
+        ? cs.cc
+        : _hxRecs[hn]?.last['อาการสำคัญ'] ?? '';
+    for (final x in seed.split(', ')) {
       if (_qCcOpts.any((o) => o.$1 == x)) {
         _qCc.add(x);
       } else if (x.trim().isNotEmpty) {
@@ -537,14 +541,68 @@ extension _TriagePhonePart on _ErFlowHomeWidgetState {
     }
   }
 
+  /// บันทึกขั้นคัดกรองของพยาบาล (แท็บเล็ตและมือถือ): ผลลงที่ตัวผู้ป่วยจริง
+  /// ESI ประเภท Fast track · ผู้ป่วยใหม่ได้ GCS รูม่านตา ความปวด อาการสำคัญด้วย
+  /// ระดับที่ประเมินได้ต่างจากระดับเดิม = ถามก่อน ไม่เปลี่ยนให้เอง (P8 ความปลอดภัยผู้ป่วย)
+  Future<void> _admSave() async {
+    final p = _caseP();
+    final (lv, why) = _admWithVs(_triAdvise);
+    final cur = p.esi?.level;
+    var level = lv ?? cur;
+    if (lv != null && cur != null && lv != cur) {
+      final change = await _paperDialog<bool>(context,
+          heading: 'เปลี่ยนเป็น ESI $lv?',
+          sub: 'ตอนนี้เป็น ESI $cur\nผลประเมินครั้งนี้ได้ ESI $lv',
+          icon: Icons.swap_vert_rounded,
+          actions: [
+            ('คง ESI $cur', false, false),
+            ('เปลี่ยน', true, true),
+          ]);
+      // ปิดกล่องโดยไม่เลือก = ยังไม่บันทึก
+      if (change == null || !mounted) return;
+      if (!change) level = cur;
+    }
+    final type = _triPtype();
+    final ft = Map.of(_triFt), crit = _triFtCriteria();
+    _wfSaveBurst('คัดกรอง', atFull: () {
+      setState(() {
+        _speechDone.add(_speechStep);
+        _triInfoCommit(p.hn, neuro: true, cc: true);
+        final i = _patients.indexWhere((x) => x.hn == p.hn);
+        if (i >= 0) {
+          final q = _patients[i];
+          _patients[i] = _P(q.hn, q.name, q.stage, q.waitMin,
+              esi: level == null ? q.esi : _Esi.values[level - 1],
+              bed: q.bed,
+              note: q.note,
+              type: type ?? q.type);
+        }
+        // ประเมินได้ระดับ = ลงประวัติคัดแยกทุกครั้ง · คงระดับเดิม = บอกผลที่ประเมินได้ไว้ด้วย
+        if (lv != null && level != null) {
+          _triLogAdd(
+              p.hn,
+              cur,
+              level,
+              level == lv
+                  ? why.join(', ')
+                  : 'คง ESI $level ผลประเมินได้ ESI $lv: ${why.join(', ')}');
+        }
+        if (ft.isNotEmpty) {
+          // แฟ้มที่เปิดอยู่แล้วคงเวลาเดิม
+          _ftOpened[p.hn] = {...ft, ..._ftOf(p.hn)};
+          _ftCriteria[p.hn] = {...?_ftCriteria[p.hn], ...crit};
+          if (erCaseOf(p.hn).blank) _ftReal.add(p.hn);
+        }
+      });
+    }, onClose: () {
+      _admPage = 0;
+      _closeSpeech();
+    });
+  }
+
   Widget _admPhoneBody() {
     final pg = _admPage.clamp(0, 3);
-    void save() => _wfSaveBurst('คัดกรอง', atFull: () {
-          setState(() => _speechDone.add(_speechStep));
-        }, onClose: () {
-          _admPage = 0;
-          _closeSpeech();
-        });
+    void save() => _admSave();
     final body = switch (pg) {
       0 => _admPageCc(),
       1 => _admPageGcs(),
@@ -987,7 +1045,10 @@ extension _TriagePhonePart on _ErFlowHomeWidgetState {
         row(
             'GCS',
             e == null || v == null || m == null
-                ? null
+                ? switch (_triGcsClosed()) {
+                    final s? => '$s ตาบวมปิด ไม่มีคะแนนรวม',
+                    _ => null,
+                  }
                 : '${e + v + m}/15 (E$e V$v M$m)',
             1),
         row(

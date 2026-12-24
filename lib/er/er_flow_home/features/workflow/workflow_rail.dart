@@ -1610,6 +1610,8 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
                     _hxSaved.add(hn);
                     (_hxRecs[hn] ??= []).add(r);
                     _triVsCommit(hn);
+                    // อาการสำคัญจากจุดส่งตรวจเป็นหลัก ซักประวัติเติมให้เฉพาะตอนยังไม่มี (knowledge ข้อ 52)
+                    _triInfoCommit(hn, cc: erCaseOf(hn).cc.trim().isEmpty);
                     setState(() => _speechDone.add(_speechStep));
                   }, onClose: () {
                     setState(() {
@@ -2366,12 +2368,7 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
     _qCardNarrow = false;
     final pg = _admPage.clamp(0, pages.length - 1);
     final last = pg == pages.length - 1;
-    void save() => _wfSaveBurst('คัดกรอง', atFull: () {
-          setState(() => _speechDone.add(_speechStep));
-        }, onClose: () {
-          _admPage = 0;
-          _closeSpeech();
-        });
+    void save() => _admSave();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _hxStepper([for (final p in pages) (p.$1, p.$2)], pg,
           onTap: (i) => setState(() => _admPage = i)),
@@ -2821,10 +2818,14 @@ extension _FeaturesWorkflowWorkflowRailPart on _ErFlowHomeWidgetState {
               v % 1 == 0 ? v.toInt().toString() : v.toStringAsFixed(1);
           _triCtl('wt').text = saved?['น้ำหนัก'] ??
               lastOf('น้ำหนัก') ??
-              (_case.blank ? '' : num(body.kg));
+              (_case.blank
+                  ? (_case.added?.kg == null ? '' : num(_case.added!.kg!))
+                  : num(body.kg));
           _triCtl('ht').text = saved?['ส่วนสูง'] ??
               lastOf('ส่วนสูง') ??
-              (_case.blank ? '' : '${body.cm}');
+              (_case.blank
+                  ? (_case.added?.cm == null ? '' : num(_case.added!.cm!))
+                  : '${body.cm}');
           _triVsAt = null;
         }
       });

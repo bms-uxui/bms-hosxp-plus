@@ -961,6 +961,7 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
   /// เติมข้อมูลจากการลงทะเบียน/เคส แล้วเริ่มที่ คัดกรอง › อาการ
   void _openTriage(_P p) {
     final c = erCases[p.hn];
+    final now = erCaseOf(p.hn);
     final reg = _regSent[p.hn];
     _openQuickRegister();
     setState(() {
@@ -983,15 +984,27 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
       if (c != null) {
         _regSex = c.sex;
         _regDob = DateTime(DateTime.now().year - c.age, 1, 1);
+      } else {
+        // ผู้ป่วยใหม่: เท่าที่รู้ตอนรับ
+        _regSex = const {'ชาย', 'หญิง'}.contains(now.sex) ? now.sex : null;
+        _regDob = now.dob;
       }
+      // โรคประจำตัว หมู่เลือด ของคนนี้จริง (เดิมขึ้น DM, HT และหมู่เลือด O ทุกคน)
+      _regUnder
+        ..clear()
+        ..addAll(now.underlying);
+      _regBlood = now.bloodGroup.isEmpty ? null : now.bloodGroup;
       _regAllergy
         ..clear()
-        ..addAll(reg?.$3 ?? c?.allergies ?? const []);
+        ..addAll(reg?.$3 ?? now.allergies);
       _qArrive = reg?.$1 ?? c?.arrival ?? _qArrive;
       _qCc
         ..clear()
         ..addAll(reg?.$2 ?? const []);
-      if (_qCc.isEmpty && c != null) _regCtl('cc').text = c.cc;
+      // ข้อความที่พิมพ์เพิ่มตอนรับกลับมาด้วย ไม่ใช่เฉพาะตัวเลือก
+      _regCtl('cc').text = c != null
+          ? (_qCc.isEmpty ? c.cc : '')
+          : now.cc.split(', ').where((x) => !_qCc.contains(x)).join(', ');
     });
   }
 
@@ -1148,9 +1161,98 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
     return (null, const []);
   }
 
+  /// เก็บค่าที่ไม่ใช่สัญญาณชีพลงเคสของผู้ป่วยใหม่ หน้าผู้ป่วยเห็นทันที (2026-12-24)
+  /// ช่องกรอกใช้ร่วมกันทุกเคส: เก็บเฉพาะกลุ่มที่ฟอร์มที่กำลังบันทึกเป็นเจ้าของ
+  /// [body] น้ำหนัก ส่วนสูง · [neuro] ความรู้สึกตัว GCS รูม่านตา ความปวด · [cc] อาการสำคัญ
+  /// ช่องว่าง = ไม่ทับค่าเดิม
+  void _triInfoCommit(String hn,
+      {bool body = false, bool neuro = false, bool cc = false}) {
+    if (!erCaseOf(hn).blank) return;
+    final a = ErAdded();
+    final old = erAdded[hn];
+    a
+      ..cc = old?.cc
+      ..gcs = old?.gcs
+      ..loc = old?.loc
+      ..kg = old?.kg
+      ..cm = old?.cm
+      ..pain = old?.pain
+      ..pupilR = old?.pupilR
+      ..pupilL = old?.pupilL
+      ..bodyAt = old?.bodyAt
+      ..bodyFrom = old?.bodyFrom
+      ..at = old?.at;
+    var any = false;
+    if (body) {
+      final kg = _triVal('wt'), cm = _triVal('ht');
+      if (kg != null && kg > 0.0) a.kg = kg;
+      if (cm != null && cm > 0.0) a.cm = cm;
+      if (kg != null || cm != null) {
+        // ค่าเดิมจาก visit ก่อนที่ยังไม่ได้แก้ = ไม่ใช่ค่าที่วัดตอนนี้ (มีผลกับขนาดยา)
+        final last = _qLastWt;
+        final prior = last != null &&
+            (kg == null || kg == last.$1) &&
+            (cm == null || cm == last.$2);
+        a
+          ..bodyAt = prior ? null : _qClock(_triVsAt ?? DateTime.now())
+          ..bodyFrom = prior
+              ? '${last.$3.day} ${_FeaturesRegisterRegisterPagePart._thMonths[last.$3.month - 1]} ${(last.$3.year + 543) % 100}'
+              : null;
+        any = true;
+      }
+    }
+    if (neuro) {
+      // ประเมินไม่ครบ E V M = ยังไม่ลง · ตาบวมปิด (C) ลงเป็น C V M ไม่มีคะแนนรวม
+      int? sc(String? x) => x == null || x.startsWith('C')
+          ? null
+          : int.tryParse(x.substring(1, 2));
+      if ((sc(_triE) != null || (_triE?.startsWith('C') ?? false)) &&
+          sc(_triV) != null &&
+          sc(_triM) != null) {
+        a.gcs = '$_triE $_triV $_triM';
+        any = true;
+      }
+      if (_triLoc case final l?) {
+        a.loc = l;
+        any = true;
+      }
+      if (_triPain case final p?) {
+        a.pain = p;
+        any = true;
+      }
+      (double?, String?)? eye(String k) {
+        final mm = double.tryParse(_triPupil[k] ?? ''), re = _triPupil['${k}r'];
+        return mm == null && re == null ? null : (mm, re);
+      }
+
+      if (eye('R') case final r?) {
+        a.pupilR = r;
+        any = true;
+      }
+      if (eye('L') case final l?) {
+        a.pupilL = l;
+        any = true;
+      }
+    }
+    if (cc) {
+      final t = [..._qCc, _regCtl('cc').text.trim()]
+          .where((x) => x.isNotEmpty)
+          .join(', ');
+      if (t.isNotEmpty) {
+        a.cc = t;
+        any = true;
+      }
+    }
+    if (any) {
+      a.at ??= _qClock(_qAt);
+      erAdded[hn] = a;
+    }
+  }
+
   /// ส่งค่า V/S ที่กรอกตอนคัดกรองไปเป็นรอบล่าสุดของผู้ป่วย (หน้าผู้ป่วยเห็นทันที)
   /// ค่าที่ไม่ได้วัด ใช้ค่าล่าสุดเดิมของเคส · ไม่กรอกเลย = ไม่เพิ่มรอบ
   void _triVsCommit(String hn) {
+    _triInfoCommit(hn, body: true);
     const keys = ['hr', 'sbp', 'dbp', 'spo2', 'rr', 'bt'];
     if (keys.every((k) => _triVal(k) == null)) return;
     final c = erCaseOf(hn);
@@ -1170,6 +1272,7 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
   void _triSend(int level) {
     final p = _triP!;
     _triVsCommit(p.hn);
+    _triInfoCommit(p.hn, neuro: true);
     final i = _patients.indexWhere((x) => x.hn == p.hn);
     final cc = _regSent[p.hn]?.$2 ?? const [];
     _triLogAdd(p.hn, p.esi?.level, level, _triAdvise().$2.join(', '));
@@ -2284,12 +2387,21 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
     ],
   };
 
+  /// ตาบวมปิด และเลือก V M แล้ว = ประเมินครบ แต่ไม่มีคะแนนรวม · คืน "EC V5 M6"
+  String? _triGcsClosed() =>
+      (_triE?.startsWith('C') ?? false) && _triV != null && _triM != null
+          ? 'EC ${_triV!.substring(0, 2)} ${_triM!.substring(0, 2)}'
+          : null;
+
   /// คะแนนรวมตัวใหญ่ + แถบระดับ (13–15 เล็กน้อย · 9–12 ปานกลาง · ≤ 8 รุนแรง)
   Widget _gcsTotal(int? e, int? v, int? m) {
     final full = e != null && v != null && m != null;
     final sum = full ? e + v + m : null;
+    final closed = _triE?.startsWith('C') ?? false;
     final (lv, tone) = sum == null
-        ? ('เลือกให้ครบ E V M', _ink3)
+        ? _triGcsClosed() != null
+            ? ('ตาบวมปิด ไม่มีคะแนนรวม', _inkTitle)
+            : ('เลือกให้ครบ E V M', _ink3)
         : sum <= 8
             ? ('Severe ต้องดูแลทางเดินหายใจ', _red)
             : sum <= 12
@@ -2319,7 +2431,8 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
           ),
           Text(' /15', style: _t(13.0, color: _ink3, weight: FontWeight.w500)),
           const SizedBox(width: 14.0),
-          Text('${part('E', e)}  ${part('V', v)}  ${part('M', m)}',
+          Text(
+              '${closed ? 'EC' : part('E', e)}  ${part('V', v)}  ${part('M', m)}',
               style: _num(14.0, color: _ink2, weight: FontWeight.w600)),
         ]);
         final level = [

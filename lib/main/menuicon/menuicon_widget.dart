@@ -82,6 +82,10 @@ class _MenuiconWidgetState extends State<MenuiconWidget>
 
   @override
   Widget build(BuildContext context) {
+    // จอแคบกว่า 390 (Android กว้าง 360): ย่อความกว้างทุกปุ่มเท่ากันให้ครบ 5 ปุ่ม
+    // เต็มขนาด = 90 + 60 x 4 = 330 · ที่ใช้ได้ = กว้างจอ - ขอบ 58
+    final fit =
+        ((MediaQuery.sizeOf(context).width - 59.0) / 330.0).clamp(0.7, 1.0);
     return InkWell(
       splashColor: Colors.transparent,
       focusColor: Colors.transparent,
@@ -118,7 +122,7 @@ class _MenuiconWidgetState extends State<MenuiconWidget>
             width: widget!.stage == widget!.tab
                 ? () {
                     if (MediaQuery.sizeOf(context).width < kBreakpointSmall) {
-                      return 90.0;
+                      return 90.0 * fit;
                     } else if (MediaQuery.sizeOf(context).width <
                         kBreakpointMedium) {
                       return 90.0;
@@ -131,7 +135,7 @@ class _MenuiconWidgetState extends State<MenuiconWidget>
                   }()
                 : () {
                     if (MediaQuery.sizeOf(context).width < kBreakpointSmall) {
-                      return 60.0;
+                      return 60.0 * fit;
                     } else if (MediaQuery.sizeOf(context).width <
                         kBreakpointMedium) {
                       return 60.0;

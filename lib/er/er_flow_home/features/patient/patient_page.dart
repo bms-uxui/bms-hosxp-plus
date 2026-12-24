@@ -809,6 +809,7 @@ extension _FeaturesPatientPatientPagePart on _ErFlowHomeWidgetState {
     // เข้าหน้าผู้ป่วย (จากหน้าเตียง/ภาพรวม) = แผง workflow เริ่มใหม่ทุกครั้ง แม้เป็นคนเดิมที่เพิ่งกดออกไป
     // หุบแผง · กลับขั้นแรกที่หน้าแนะนำ · ปิดหน้าพิมพ์/ฟอร์มย่อยที่ค้าง (ข้อมูลที่กรอกยังอยู่)
     _wfResetOpen();
+    if (!_detail) _mciPtBack = null;
     setState(() {
       _detail = true;
       _detailTab = tab;
@@ -897,6 +898,7 @@ extension _FeaturesPatientPatientPagePart on _ErFlowHomeWidgetState {
 
   void _openPatient(_P p) {
     _drMenuForget();
+    _mciPtBack = null;
     if (_speechOpen) _closeSpeech();
     _vsPick.clear();
     // เคสที่ยังไม่เคยสั่ง Order Set (mock): เปิดเคสแล้วเริ่มจากใบเปล่า
