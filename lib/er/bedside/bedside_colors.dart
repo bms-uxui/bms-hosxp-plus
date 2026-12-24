@@ -4,7 +4,7 @@ part of 'bedside_display.dart';
 
 /// สีตั้งต้นของแต่ละระดับ (ค่าที่ใช้มาตลอด)
 const Map<int, Color> kEsiDefaultColors = {
-  1: Color(0xFFA50021),
+  1: Color(0xFFAD191F),
   2: Color(0xFFFF5733),
   3: Color(0xFFFFBC00),
   4: Color(0xFF006233),
@@ -25,7 +25,7 @@ final ValueNotifier<Map<int, Color>> bedsideEsiColors =
 
 const String _kEsiColorsKey = 'bedside_esi_colors';
 
-/// อ่านสีที่ตั้งไว้ในเครื่อง (รูปแบบ "1:FFA50021,3:FF..." )
+/// อ่านสีที่ตั้งไว้ในเครื่อง (รูปแบบ "1:FFAD191F,3:FF..." )
 Future<void> loadBedsideEsiColors() async {
   try {
     final p = await SharedPreferences.getInstance();
@@ -75,7 +75,7 @@ double _contrastOnWhiteText(Color c) {
 
 /// ชุดสีสำเร็จรูปให้เลือกเร็ว (โทนที่ใช้กับระดับความเร่งด่วนทั่วไป)
 const List<Color> _kPresets = [
-  Color(0xFFA50021),
+  Color(0xFFAD191F),
   Color(0xFFD93025),
   Color(0xFFFF4B4B),
   Color(0xFFFF5733),

@@ -281,19 +281,77 @@ class _EsiTone {
   /// และ 2026-12-24 "text ขาวสิ" บนพื้น ESI 3 หลังลองตัวเข้ม) อย่าเลือกตัวเข้มให้เองอีก
   Color get on => Colors.white;
 
-  /// พื้นอ่อน (ขาวบนสีไม่ถึง 3:1 เช่น ESI 3 เหลือง) = เงาเข้มใต้ตัวช่วยอ่าน · [k] = ขยายตามขนาดตัว
-  List<Shadow>? onShadow([double k = 1.0]) => _contrastOnWhiteText(color) >= 3.0
-      ? null
-      : [
-          Shadow(
-              color: ink.withValues(alpha: 0.55),
-              blurRadius: 6.0 * k,
-              offset: Offset(0.0, 2.0 * k)),
-        ];
+  /// เงาบางใต้ตัวหนังสือขาวบนพื้นสี เหมือนกันทุกระดับ (ผู้ใช้ 2026-12-24 "ทำไมมี drop shadow
+  /// แค่ esi 3" เดิมมีเฉพาะพื้นที่ขาวอ่านไม่ถึง 3:1) · [k] = ขยายตามขนาดตัว
+  List<Shadow> onShadow([double k = 1.0]) => [
+        Shadow(
+            color: ink.withValues(alpha: 0.55),
+            blurRadius: 6.0 * k,
+            offset: Offset(0.0, 2.0 * k)),
+      ];
+
+  /// ชุดสีเตียงหลังเลขเตียงบนพื้นนี้ · สีตั้งต้นจูนมือทีละระดับ ([_kBedPaints])
+  /// สีที่ผู้ใช้ตั้งเอง = คำนวณตามหลักเดียวกัน
+  _BedPaint get bed => _kBedPaints[color.toARGB32()] ?? _BedPaint.on(color);
 
   /// ตัวหนังสือสีระดับบนพื้นขาว (notch): สีระดับเองถ้าเข้มพอ (≥ 4.5:1) ไม่งั้น ink
   Color get onWhite => _contrastOnWhiteText(color) >= 4.5 ? color : ink;
 }
+
+/// สี 4 ส่วนของเตียง 3D หลังเลขเตียง: โครง ที่นอน เงา แสง
+/// (ผู้ใช้ 2026-12-24 "tune สีให้มันดูดีในแต่ละ bg แยกไปเลย ไม่ต้องใช้สีเดียวกัน")
+class _BedPaint {
+  const _BedPaint(this.frame, this.mattress, this.shade, this.light);
+
+  /// โครงกับที่นอนคนละเฉดแต่ตระกูลเดียวกับพื้น · พื้นเข้ม = เตียงสว่างกว่าพื้น
+  /// พื้นสว่าง = ที่นอนเข้มกว่าพื้นเพื่อดันเลขขาว · เงาไม่ผสมดำ (หม่น)
+  factory _BedPaint.on(Color bg) {
+    final base = HSLColor.fromColor(bg);
+    final from = bg.computeLuminance() + 0.05;
+    // เลื่อนเฉดเข้าหาสีข้างเคียงที่ยังสด: เหลืองไปส้ม เขียวไปน้ำทะเล น้ำเงินไปฟ้า
+    // แดงไปกุหลาบ (ไปทางส้มแล้วออกน้ำตาล)
+    final side = base.hue >= 70.0 && base.hue < 200.0 ? 18.0 : -12.0;
+    final hue = (base.hue + side) % 360.0;
+    Color tone(HSLColor h, double ratio) {
+      final up = ratio > 1.0;
+      var c = up ? h.withSaturation(h.saturation.clamp(0.0, 0.75)) : h;
+      while (c.lightness > 0.02 && c.lightness < 0.95) {
+        final r = (c.toColor().computeLuminance() + 0.05) / from;
+        if (up ? r >= ratio : r <= ratio) break;
+        c = c
+            .withLightness((c.lightness + (up ? 0.01 : -0.01)).clamp(0.0, 1.0));
+      }
+      return c.toColor();
+    }
+
+    return _contrastOnWhiteText(bg) >= 4.5
+        ? _BedPaint(tone(base, 1.5), tone(base.withHue(hue), 1.7),
+            tone(base, 0.85), tone(base, 2.4))
+        : _BedPaint(tone(base, 0.90), tone(base.withHue(hue), 0.70),
+            tone(base, 0.62), Color.lerp(bg, Colors.white, 0.3)!);
+  }
+
+  final Color frame, mattress, shade, light;
+}
+
+/// ชุดสีเตียงของสีตั้งต้นแต่ละระดับ (key = สีพื้น)
+const Map<int, _BedPaint> _kBedPaints = {
+  // ESI 1 แดง: ที่นอนกุหลาบ (ส้มแล้วออกน้ำตาล · แดงเข้มแล้ว "ดูดำ ๆ มืด ๆ")
+  0xFFAD191F: _BedPaint(Color(0xFFC9353B), Color(0xFFE2495F), Color(0xFF9A1A28),
+      Color(0xFFEC7C86)),
+  // ESI 2 ส้ม: ที่นอนแดงอมส้ม
+  0xFFFF5733: _BedPaint(Color(0xFFFF7D55), Color(0xFFEC4430), Color(0xFFDB4020),
+      Color(0xFFFFA382)),
+  // ESI 3 เหลือง: ที่นอนส้ม
+  0xFFFFBC00: _BedPaint(Color(0xFFFFAA12), Color(0xFFF58600), Color(0xFFE08300),
+      Color(0xFFFFC84A)),
+  // ESI 4 เขียว: ที่นอนเขียวน้ำทะเล
+  0xFF006233: _BedPaint(Color(0xFF17845B), Color(0xFF0C8C82), Color(0xFF00563A),
+      Color(0xFF45AB83)),
+  // ESI 5 น้ำเงิน: ที่นอนฟ้า
+  0xFF06418F: _BedPaint(Color(0xFF2463C4), Color(0xFF1480D2), Color(0xFF063E8A),
+      Color(0xFF5494E8)),
+};
 
 /// สีประจำระดับ: ค่าที่ผู้ใช้ตั้งเอง ([bedsideEsiColors] หน้าตั้งค่าสี) ไม่งั้นสีตั้งต้น
 /// ESI 4, 5 เคยลองตัวขาว: บนพื้นช่วงบนที่ยังอ่อน contrast 1.3–1.7 ไม่ผ่าน WCAG (≥ 3:1 ตัวใหญ่)
@@ -706,11 +764,10 @@ class _BedsideDisplayState extends State<BedsideDisplay>
     );
   }
 
-  /// เตียงใบเดียวกับไอคอนแอป bedboard สีจริง หลังเลขเตียง (ผู้ใช้ 2026-12-24 "เอารูปเตียงแบบไอคอน
-  /// มาใส่ … หลังเลขเตียง" → "ลองใส่สีของเตียงจริง ๆ มาสิ")
-  /// - ล่างจางหายในไฟล์ภาพ ("เอาล่าง faded out") · หรี่ภาพ 16% ให้เลขขาวเป็นสิ่งที่สว่างที่สุด
-  /// - ทึบ 62%: 100% แล้ว "เตียงแอบดึงสายตาเกินพอดี" · 35% แล้ว "เตียงจางไป"
-  /// - ลองแล้วไม่ผ่าน: สัญลักษณ์เตียงแบน, เตียงขาวโปร่งสีเดียว
+  /// เตียงใบเดียวกับไอคอนแอป bedboard หลังเลขเตียง · ภาพแยกเป็น 4 หน้ากาก (โครง ที่นอน เงา แสง)
+  /// ระบายตามชุดสีของพื้นนั้น ([_EsiTone.bed]) · ล่างจางหายในไฟล์ภาพ ("เอาล่าง faded out")
+  /// ลองแล้วไม่ผ่าน: สัญลักษณ์เตียงแบน, เตียงขาวโปร่ง, สีจริงโปร่ง 62% (ขุ่นบนเหลือง),
+  /// สูตรสีเดียวกับพื้นใช้ทุกระดับ (หม่นบนเหลือง มืดบนแดง)
   Widget _bedArt() {
     const ratio = 864.0 / 642.0;
     final h = _right ? 520.0 : 560.0;
@@ -727,9 +784,16 @@ class _BedsideDisplayState extends State<BedsideDisplay>
         0.55,
         Transform.flip(
           flipX: _right,
-          child: Image.asset('assets/images/er_bedside_bed_bg.png',
-              opacity: const AlwaysStoppedAnimation(0.62),
-              filterQuality: FilterQuality.medium),
+          child: Stack(fit: StackFit.expand, children: [
+            for (final (part, c) in [
+              ('frame', tone.bed.frame),
+              ('mattress', tone.bed.mattress),
+              ('shade', tone.bed.shade),
+              ('light', tone.bed.light),
+            ])
+              Image.asset('assets/images/er_bedside_bed_$part.png',
+                  color: c, filterQuality: FilterQuality.medium),
+          ]),
         ),
         from: const Offset(0.0, 24.0),
       ),
@@ -762,21 +826,11 @@ class _BedsideDisplayState extends State<BedsideDisplay>
             Positioned(
               left: -side,
               top: m.base - m.bl,
-              // ขาวทึบ + เงาเข้มของสีระดับ: เลขต้องแยกจากเตียงสีจริงข้างหลัง (เดิมไล่จางลงล่าง
-              // แล้วกลืนกับโครงเตียงสีขาว)
               child: Text(p.bed,
                   softWrap: false,
-                  style: m.style.copyWith(color: c, shadows: [
-                    // ขอบคมใกล้ตัวเลข + เงานุ่มรอบนอก
-                    Shadow(
-                        color: tone.ink.withValues(alpha: 0.55),
-                        blurRadius: 5.0,
-                        offset: const Offset(0.0, 2.0)),
-                    Shadow(
-                        color: tone.ink.withValues(alpha: 0.75),
-                        blurRadius: 24.0,
-                        offset: const Offset(0.0, 7.0)),
-                  ])),
+                  // เงาชุดเดียวกับชื่อผู้ป่วยฝั่งซ้าย (ผู้ใช้ 2026-12-24)
+                  style:
+                      m.style.copyWith(color: c, shadows: tone.onShadow(1.5))),
             ),
           ]),
         ),

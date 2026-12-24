@@ -12,7 +12,7 @@ mkdir -p "$OUT/assets/assets/images" "$OUT/assets/assets/fonts"
 for f in med lab xray proc_cap other; do cp "build/web/assets/assets/images/er_os_$f.png" "$OUT/assets/assets/images/"; done
 # รูปเตียง 3D หน้าเตียงว่าง (ชุดเดียวกับแอปหลัก)
 # เตียงจาง ๆ หลังเลขเตียง (แยกจากไอคอนแอป bedboard)
-cp build/web/assets/assets/images/er_bedside_bed_bg.png "$OUT/assets/assets/images/"
+cp build/web/assets/assets/images/er_bedside_bed_*.png "$OUT/assets/assets/images/"
 cp build/web/assets/assets/images/er_obs_bed.png "$OUT/assets/assets/images/"
 cp build/web/assets/assets/fonts/GoogleSans.ttf build/web/assets/assets/fonts/NotoSansThai.ttf "$OUT/assets/assets/fonts/"
 python3 - "$OUT/assets/FontManifest.json" <<'PY'
