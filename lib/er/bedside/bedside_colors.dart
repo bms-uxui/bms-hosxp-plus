@@ -1,5 +1,5 @@
 // ตั้งค่าสีประจำแต่ละระดับ ESI เอง (ผู้ใช้ 2026-12-21 "ทำหน้าตั้งค่าให้ custom สีแต่ละ level เองได้ไปเลย")
-// เปิดจากเมนูช่วยเหลือ · ปรับแล้วป้ายเปลี่ยนทันที · จำไว้ในเครื่อง (shared_preferences)
+// อยู่ในหน้าตั้งค่า (bedside_settings.dart) · ปรับแล้วป้ายเปลี่ยนทันที · จำไว้ในเครื่อง (shared_preferences)
 part of 'bedside_display.dart';
 
 /// สีตั้งต้นของแต่ละระดับ (ค่าที่ใช้มาตลอด)
@@ -60,11 +60,11 @@ Future<void> _saveEsiColors() async {
   } catch (_) {}
 }
 
+/// ปรับสีเป็นค่าร่าง (เขียนลงเครื่องตอนกดบันทึกในหน้าตั้งค่า)
 void _setEsiColor(int esi, Color? c) {
   final m = {...bedsideEsiColors.value};
   c == null ? m.remove(esi) : m[esi] = c;
   bedsideEsiColors.value = m;
-  _saveEsiColors();
 }
 
 /// contrast ตามสูตร WCAG ของตัวขาวบนสี [c]
@@ -92,200 +92,17 @@ const List<Color> _kPresets = [
   Color(0xFF5F6368),
 ];
 
-/// หน้าตั้งค่าสีประจำระดับ: ซ้าย = รายการ 5 ระดับ · ขวา = ตัวอย่าง + ปรับสี
-class BedsideColorSettings extends StatefulWidget {
-  const BedsideColorSettings({super.key, this.initial = 3});
+/// ปรับสีของระดับหนึ่ง (อยู่ในหน้าตั้งค่า)
+class _EsiColorEditor extends StatelessWidget {
+  const _EsiColorEditor({required this.esi});
 
-  final int initial;
-
-  @override
-  State<BedsideColorSettings> createState() => _BedsideColorSettingsState();
-}
-
-class _BedsideColorSettingsState extends State<BedsideColorSettings> {
-  late int _sel = widget.initial.clamp(1, 5);
-
-  @override
-  void initState() {
-    super.initState();
-    bedsideEsiColors.addListener(_changed);
-  }
-
-  @override
-  void dispose() {
-    bedsideEsiColors.removeListener(_changed);
-    super.dispose();
-  }
-
-  void _changed() {
-    if (mounted) setState(() {});
-  }
-
-  Color _colorOf(int e) => bedsideEsiColors.value[e] ?? kEsiDefaultColors[e]!;
-
-  /// คืนค่าเริ่มต้นทุกระดับ: ถามก่อน (ยกเลิก + คืนค่า สีแดง)
-  Future<void> _restoreAll() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('คืนค่าสีเริ่มต้นทุกระดับ',
-            style: _bs(18.0, FontWeight.w700, color: _kInk)),
-        content: Text('สีที่ปรับไว้ของทุกระดับจะกลับเป็นสีเริ่มต้น',
-            style: _bs(15.0, FontWeight.w500, color: _kGrey)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child:
-                Text('ยกเลิก', style: _bs(15.0, FontWeight.w500, color: _kInk)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text('คืนค่า',
-                style: _bs(15.0, FontWeight.w700, color: _kFtRed)),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    bedsideEsiColors.value = const {};
-    _saveEsiColors();
-  }
-
-  /// แนวนอน: แถบบน (กลับ ชื่อหน้า ปุ่มคืนค่าเริ่มต้น) · ซ้าย = ตัวอย่างป้ายจริงย่อ + เลือกระดับ
-  /// · ขวา = ปรับสี (ผู้ใช้ 2026-12-21 "ผมต้องการให้เห็น preview ของจริงด้วย และมีปุ่ม restore to default")
-  @override
-  Widget build(BuildContext context) {
-    final custom = bedsideEsiColors.value.isNotEmpty;
-    return Scaffold(
-      backgroundColor: const Color(0xFFF7F7F7),
-      body: SafeArea(
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4.0, 4.0, 16.0, 0.0),
-            child: Row(children: [
-              IconButton(
-                tooltip: 'กลับ',
-                onPressed: () => Navigator.of(context).maybePop(),
-                icon: const Icon(Icons.arrow_back_rounded, color: _kInk),
-              ),
-              Text('สีประจำระดับ ESI',
-                  style: _bs(20.0, FontWeight.w700, color: _kInk)),
-              const Spacer(),
-              // ปุ่มคืนค่าเริ่มต้น (Duolingo ขาว ขอบเทา) · ยังไม่ได้ปรับ = จาง แตะไม่ได้
-              Opacity(
-                opacity: custom ? 1.0 : 0.45,
-                child: GestureDetector(
-                  onTap: custom ? _restoreAll : null,
-                  child: Container(
-                    height: 38.0,
-                    padding: const EdgeInsets.symmetric(horizontal: 14.0),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12.0),
-                      border: Border.all(color: _kEdge, width: 2.0),
-                      boxShadow: const [
-                        BoxShadow(color: _kEdge, offset: Offset(0.0, 3.0)),
-                      ],
-                    ),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(Icons.restart_alt_rounded,
-                          size: 20.0, color: _kInk),
-                      const SizedBox(width: 6.0),
-                      Text('คืนค่าเริ่มต้น',
-                          style: _bs(14.0, FontWeight.w700, color: _kInk)),
-                    ]),
-                  ),
-                ),
-              ),
-            ]),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16.0, 6.0, 16.0, 10.0),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    flex: 11,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Flexible(child: _realPreview()),
-                        const SizedBox(height: 10.0),
-                        _levelChips(),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 16.0),
-                  Expanded(
-                    flex: 8,
-                    child: SingleChildScrollView(child: _controls(_sel)),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ]),
-      ),
-    );
-  }
-
-  /// ตัวอย่างของจริง: หน้าป้ายเตียงตัวจริงย่อขนาด ระดับที่เลือก สีที่ปรับ (แตะไม่ได้)
-  Widget _realPreview() => AspectRatio(
-        aspectRatio: _kW / _kH,
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14.0),
-            border: Border.all(color: _kEdge, width: 2.0),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: IgnorePointer(
-            child: BedsideDisplay(
-              key: ValueKey('preview-$_sel'),
-              esi: _sel,
-              fastTracks: const [],
-              preview: true,
-            ),
-          ),
-        ),
-      );
-
-  /// เลือกระดับ: ชิป ESI 1–5 พร้อมวงสีปัจจุบัน · เลือกอยู่ = ขอบฟ้าพื้นฟ้าอ่อน (Duolingo)
-  Widget _levelChips() => Wrap(spacing: 8.0, runSpacing: 8.0, children: [
-        for (var e = 1; e <= 5; e++)
-          GestureDetector(
-            onTap: () => setState(() => _sel = e),
-            child: Container(
-              height: 40.0,
-              padding: const EdgeInsets.symmetric(horizontal: 10.0),
-              decoration: BoxDecoration(
-                color: _sel == e ? _kSelFill : Colors.white,
-                borderRadius: BorderRadius.circular(12.0),
-                border:
-                    Border.all(color: _sel == e ? _kSel : _kEdge, width: 2.0),
-                boxShadow: [
-                  BoxShadow(
-                      color: _sel == e ? _kSel : _kEdge,
-                      offset: const Offset(0.0, 3.0)),
-                ],
-              ),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Container(
-                  width: 18.0,
-                  height: 18.0,
-                  decoration:
-                      BoxDecoration(color: _colorOf(e), shape: BoxShape.circle),
-                ),
-                const SizedBox(width: 6.0),
-                Text('ESI $e', style: _bs(14.0, FontWeight.w700, color: _kInk)),
-              ]),
-            ),
-          ),
-      ]);
+  final int esi;
 
   /// ปรับสีของระดับที่เลือก: ชื่อระดับ → เฉด ความสด ความสว่าง → ชุดสี → รหัสสี + contrast
-  Widget _controls(int e) {
-    final c = _colorOf(e);
+  @override
+  Widget build(BuildContext context) {
+    final e = esi;
+    final c = _esiTone(e).color;
     final hsv = HSVColor.fromColor(c);
     final cr = _contrastOnWhiteText(c);
     final pass = cr >= 3.0;
@@ -295,19 +112,6 @@ class _BedsideColorSettingsState extends State<BedsideColorSettings> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(children: [
-          Text('ESI $e ${_kEsiLabels[e]}',
-              style: _bs(16.0, FontWeight.w700, color: _kInk)),
-          const Spacer(),
-          if (bedsideEsiColors.value.containsKey(e))
-            GestureDetector(
-              onTap: () => _setEsiColor(e, null),
-              child: Text('คืนค่าเดิมระดับนี้',
-                  style: _bs(13.0, FontWeight.w500, color: _kGrey)
-                      .copyWith(decoration: TextDecoration.underline)),
-            ),
-        ]),
-        const SizedBox(height: 6.0),
         _slider(
           'เฉดสี',
           hsv.hue / 360.0,
@@ -394,14 +198,13 @@ class _BedsideColorSettingsState extends State<BedsideColorSettings> {
                   ),
                 ),
                 SliderTheme(
-                  data: SliderTheme.of(context).copyWith(
+                  data: const SliderThemeData(
                     trackHeight: 12.0,
                     activeTrackColor: Colors.transparent,
                     inactiveTrackColor: Colors.transparent,
-                    overlayColor: const Color(0x14000000),
+                    overlayColor: Color(0x14000000),
                     thumbColor: Colors.white,
-                    thumbShape:
-                        const RoundSliderThumbShape(enabledThumbRadius: 11.0),
+                    thumbShape: RoundSliderThumbShape(enabledThumbRadius: 11.0),
                   ),
                   child: Slider(value: v.clamp(0.0, 1.0), onChanged: onChanged),
                 ),

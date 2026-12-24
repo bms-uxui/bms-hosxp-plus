@@ -17,22 +17,22 @@ class BedsideBed {
 /// รหัสเครื่องนี้ (ตัวอย่าง: ของจริงอ่านจากเครื่อง)
 const String kBedsideDeviceId = 'BSD-7F3A';
 
-/// เตียงตัวอย่าง: 10 เตียง A1–B5 มีผู้ป่วย 8 ว่าง 2 (B4 B5) ตามหน้า Bed View ในแอปหลัก
+/// เตียงตัวอย่าง: 10 เตียง 0S01–0S10 (รูปแบบเลขเตียงจากผู้ใช้ 2026-12-24) มีผู้ป่วย 8 ว่าง 2
 /// เครื่องที่ผูกอยู่แล้วเป็นค่าตัวอย่าง (ยังไม่ต่อระบบ)
 const List<List<BedsideBed>> kBedsideBeds = [
   [
-    BedsideBed('A1'),
-    BedsideBed('A2', device: 'BSD-21C0'),
-    BedsideBed('A3'),
-    BedsideBed('A4', device: 'BSD-9E14'),
-    BedsideBed('A5'),
+    BedsideBed('0S01'),
+    BedsideBed('0S02', device: 'BSD-21C0'),
+    BedsideBed('0S03'),
+    BedsideBed('0S04', device: 'BSD-9E14'),
+    BedsideBed('0S05'),
   ],
   [
-    BedsideBed('B1', device: 'BSD-4A7D'),
-    BedsideBed('B2'),
-    BedsideBed('B3'),
-    BedsideBed('B4', occupied: false),
-    BedsideBed('B5', occupied: false),
+    BedsideBed('0S06', device: 'BSD-4A7D'),
+    BedsideBed('0S07'),
+    BedsideBed('0S08'),
+    BedsideBed('0S09', occupied: false),
+    BedsideBed('0S10', occupied: false),
   ],
 ];
 
@@ -60,7 +60,7 @@ class BedsideHome extends StatefulWidget {
   final int? esi;
   final List<String>? fastTracks;
 
-  /// เตียงที่ส่งมาตรง (เว็บ ?bed=A1) ใช้แทนค่าที่จำไว้
+  /// เตียงที่ส่งมาตรง (เว็บ ?bed=0S01) ใช้แทนค่าที่จำไว้
   final String? bed;
 
   @override
@@ -79,6 +79,7 @@ class _BedsideHomeState extends State<BedsideHome> {
   void initState() {
     super.initState();
     loadBedsideEsiColors(); // สีประจำระดับที่ตั้งไว้ในเครื่อง
+    loadBedsideLayout(); // รูปแบบหน้าจอที่เลือกไว้
     if (widget.bed != null) {
       _bed = widget.bed;
       _ready = true;
@@ -86,7 +87,9 @@ class _BedsideHomeState extends State<BedsideHome> {
       SharedPreferences.getInstance().then((p) {
         if (!mounted) return;
         setState(() {
-          _bed = p.getString(_key);
+          // เตียงที่จำไว้ไม่อยู่ในรายการแล้ว (เช่นเปลี่ยนรูปแบบเลขเตียง) = ผูกใหม่
+          final saved = p.getString(_key);
+          _bed = saved == null ? null : _bedByCode(saved)?.code;
           _ready = true;
         });
       }).catchError((_) {
@@ -485,15 +488,28 @@ class _BedsideBindState extends State<BedsideBind>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(children: [
+                // เลขเตียงขนาดเต็มเสมอ · จอแคบ = ย่อสถานะแทน
                 Text(b.code,
-                    style: _bs(30.0, FontWeight.w700, color: codeC)
+                    style: _bs(27.0, FontWeight.w700, color: codeC)
                         .copyWith(height: 1.1)),
-                const Spacer(),
-                Icon(free ? Icons.check_circle_rounded : Icons.person_rounded,
-                    size: 16.0, color: stateC),
-                const SizedBox(width: 4.0),
-                Text(free ? 'ว่าง' : 'มีผู้ป่วย',
-                    style: _bs(14.0, FontWeight.w700, color: stateC)),
+                const SizedBox(width: 8.0),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Row(children: [
+                      Icon(
+                          free
+                              ? Icons.check_circle_rounded
+                              : Icons.person_rounded,
+                          size: 16.0,
+                          color: stateC),
+                      const SizedBox(width: 4.0),
+                      Text(free ? 'ว่าง' : 'มีผู้ป่วย',
+                          style: _bs(14.0, FontWeight.w700, color: stateC)),
+                    ]),
+                  ),
+                ),
               ]),
               const Spacer(),
               Row(children: [
@@ -593,32 +609,32 @@ class _RebindDialog extends StatelessWidget {
           ),
         ),
       );
-
-  Widget _dlgBtn(
-          String t, Color fill, Color deep, Color ink, VoidCallback tap) =>
-      GestureDetector(
-        onTap: tap,
-        child: Container(
-          height: 44.0,
-          padding: const EdgeInsets.symmetric(horizontal: 20.0),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: BorderRadius.circular(12.0),
-            border: fill == Colors.white
-                ? Border.all(color: _kEdge, width: 2.0)
-                : null,
-            boxShadow: [BoxShadow(color: deep, offset: const Offset(0.0, 4.0))],
-          ),
-          child: Text(t, style: _bs(16.0, FontWeight.w700, color: ink)),
-        ),
-      );
 }
+
+/// ปุ่มในกล่องยืนยันของจอข้างเตียง
+Widget _dlgBtn(String t, Color fill, Color deep, Color ink, VoidCallback tap) =>
+    GestureDetector(
+      onTap: tap,
+      child: Container(
+        height: 44.0,
+        padding: const EdgeInsets.symmetric(horizontal: 20.0),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(12.0),
+          border: fill == Colors.white
+              ? Border.all(color: _kEdge, width: 2.0)
+              : null,
+          boxShadow: [BoxShadow(color: deep, offset: const Offset(0.0, 4.0))],
+        ),
+        child: Text(t, style: _bs(16.0, FontWeight.w700, color: ink)),
+      ),
+    );
 
 /// หน้าเตียงว่าง (ผู้ใช้ 2026-12-21 "ทำหน้า free state ด้วยว่าเตียงนี้ว่าง")
 /// ผืน 1650×750 ชุดเดียวกับป้าย: พื้นขาวไล่เทาอมฟ้าอ่อน (ไม่ใช้สีระดับความเร่งด่วน เพราะไม่มีผู้ป่วย)
 /// ซ้าย = รูปเตียง 3D เต็มใบ ชุดเดียวกับแอปหลัก (er_obs_bed · er_ov_bed_pop ครอปเตียงขาด) · ขวา = "เตียงว่าง" ตัวใหญ่ + พร้อมรับผู้ป่วยใหม่
-/// ป้ายเตียงอยู่ข้างหัวเรื่อง · มุมขวาล่าง = ปุ่ม i เมนู (เปลี่ยนเตียง / กลับหน้าผู้ป่วยเมื่อเปิดดูจากเมนู)
+/// ป้ายเตียงอยู่ข้างหัวเรื่อง · กดค้าง = หน้าตั้งค่า (เปลี่ยนเตียง / กลับหน้าผู้ป่วยอยู่ในนั้น)
 class _BedsideVacant extends StatefulWidget {
   const _BedsideVacant(
       {required this.bed, required this.onRebind, this.onBack});
@@ -626,7 +642,7 @@ class _BedsideVacant extends StatefulWidget {
   final String bed;
   final VoidCallback onRebind;
 
-  /// มี = เปิดดูจากเมนูของหน้าผู้ป่วย (ปุ่มกลับหน้าผู้ป่วย)
+  /// มี = เปิดดูจากหน้าตั้งค่า (เตียงนี้มีผู้ป่วยอยู่ กลับได้)
   final VoidCallback? onBack;
 
   @override
@@ -635,10 +651,8 @@ class _BedsideVacant extends StatefulWidget {
 
 class _BedsideVacantState extends State<_BedsideVacant>
     with TickerProviderStateMixin {
-  bool _menu = false;
-
   /// ท่าเข้า (ผู้ใช้ 2026-12-21 "เพิ่ม appear motion ให้กับทุกอย่าง"): แผงเขียวเลื่อนเข้าจากขวา
-  /// → รูปเตียงเข้าจากซ้าย → ข้อความลอยขึ้น → ป้ายเตียงเด้งลงบนเตียง → ปุ่ม i
+  /// → รูปเตียงเข้าจากซ้าย → ข้อความลอยขึ้น → ป้ายเตียงเด้งลงบนเตียง
   late final AnimationController _intro = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 1500));
 
@@ -680,229 +694,167 @@ class _BedsideVacantState extends State<_BedsideVacant>
             colors: [Colors.white, Color(0xFFE6ECF2)],
           ),
         ),
-        child: Stack(children: [
-          // แผงเขียวเต็มความสูงจอ จรดขอบขวา (วางระดับจอ ให้ชนขอบจริงแม้สัดส่วนจอต่างผืน)
-          Positioned.fill(
-            child: LayoutBuilder(builder: (context, box) {
-              final k = math.min(box.maxWidth / _kW, box.maxHeight / _kH);
-              final ox = (box.maxWidth - _kW * k) / 2.0;
-              return Stack(children: [
-                Positioned(
-                  left: ox + _split * k,
-                  top: 0.0,
-                  right: 0.0,
-                  bottom: 0.0,
-                  child: _appear(
-                      _intro, 0.0, 0.45, const ColoredBox(color: _kDone),
-                      from: const Offset(360.0, 0.0)),
-                ),
-              ]);
-            }),
-          ),
-          SizedBox.expand(
-            child: FittedBox(
-              fit: BoxFit.contain,
-              child: SizedBox(
-                width: _kW,
-                height: _kH,
-                child: Stack(children: [
-                  // ซ้าย: รูปเตียง + ป้ายเลขเตียงบนเตียง กลางส่วนซ้าย
-                  Positioned(
-                    left: 0.0,
-                    top: 0.0,
-                    bottom: 0.0,
-                    width: _split,
-                    child: Center(
-                      child: SizedBox(
-                        width: 560.0,
-                        height: 600.0,
-                        child: Stack(clipBehavior: Clip.none, children: [
-                          Positioned.fill(
-                            top: 60.0,
-                            child: _appear(
-                                _intro,
-                                0.12,
-                                0.6,
-                                Image.asset('assets/images/er_obs_bed.png',
-                                    fit: BoxFit.contain,
-                                    filterQuality: FilterQuality.medium),
-                                from: const Offset(-80.0, 0.0)),
-                          ),
-                          // ป้ายเลขเตียงตั้งอยู่บนเตียง (ผู้ใช้ "เอาไว้บนเตียง") ใหญ่ 1.5 เท่า ("เล็กไป")
-                          Positioned(
-                            left: 0.0,
-                            right: 0.0,
-                            top: 40.0,
-                            child: Center(
-                              child: _appear(
-                                  _intro,
-                                  0.4,
-                                  0.8,
-                                  from: const Offset(0.0, -40.0),
-                                  scale: 0.7,
-                                  AnimatedBuilder(
-                                    animation: _idle,
-                                    child: SizedBox(
-                                      height: 150.0,
-                                      child: FittedBox(
-                                          child: _bedPlateFor(widget.bed)),
-                                    ),
-                                    builder: (context, child) {
-                                      // ปิดการเคลื่อนไหวในเครื่อง = นิ่ง
-                                      if (MediaQuery.of(context)
-                                          .disableAnimations) {
-                                        return child!;
-                                      }
-                                      final a = _idle.value * 2.0 * math.pi;
-                                      return Transform.translate(
-                                        offset:
-                                            Offset(0.0, -10.0 * math.sin(a)),
-                                        child: Transform.rotate(
-                                          angle:
-                                              0.03 * math.sin(a + math.pi / 2),
-                                          alignment: Alignment.bottomCenter,
-                                          child: child,
-                                        ),
-                                      );
-                                    },
-                                  )),
-                            ),
-                          ),
-                        ]),
-                      ),
-                    ),
-                  ),
-                  // ขวา: ข้อความกลางแผงเขียว · ตัวขาวบน #1B7034 = 6.15:1
-                  Positioned(
-                    left: _split,
-                    top: 0.0,
-                    bottom: 0.0,
-                    right: 0.0,
-                    child: Center(
+        child: _HoldToSettings(
+            onOpen: _openSettings,
+            child: Stack(children: [
+              // แผงเขียวเต็มความสูงจอ จรดขอบขวา (วางระดับจอ ให้ชนขอบจริงแม้สัดส่วนจอต่างผืน)
+              Positioned.fill(
+                child: LayoutBuilder(builder: (context, box) {
+                  final k = math.min(box.maxWidth / _kW, box.maxHeight / _kH);
+                  final ox = (box.maxWidth - _kW * k) / 2.0;
+                  return Stack(children: [
+                    Positioned(
+                      left: ox + _split * k,
+                      top: 0.0,
+                      right: 0.0,
+                      bottom: 0.0,
                       child: _appear(
-                          _intro,
-                          0.28,
-                          0.75,
-                          from: const Offset(0.0, 50.0),
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('เตียงว่าง',
-                                  style: _bs(140.0, FontWeight.w700,
-                                          color: Colors.white)
-                                      .copyWith(height: 1.15)),
-                              Text('พร้อมรับผู้ป่วยใหม่',
-                                  style: _bs(46.0, FontWeight.w500,
-                                      color: Colors.white)),
-                              const SizedBox(height: 22.0),
-                              SizedBox(
-                                width: 620.0,
-                                child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      const Padding(
-                                        padding: EdgeInsets.only(top: 2.0),
-                                        child: Icon(Icons.info_outline_rounded,
-                                            size: 28.0, color: _kOnDone),
-                                      ),
-                                      const SizedBox(width: 10.0),
-                                      Expanded(
-                                        child: Text(
-                                            'ข้อมูลผู้ป่วยจะขึ้นเองเมื่อรับผู้ป่วยเข้าเตียงนี้ใน HOSxP+',
-                                            style: _bs(24.0, FontWeight.w500,
-                                                color: _kOnDone)),
-                                      ),
-                                    ]),
-                              ),
-                            ],
-                          )),
+                          _intro, 0.0, 0.45, const ColoredBox(color: _kDone),
+                          from: const Offset(360.0, 0.0)),
                     ),
+                  ]);
+                }),
+              ),
+              SizedBox.expand(
+                child: FittedBox(
+                  fit: BoxFit.contain,
+                  child: SizedBox(
+                    width: _kW,
+                    height: _kH,
+                    child: Stack(children: [
+                      // ซ้าย: รูปเตียง + ป้ายเลขเตียงบนเตียง กลางส่วนซ้าย
+                      Positioned(
+                        left: 0.0,
+                        top: 0.0,
+                        bottom: 0.0,
+                        width: _split,
+                        child: Center(
+                          child: SizedBox(
+                            width: 560.0,
+                            height: 600.0,
+                            child: Stack(clipBehavior: Clip.none, children: [
+                              Positioned.fill(
+                                top: 60.0,
+                                child: _appear(
+                                    _intro,
+                                    0.12,
+                                    0.6,
+                                    Image.asset('assets/images/er_obs_bed.png',
+                                        fit: BoxFit.contain,
+                                        filterQuality: FilterQuality.medium),
+                                    from: const Offset(-80.0, 0.0)),
+                              ),
+                              // ป้ายเลขเตียงตั้งอยู่บนเตียง (ผู้ใช้ "เอาไว้บนเตียง") ใหญ่ 1.5 เท่า ("เล็กไป")
+                              Positioned(
+                                left: 0.0,
+                                right: 0.0,
+                                top: 40.0,
+                                child: Center(
+                                  child: _appear(
+                                      _intro,
+                                      0.4,
+                                      0.8,
+                                      from: const Offset(0.0, -40.0),
+                                      scale: 0.7,
+                                      AnimatedBuilder(
+                                        animation: _idle,
+                                        child: SizedBox(
+                                          height: 150.0,
+                                          child: FittedBox(
+                                              child: _bedPlateFor(widget.bed)),
+                                        ),
+                                        builder: (context, child) {
+                                          // ปิดการเคลื่อนไหวในเครื่อง = นิ่ง
+                                          if (MediaQuery.of(context)
+                                              .disableAnimations) {
+                                            return child!;
+                                          }
+                                          final a = _idle.value * 2.0 * math.pi;
+                                          return Transform.translate(
+                                            offset: Offset(
+                                                0.0, -10.0 * math.sin(a)),
+                                            child: Transform.rotate(
+                                              angle: 0.03 *
+                                                  math.sin(a + math.pi / 2),
+                                              alignment: Alignment.bottomCenter,
+                                              child: child,
+                                            ),
+                                          );
+                                        },
+                                      )),
+                                ),
+                              ),
+                            ]),
+                          ),
+                        ),
+                      ),
+                      // ขวา: ข้อความกลางแผงเขียว · ตัวขาวบน #1B7034 = 6.15:1
+                      Positioned(
+                        left: _split,
+                        top: 0.0,
+                        bottom: 0.0,
+                        right: 0.0,
+                        child: Center(
+                          child: _appear(
+                              _intro,
+                              0.28,
+                              0.75,
+                              from: const Offset(0.0, 50.0),
+                              Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('เตียงว่าง',
+                                      style: _bs(140.0, FontWeight.w700,
+                                              color: Colors.white)
+                                          .copyWith(height: 1.15)),
+                                  Text('พร้อมรับผู้ป่วยใหม่',
+                                      style: _bs(46.0, FontWeight.w500,
+                                          color: Colors.white)),
+                                  const SizedBox(height: 22.0),
+                                  SizedBox(
+                                    width: 620.0,
+                                    child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Padding(
+                                            padding: EdgeInsets.only(top: 2.0),
+                                            child: Icon(
+                                                Icons.info_outline_rounded,
+                                                size: 28.0,
+                                                color: _kOnDone),
+                                          ),
+                                          const SizedBox(width: 10.0),
+                                          Expanded(
+                                            child: Text(
+                                                'ข้อมูลผู้ป่วยจะขึ้นเองเมื่อรับผู้ป่วยเข้าเตียงนี้ใน HOSxP+',
+                                                style: _bs(
+                                                    24.0, FontWeight.w500,
+                                                    color: _kOnDone)),
+                                          ),
+                                        ]),
+                                  ),
+                                ],
+                              )),
+                        ),
+                      ),
+                    ]),
                   ),
-                ]),
+                ),
               ),
-            ),
-          ),
-          // ปุ่ม i มุมขวาล่าง (บนแผงเขียว = ขาวโปร่ง) → เมนูเล็ก
-          if (!_menu)
-            Positioned(
-              right: 10.0,
-              bottom: 8.0,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => _menu = true),
-                child: _appear(
-                    _intro,
-                    0.8,
-                    1.0,
-                    scale: 0.6,
-                    const Padding(
-                      padding: EdgeInsets.all(6.0),
-                      child: Icon(Icons.info_rounded,
-                          size: 34.0, color: Color(0x99FFFFFF)),
-                    )),
-              ),
-            )
-          else
-            Positioned(
-              right: 12.0,
-              bottom: 12.0,
-              child: SafeArea(child: _vacantMenu()),
-            ),
-        ]),
+            ])),
       );
 
-  Widget _vacantMenu() {
-    Widget btn(String t, VoidCallback tap) => GestureDetector(
-          onTap: tap,
-          child: Container(
-            margin: const EdgeInsets.only(left: 6.0),
-            padding:
-                const EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF1F3F4),
-              borderRadius: BorderRadius.circular(100.0),
-            ),
-            child: Text(t, style: _bs(13.0, FontWeight.w500, color: _kInk)),
-          ),
-        );
-    return Container(
-      width: 320.0,
-      padding: const EdgeInsets.fromLTRB(12.0, 8.0, 6.0, 10.0),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12.0),
-        boxShadow: const [
-          BoxShadow(color: Color(0x33000000), blurRadius: 12.0)
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Expanded(
-              child: Text('เครื่องนี้ผูกกับเตียง ${widget.bed}',
-                  style: _bs(13.0, FontWeight.w700, color: _kInk)),
-            ),
-            GestureDetector(
-              onTap: () => setState(() => _menu = false),
-              child: const Padding(
-                padding: EdgeInsets.all(4.0),
-                child: Icon(Icons.close_rounded, size: 18.0),
-              ),
-            ),
-          ]),
-          const SizedBox(height: 6.0),
-          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-            if (widget.onBack != null) btn('กลับหน้าผู้ป่วย', widget.onBack!),
-            btn('เปลี่ยนเตียง', widget.onRebind),
-          ]),
-        ],
-      ),
-    );
-  }
+  void _openSettings() => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => BedsideSettings(
+          patient: kBedsideSample.withBed(widget.bed),
+          esi: kBedsideSample.esi,
+          vacant: true,
+          onRebind: widget.onRebind,
+          onVacant: widget.onBack == null ? null : (_) => widget.onBack!(),
+        ),
+      ));
 }
 
 /// ปุ่มกดยุบแบบ Duolingo: กดค้าง = ตัวปุ่มเลื่อนลงเท่าความหนา ขอบล่างทึบหดหาย ปล่อยแล้วเด้งกลับ

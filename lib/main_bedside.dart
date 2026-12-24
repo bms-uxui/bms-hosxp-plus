@@ -18,8 +18,8 @@ class BedsideApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         // จอใหญ่ (เปิดบนคอม) = ครอบในกรอบเครื่องติดเตียง 1650×720 แนวนอน กลางจอ
         builder: (context, child) => _DeviceFrame(child: child!),
-        // ลิงก์ดูแต่ละแบบ: ?esi=1..5 ?ft=stroke,sepsis ?bed=A1
-        // ยังไม่ผูกเตียง = หน้าผูกเครื่องกับเตียง · ?bed=A1 = ข้ามไปเตียงนั้น
+        // ลิงก์ดูแต่ละแบบ: ?esi=1..5 ?ft=stroke,sepsis ?bed=0S01
+        // ยังไม่ผูกเตียง = หน้าผูกเครื่องกับเตียง · ?bed=0S01 = ข้ามไปเตียงนั้น
         home: Scaffold(
           body: BedsideHome(
             esi: int.tryParse(_q['esi'] ?? ''),

@@ -7,7 +7,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, listEquals, mapEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -19,12 +20,15 @@ import '../er_shared/er_fast_track.dart';
 
 part 'bedside_bind.dart';
 part 'bedside_colors.dart';
+part 'bedside_layout.dart';
+part 'bedside_settings.dart';
 
 /// ข้อมูลผู้ป่วยบนป้าย (ค่าตัวอย่างตามแบบ Figma)
 class BedsidePatient {
   const BedsidePatient({
     required this.prefix,
     required this.firstName,
+    this.lastName = '',
     required this.hn,
     required this.qn,
     required this.esi,
@@ -37,6 +41,9 @@ class BedsidePatient {
   /// คำนำหน้าชื่อ (ผู้ใช้ 2026-12-21 "ใส่คำนำหน้าชื่อด้วย") · แสดงติดชื่อแบบแอปหลัก
   final String prefix;
   final String firstName;
+
+  /// นามสกุล: ใช้เฉพาะตอนปิดชื่อ (น*** ส***) แบบชื่อจริงไม่แสดงนามสกุล
+  final String lastName;
   final String hn;
 
   /// เลขคิว 4 หลัก (ผู้ใช้ 2026-12-21 "สี่หลัก") เช่น 0005
@@ -53,6 +60,7 @@ class BedsidePatient {
   BedsidePatient withBed(String b) => BedsidePatient(
         prefix: prefix,
         firstName: firstName,
+        lastName: lastName,
         hn: hn,
         qn: qn,
         esi: esi,
@@ -109,10 +117,11 @@ class BedsideStep {
 const BedsidePatient kBedsideSample = BedsidePatient(
   prefix: 'นาย',
   firstName: 'สมชาย',
+  lastName: 'มั่นคง',
   hn: '670123469',
   qn: '0005',
   esi: 3,
-  bed: 'ER 05',
+  bed: '0S05',
   age: 'อายุ 40 ปี 2 วัน 3 เดือน',
   activities: [
     BedsideActivity(
@@ -182,13 +191,12 @@ const BedsidePatient kBedsideSample = BedsidePatient(
   ],
 );
 
-/// เมนู dev สลับดูระดับ ESI และ fast track (ผู้ใช้ 2026-12-21 "dev debug menu ไว้ดูแต่ละ esi level")
-/// ช่วงออกแบบเปิดไว้ทั้งแอปและเว็บ · ใช้งานจริงตั้งเป็น false
+/// หมวด "ลองดูบนจอ" ในหน้าตั้งค่า: ระดับ ESI fast track เตียงว่าง
+/// (ผู้ใช้ 2026-12-21 "dev debug menu ไว้ดูแต่ละ esi level") · ช่วงออกแบบเปิดไว้ทั้งแอปและเว็บ · ใช้งานจริงตั้งเป็น false
 const bool kBedsideDevMenu = true;
 
-// สี fast track ชุดเดียวกับแอปหลัก (overview_bento.dart _ftRed) + สายฟ้าเหลือง (_FtBolt)
+// สี fast track ชุดเดียวกับแอปหลัก (overview_bento.dart _ftRed)
 const Color _kFtRed = Color(0xFFD93025);
-const Color _kFtBolt = Color(0xFFFDD663);
 
 // ขนาดผืนตามแบบ
 const double _kW = 1650.0;
@@ -213,7 +221,9 @@ const Color _kDone = Color(0xFF1B7034);
 
 /// รูปประกอบประเภทงานบนการ์ด: กรอบ 205 ชิดขวา ล้นขอบบน 24
 /// (ผู้ใช้ 2026-12-21 "ลดขนาดรูปประกอบลง" จาก 250 / ล้น 32)
-const double _kArtBox = 205.0, _kArtRight = 16.0, _kArtTop = -24.0;
+/// 2026-12-24 "ลดขนาด task type illustration ลง" 205 → 156 ป้ายสถานะ 72 → 58
+const double _kArtBox = 156.0, _kArtRight = 20.0, _kArtTop = -14.0;
+const double _kBadge = 58.0;
 
 /// ป้ายไอคอนสไตล์ Duolingo: HN และป้ายเตียง = ฟ้า (ตัวขาวหนา 22 บนพื้นได้ ≥ 3:1 ตัวใหญ่)
 /// ไม่ใช้แดง ส้ม เหลือง เขียว ที่อ่านเป็นระดับความเร่งด่วน
@@ -239,10 +249,22 @@ IconData _stIcon(String l) => switch (l) {
       _ => Icons.circle,
     };
 
-/// แถวบน (HN/เตียง + บัตรคิว) และขอบบนการ์ด เลื่อนจากแบบ (64 / 260) เป็น 48 / 272
+/// แถวบน (HN/เตียง + บัตรคิว) และขอบบนการ์ด เลื่อนจากแบบ (64 / 260) เป็น 32 / 374
 /// ให้บรรทัดอายุจบก่อนรูปงานที่ล้นขอบการ์ดขึ้นมา 32 (รูปยาเคยทับบรรทัดอายุ)
-const double _kTopRow = 48.0;
-const double _kCardTop = 272.0;
+const double _kTopRow = 32.0;
+
+/// ทุกชิ้นในแถวบน (HN คิว fast track สายรัด ESI) สูงเท่ากัน รวมขอบล่างหนา [_kLip]
+/// (ผู้ใช้ 2026-12-24 "fast track มันเล็กกว่าเพื่อน")
+const double _kRowH = 66.0, _kLip = 5.0;
+const double _kCardTop = 374.0;
+
+/// การ์ดงานย่อลงให้ชื่อและ HN เด่นกว่า (ผู้ใช้ 2026-12-24 "ปรับให้ card task เล็กลงและ focus name, hn")
+/// วาดขนาดเดิมแล้วย่อทั้งใบ
+const double _kCardK = 0.8;
+
+/// รูปแบบการ์ดด้านขวา: การ์ดแนวกว้าง 654×224 (ก่อนย่อ) ขอบขวา x 1586 ห่างขอบบน/ล่าง 64
+const double _kWideW = 654.0, _kWideH = 224.0, _kWideTextX = 188.0;
+const double _kRightX = 1586.0 - _kWideW * _kCardK, _kRightTop = 64.0;
 
 const Color _kOnDone = Color(0xE6FFFFFF);
 
@@ -255,18 +277,18 @@ class _EsiTone {
   final String label;
   Color get ink => Color.lerp(color, Colors.black, 0.65)!;
 
-  /// ตัวหนังสือบนพื้นสีระดับเต็มจอ = ขาวทุกระดับ (ผู้ใช้ 2026-12-21 "text ขาว" บนพื้น ESI 2)
-  /// (ลองเลือกขาว/เข้มตาม contrast แล้ว ESI 2, 3 ได้ตัวเข้ม ผู้ใช้ให้เป็นขาว)
+  /// ตัวหนังสือบนพื้นสีระดับเต็มจอ = ขาวทุกระดับ (ผู้ใช้ 2026-12-21 "text ขาว" บนพื้น ESI 2
+  /// และ 2026-12-24 "text ขาวสิ" บนพื้น ESI 3 หลังลองตัวเข้ม) อย่าเลือกตัวเข้มให้เองอีก
   Color get on => Colors.white;
 
-  /// พื้นสีอ่อน (ขาวบนสีไม่ถึง 3:1 เช่น ESI 3 เหลือง 1.69:1) = เงาเข้มใต้ตัวช่วยอ่าน
-  List<Shadow>? get onShadow => _contrastOnWhiteText(color) >= 3.0
+  /// พื้นอ่อน (ขาวบนสีไม่ถึง 3:1 เช่น ESI 3 เหลือง) = เงาเข้มใต้ตัวช่วยอ่าน · [k] = ขยายตามขนาดตัว
+  List<Shadow>? onShadow([double k = 1.0]) => _contrastOnWhiteText(color) >= 3.0
       ? null
       : [
           Shadow(
               color: ink.withValues(alpha: 0.55),
-              blurRadius: 6.0,
-              offset: const Offset(0.0, 2.0)),
+              blurRadius: 6.0 * k,
+              offset: Offset(0.0, 2.0 * k)),
         ];
 
   /// ตัวหนังสือสีระดับบนพื้นขาว (notch): สีระดับเองถ้าเข้มพอ (≥ 4.5:1) ไม่งั้น ink
@@ -308,11 +330,14 @@ class BedsideDisplay extends StatefulWidget {
     this.patient = kBedsideSample,
     this.esi,
     this.fastTracks,
-    this.devOpen = false,
     this.onRebind,
     this.preview = false,
     this.onPreviewVacant,
+    this.layout,
   });
+
+  /// รูปแบบหน้าจอที่ใช้แทนค่าที่เลือกไว้ในเครื่อง (ภาพตัวอย่างในหน้าเลือกรูปแบบ)
+  final BedsideLayout? layout;
 
   /// เมนูช่วยเหลือ: ดูหน้าเตียงว่าง (ลองดูได้แม้เตียงนี้มีผู้ป่วย)
   final VoidCallback? onPreviewVacant;
@@ -331,24 +356,12 @@ class BedsideDisplay extends StatefulWidget {
   /// fast track ที่ใช้แทนของผู้ป่วย (เว็บ ?ft=stroke,sepsis)
   final List<String>? fastTracks;
 
-  /// เปิดหน้ามาพร้อมเมนู dev กางอยู่ (เว็บ ?dev=1)
-  final bool devOpen;
-
   @override
   State<BedsideDisplay> createState() => _BedsideDisplayState();
 }
 
 class _BedsideDisplayState extends State<BedsideDisplay>
     with TickerProviderStateMixin {
-  /// แตะค้าง 3 วินาทีที่ใดก็ได้บนจอ = เปิดเมนูช่วยเหลือ (ผู้ใช้ 2026-12-21 "tap hold 3 วิแล้วขึ้น helper menu")
-  /// ระหว่างกดค้าง: วงแหวนนับเวลา 40 ตามนิ้ว (โผล่หลังกดค้าง 0.4 วิ ไม่กวนการแตะ/ลากปกติ)
-  /// (ผู้ใช้ "cursor ใหญ่ไป" ลดจาก 72)
-  static const _holdTime = Duration(seconds: 3);
-  late final AnimationController _hold =
-      AnimationController(vsync: this, duration: _holdTime);
-  Offset? _holdAt, _holdStart;
-  int? _holdPtr;
-
   @override
   void initState() {
     super.initState();
@@ -359,7 +372,6 @@ class _BedsideDisplayState extends State<BedsideDisplay>
         DeviceOrientation.landscapeRight,
       ]);
     }
-    _hold.addStatusListener(_onHold);
     _tick.addListener(_deckTick);
     // เล่นท่าเข้าหลังเฟรมแรก (เครื่องปิดการเคลื่อนไหว = ข้ามไปจบเลย)
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -371,6 +383,9 @@ class _BedsideDisplayState extends State<BedsideDisplay>
       }
     });
     bedsideEsiColors.addListener(_colorsChanged);
+    bedsideLayout.addListener(_colorsChanged);
+    bedsideEsiLabel.addListener(_colorsChanged);
+    bedsideMaskName.addListener(_colorsChanged);
     _tickTimer =
         Timer.periodic(const Duration(seconds: 1), (_) => _tick.value++);
   }
@@ -378,11 +393,13 @@ class _BedsideDisplayState extends State<BedsideDisplay>
   @override
   void dispose() {
     bedsideEsiColors.removeListener(_colorsChanged);
+    bedsideLayout.removeListener(_colorsChanged);
+    bedsideEsiLabel.removeListener(_colorsChanged);
+    bedsideMaskName.removeListener(_colorsChanged);
     for (final d in _decks.values) {
       d.c.dispose();
     }
     _intro.dispose();
-    _hold.dispose();
     _tickTimer.cancel();
     _openTimer?.cancel();
     _open.dispose();
@@ -409,10 +426,9 @@ class _BedsideDisplayState extends State<BedsideDisplay>
   List<(BedsideActivity, int)> _openItems = const [];
   Offset _openFrom = Offset.zero;
 
-  // ค่าจากเมนู dev (null = ตามข้อมูลผู้ป่วย)
+  // ค่าที่ลองจากหน้าตั้งค่า (null = ตามข้อมูลผู้ป่วย)
   int? _devEsi;
   List<String>? _devFt;
-  late bool _devOpen = widget.devOpen;
 
   BedsidePatient get p => widget.patient;
   int get esi => (_devEsi ?? widget.esi ?? p.esi).clamp(1, 5);
@@ -425,149 +441,92 @@ class _BedsideDisplayState extends State<BedsideDisplay>
       // พื้นทั้งหน้าเป็นสีระดับความเร่งด่วน (ผู้ใช้ 2026-12-21 "ลองเปลี่ยนให้ทั้งหน้าเป็นสีนั้นเลย")
       // เคยไล่ล่างเป็นขาว แล้วผู้ใช้ให้กลับเป็นสีเต็ม ("bg ล่างไม่เอาขาวแล้ว เอาสี esi ทั้งหน้าเลย")
       decoration: BoxDecoration(color: tone.color),
-      // แตะค้างนับเอง (ไม่ใช้ LongPress recognizer): วงแหวนวิ่งตามนิ้ว
-      // (ผู้ใช้ 2026-12-21 "เอาให้มันตามนิ้วด้วยนะ") · ขยับเกิน 48 จากจุดกด (เช่นลากการ์ด) = ยกเลิก
-      child: Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: (e) {
-          if (!kBedsideDevMenu || widget.preview || _devOpen) return;
-          if (_holdPtr != null) return;
-          _holdPtr = e.pointer;
-          _holdStart = e.localPosition;
-          setState(() => _holdAt = e.localPosition);
-          _hold.forward(from: 0.0);
-        },
-        onPointerMove: (e) {
-          if (e.pointer != _holdPtr) return;
-          if ((e.localPosition - _holdStart!).distance > 48.0) {
-            _holdReset();
-          } else {
-            setState(() => _holdAt = e.localPosition);
-          }
-        },
-        onPointerUp: (e) {
-          if (e.pointer == _holdPtr) _holdReset();
-        },
-        onPointerCancel: (e) {
-          if (e.pointer == _holdPtr) _holdReset();
-        },
+      // กดค้างที่ใดก็ได้ = หน้าตั้งค่า (ทางเดียว ผู้ใช้ 2026-12-24)
+      child: _HoldToSettings(
+        onOpen: widget.preview ? null : _openSettings,
         child: Stack(children: [
-          SizedBox.expand(
-            child: FittedBox(
-              fit: BoxFit.contain,
-              child: SizedBox(
-                key: _canvasKey,
-                width: _kW,
-                height: _kH,
-                child: Stack(clipBehavior: Clip.hardEdge, children: [
-                  // คำระดับตัวใหญ่ย้ายไปอยู่ใน notch แล้ว (ผู้ใช้ 2026-12-21
-                  // "เอา text กำกับ esi ไปไว้ใน notch") · _bigLabel() เก็บไว้เผื่อย้อนกลับ
-                  // แบบกำหนดกว้าง 519 แต่แถวชื่อ + ป้ายยาวเกิน (Figma ปล่อยล้น) = ไม่จำกัดกว้าง
-                  Positioned(
-                      left: 96.0,
-                      top: _kTopRow,
-                      child: _appear(_intro, 0.08, 0.45, _info(),
-                          from: const Offset(-40.0, 0.0))),
-                  // มุมขวาบน: สายรัด ESI (ผู้ใช้ 2026-12-21 "เอาป้าย ESI ไว้บนขวา") ขอบขวาเดียวกับข้อความระดับ
-                  // fast track = ป้ายแดงสายฟ้าทางซ้ายของป้าย ESI (ผู้ใช้ "เพิ่มสำหรับ fast track")
-                  Positioned(
-                    right: _kRight,
-                    top: _kTopRow -
-                        24.0, // บัตรสูงขึ้น ยกขึ้นไม่ให้ชนคำระดับตัวใหญ่
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      // ESI = สายรัดข้อมือหน้าป้ายเตียง (แทน notch กลางบน)
-                      // ท่าเข้าแบบแอปหลัก: คลี่ม้วน กดหมุด พิมพ์ชื่อ (เล่นตามท่าเข้าของหน้า)
-                      AnimatedBuilder(
-                        animation: _intro,
-                        builder: (context, _) => _EsiWristband(
-                          color: tone.color,
-                          label: 'ESI $esi ${tone.label}',
-                          ink: tone.onWhite,
-                          t: 0.24 +
-                              0.76 *
-                                  const Interval(0.05, 0.75)
-                                      .transform(_intro.value),
-                          // fast track = สายฟ้า 3D ต่อท้ายบนสาย
-                          trailing: ft.isNotEmpty
-                              ? const SizedBox(
-                                  width: 56.0, height: 56.0, child: _Bolt3D())
-                              : null,
+          LayoutBuilder(builder: (context, box) {
+            // ส่วนที่จอจริงเกินผืนแต่ละด้าน (หน่วยของผืน): รายการเลื่อนกินพื้นที่ถึงขอบจอจริง
+            final k = math.min(box.maxWidth / _kW, box.maxHeight / _kH);
+            final ex = (box.maxWidth / k - _kW) / 2.0;
+            final ey = (box.maxHeight / k - _kH) / 2.0;
+            return SizedBox.expand(
+              child: FittedBox(
+                fit: BoxFit.contain,
+                child: SizedBox(
+                  key: _canvasKey,
+                  width: _kW,
+                  height: _kH,
+                  // จอจริงสูง/กว้างกว่าผืนได้เล็กน้อย: ไม่ตัดที่ขอบผืน ให้การ์ดที่เลื่อนพ้นขอบจอจริง
+                  // (ผู้ใช้ 2026-12-24 "ผมยังเห็นขอบบนล่างของเนื้อหาที่ scroll โดนตัดอยู่เลย")
+                  child: Stack(clipBehavior: Clip.none, children: [
+                    // คำระดับตัวใหญ่ย้ายไปอยู่ใน notch แล้ว (ผู้ใช้ 2026-12-21
+                    // "เอา text กำกับ esi ไปไว้ใน notch") · _bigLabel() เก็บไว้เผื่อย้อนกลับ
+                    // 2 รูปแบบให้เลือก เลขเตียงใหญ่ทั้งคู่ (ผู้ใช้ 2026-12-24 "ได้รับ feedback มาว่าเลขเตียงเล็ก"
+                    // → "ทำ 2 layout ให้ผู้ใช้เลือกใช้ได้เอง") ดู bedside_layout.dart
+                    _bedArt(),
+                    _bigBed(),
+                    Positioned(
+                        left: 96.0,
+                        top: _right ? _kRightTop : _kTopRow,
+                        width: _right
+                            ? _kRightX - 40.0 - 96.0
+                            : _kW - _kRight - _bedMetrics().w - 40.0 - 96.0,
+                        child: _appear(_intro, 0.08, 0.45, _info(),
+                            from: const Offset(-40.0, 0.0))),
+                    // การ์ดด้านล่าง: แถวบนยาวได้ถึงสายรัด ESI (อยู่เหนือเลขเตียง ไม่ชนกัน)
+                    if (!_right)
+                      Positioned(
+                          left: 96.0,
+                          top: _kTopRow,
+                          width: _kW -
+                              _kRight -
+                              96.0 -
+                              32.0 -
+                              (bedsideEsiLabel.value ? 400.0 : 210.0),
+                          child: _appear(_intro, 0.08, 0.45, _topRow(),
+                              from: const Offset(-40.0, 0.0))),
+                    if (_right)
+                      // การ์ดเรียงลงด้านขวา · เลื่อนวนแล้วออกทางขอบบนจอ
+                      Positioned(
+                        left: _kRightX,
+                        top: -ey,
+                        width: _kWideW * _kCardK,
+                        height: _kH + 2.0 * ey,
+                        child: _BedsideTicker(
+                          key: const ValueKey('ticker-right'),
+                          axis: Axis.vertical,
+                          items: _cardItems(),
+                          itemW: _kWideH * _kCardK,
+                          gap: 42.0 * _kCardK,
+                          start: _kRightTop + ey,
+                          paused: _opened,
+                        ),
+                      )
+                    else
+                      // การ์ดเริ่มที่ x 64 ตามแบบ · เลื่อนวนแล้วออกทางขอบซ้ายจอ
+                      Positioned(
+                        left: -ex,
+                        top: _kCardTop,
+                        width: _kW + 2.0 * ex,
+                        height: 426.0 * _kCardK,
+                        child: _BedsideTicker(
+                          key: const ValueKey('ticker-below'),
+                          items: _cardItems(),
+                          itemW: 434.0 * _kCardK,
+                          // ตอนเริ่ม 4 หมวดเรียงพอดี 64–1584 แล้วค่อยเลื่อนวน
+                          gap: 44.0,
+                          start: 64.0 + ex,
+                          paused: _opened,
                         ),
                       ),
-                      const SizedBox(width: 20.0),
-                      // QN แบบบัตรคิว (ผู้ใช้ 2026-12-21 "qn ทำเป็น visualize แล้วเอาไปไว้บนขวา")
-                      _appear(_intro, 0.12, 0.5, _bedPlate(),
-                          from: const Offset(40.0, 0.0), scale: 0.9),
-                    ]),
-                  ),
-                  // การ์ดเริ่มที่ x 64 ตามแบบ · เลื่อนวนแล้วออกทางขอบซ้ายจอ
-                  Positioned(
-                    left: 0.0,
-                    top: _kCardTop,
-                    width: _kW,
-                    height: 426.0,
-                    child: _BedsideTicker(
-                      items: _cardItems(),
-                      itemW: 434.0,
-                      gap: 24.0,
-                      start: 64.0,
-                      paused: _opened,
-                    ),
-                  ),
-                  // กองที่แตะเปิด: เด้งขึ้นมาเหนือทุกอย่าง กางเรียงแนวนอน
-                  if (_openType != null) Positioned.fill(child: _openLayer()),
-                ]),
-              ),
-            ),
-          ),
-          // notch ESI กลางบนเอาออก: ย้ายไปเป็นสายรัดข้อมือหน้าป้ายเตียง (ผู้ใช้ 2026-12-21
-          // "ทำเป็น wristband duolingo style อยู่หน้าเตียง") · _esiNotch() เก็บไว้เผื่อย้อนกลับ
-          // ปุ่ม/เมนูช่วยเหลือ มุมขวาล่าง (ผู้ใช้ 2026-12-21 "help เอาอยู่ขวาล่าง")
-          // ปุ่มชิดมุมจอจริง (ไม่เผื่อ safe area) แต่ห่างพอไม่โดนมุมจอโค้ง
-          // (ผู้ใช้ "ปุ่มใหญ่ไป และเอาขวาล่างกว่านี้") · เมนูที่กางยังเผื่อ safe area
-          if (kBedsideDevMenu && !widget.preview && !_devOpen)
-            Positioned(
-                right: 10.0,
-                bottom: 8.0,
-                child: _appear(_intro, 0.75, 1.0, _helperButton(), scale: 0.6)),
-          if (kBedsideDevMenu && !widget.preview && _devOpen)
-            Positioned(
-              right: 12.0,
-              bottom: 12.0,
-              child: SafeArea(child: _devMenu()),
-            ),
-          // วงแหวนนับเวลาแตะค้าง
-          if (_holdAt != null)
-            Positioned(
-              left: _holdAt!.dx - 20.0,
-              top: _holdAt!.dy - 20.0,
-              child: IgnorePointer(
-                child: AnimatedBuilder(
-                  animation: _hold,
-                  builder: (context, _) {
-                    final v = _hold.value;
-                    const lead = 0.4 / 3.0; // ไม่โชว์ช่วงแรก
-                    if (v < lead) {
-                      return const SizedBox(width: 40.0, height: 40.0);
-                    }
-                    return Opacity(
-                      opacity: ((v - lead) / 0.08).clamp(0.0, 1.0),
-                      child: SizedBox(
-                        width: 40.0,
-                        height: 40.0,
-                        child: CircularProgressIndicator(
-                          value: (v - lead) / (1.0 - lead),
-                          strokeWidth: 3.5,
-                          strokeCap: StrokeCap.round,
-                          color: const Color(0xFF3C3C3C),
-                          backgroundColor: const Color(0x33000000),
-                        ),
-                      ),
-                    );
-                  },
+                    // กองที่แตะเปิด: เด้งขึ้นมาเหนือทุกอย่าง กางเรียงแนวนอน
+                    if (_openType != null) Positioned.fill(child: _openLayer()),
+                  ]),
                 ),
               ),
-            ),
+            );
+          }),
         ]),
       ),
     );
@@ -577,18 +536,22 @@ class _BedsideDisplayState extends State<BedsideDisplay>
     if (mounted) setState(() {});
   }
 
-  void _holdReset() {
-    _holdPtr = null;
-    _hold.reset();
-    if (_holdAt != null) setState(() => _holdAt = null);
-  }
-
-  /// กดค้างครบ 3 วิ = เปิดเมนูช่วยเหลือ
-  void _onHold(AnimationStatus st) {
-    if (st != AnimationStatus.completed || _holdPtr == null) return;
-    _holdReset();
-    HapticFeedback.mediumImpact();
-    setState(() => _devOpen = true);
+  void _openSettings() {
+    _closeStack();
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => BedsideSettings(
+        patient: p,
+        esi: esi,
+        fastTracks: ft,
+        vacant: false,
+        onRebind: widget.onRebind,
+        onEsi: (v) => setState(() => _devEsi = v),
+        onFastTracks: (v) => setState(() => _devFt = v),
+        onVacant: widget.onPreviewVacant == null
+            ? null
+            : (_) => widget.onPreviewVacant!(),
+      ),
+    ));
   }
 
   /// ระดับความเร่งด่วนตัวใหญ่ ไล่จางลงล่าง (การ์ดทับส่วนล่าง)
@@ -699,7 +662,147 @@ class _BedsideDisplayState extends State<BedsideDisplay>
   /// เตียงมุมขวาบน = ป้ายเตียง (การ์ดขาว Duolingo) ป้ายม่วงไอคอนคนนอนราบ + "เตียง" + เลขเตียงใหญ่
   /// คิวกลับไปเป็นรูปบัตรคิว (เล็ก) ในแถว HN · รูปแบบตรงกับข้อมูล
   /// (ผู้ใช้ 2026-12-21 "เปลี่ยนการ visualize ด้วยสิ คิวกับเตียงน่ะ" หลังสลับเตียงไปไว้แทนที่คิว)
-  Widget _bedPlate() => _bedPlateFor(p.bed);
+
+  /// การ์ดเรียงลงด้านขวา (ไม่งั้นเรียงแนวนอนด้านล่าง)
+  bool get _right =>
+      (widget.layout ?? bedsideLayout.value) == BedsideLayout.cardsRight;
+
+  /// เลขเตียงตัวใหญ่ (เดิม 52): กว้างไม่เกิน [maxW] สูงสุด [size] · [base] = เส้นฐาน
+  /// - การ์ดด้านล่าง: มุมขวาบน ใต้สายรัด ESI · เส้นฐานตรงกับขอบล่างสายรัด ESI
+  ///   ไม่จมหลังการ์ด (ผู้ใช้ 2026-12-24 "ฝั่งขวายังไม่ลงตัว": ขวดยา/ฟิล์มเคยบังปลายเลข)
+  /// - การ์ดด้านขวา: ซ้ายล่าง เส้นฐานห่างขอบล่างเท่าการ์ดห่างขอบบน
+  ({TextStyle style, double w, double h, double bl, double base})
+      _bedMetrics() {
+    final size = _right ? 390.0 : 300.0;
+    final maxW = _right ? _kRightX - 60.0 - 96.0 : 720.0;
+    ({double w, double h, double bl}) measure(TextStyle st) {
+      final tp = TextPainter(
+          text: TextSpan(text: p.bed, style: st),
+          textDirection: TextDirection.ltr)
+        ..layout();
+      final m = (
+        w: tp.width,
+        h: tp.height,
+        bl: tp.computeDistanceToActualBaseline(TextBaseline.alphabetic)
+      );
+      tp.dispose();
+      return m;
+    }
+
+    // ระบุ leadingDistribution เอง: ธีม Material ให้ even มา เส้นฐานจริงต่ำกว่าที่วัด 7%
+    var st = _bs(size, FontWeight.w500).copyWith(
+        height: 1.0, leadingDistribution: TextLeadingDistribution.proportional);
+    var m = measure(st);
+    if (m.w > maxW) {
+      st = st.copyWith(fontSize: size * maxW / m.w);
+      m = measure(st);
+    }
+    return (
+      style: st,
+      w: m.w,
+      h: m.h,
+      bl: m.bl,
+      base: _right ? _kH - _kRightTop : 332.0
+    );
+  }
+
+  /// เตียงใบเดียวกับไอคอนแอป bedboard สีจริง หลังเลขเตียง (ผู้ใช้ 2026-12-24 "เอารูปเตียงแบบไอคอน
+  /// มาใส่ … หลังเลขเตียง" → "ลองใส่สีของเตียงจริง ๆ มาสิ")
+  /// - ล่างจางหายในไฟล์ภาพ ("เอาล่าง faded out") · หรี่ภาพ 16% ให้เลขขาวเป็นสิ่งที่สว่างที่สุด
+  /// - ทึบ 62%: 100% แล้ว "เตียงแอบดึงสายตาเกินพอดี" · 35% แล้ว "เตียงจางไป"
+  /// - ลองแล้วไม่ผ่าน: สัญลักษณ์เตียงแบน, เตียงขาวโปร่งสีเดียว
+  Widget _bedArt() {
+    const ratio = 864.0 / 642.0;
+    final h = _right ? 520.0 : 560.0;
+    return Positioned(
+      // การ์ดด้านขวา: กลับด้าน หัวเตียงอยู่ขวาที่ว่าง ปลายเตียงเตี้ยอยู่ใต้บรรทัดอายุ
+      // (ผู้ใช้ 2026-12-24 "layout นี้หันเตียงไปอีกด้านนะ")
+      left: _right ? 350.0 : 880.0,
+      top: _right ? 262.0 : 4.0,
+      width: h * ratio,
+      height: h,
+      child: _appear(
+        _intro,
+        0.1,
+        0.55,
+        Transform.flip(
+          flipX: _right,
+          child: Image.asset('assets/images/er_bedside_bed_bg.png',
+              opacity: const AlwaysStoppedAnimation(0.62),
+              filterQuality: FilterQuality.medium),
+        ),
+        from: const Offset(0.0, 24.0),
+      ),
+    );
+  }
+
+  /// เลขเตียงอ่านได้จากปลายเตียง · ไม่มีคำว่า "เตียง" กำกับ (ผู้ใช้ 2026-12-24 "เอาอันนี้ออก")
+  /// จางลงเล็กน้อยหาด้านล่างตามแบบ แต่ต้องอ่านครบทุกตัว
+  Widget _bigBed() {
+    final m = _bedMetrics();
+    final fs = m.style.fontSize!;
+    final side = 0.05 * fs; // ช่องข้างตัวเลข: ขยับให้ขอบเลขตรงแนวจริง
+    final c = tone.on;
+    return Positioned(
+      left: _right ? 96.0 : null,
+      right: _right ? null : _kRight,
+      top: 0.0,
+      width: m.w - 2.0 * side,
+      height: m.base - m.bl + m.h,
+      child: _appear(
+        _intro,
+        0.18,
+        0.6,
+        from: const Offset(0.0, 50.0),
+        MediaQuery.withNoTextScaling(
+          child: Stack(clipBehavior: Clip.none, children: [
+            // การ์ดด้านล่าง: สายรัด ESI มุมขวาบนที่เดิม แถวเดียวกับ HN (ผู้ใช้ 2026-12-24)
+            if (!_right)
+              Positioned(right: 0.0, top: _kTopRow, child: _esiBand()),
+            Positioned(
+              left: -side,
+              top: m.base - m.bl,
+              // ขาวทึบ + เงาเข้มของสีระดับ: เลขต้องแยกจากเตียงสีจริงข้างหลัง (เดิมไล่จางลงล่าง
+              // แล้วกลืนกับโครงเตียงสีขาว)
+              child: Text(p.bed,
+                  softWrap: false,
+                  style: m.style.copyWith(color: c, shadows: [
+                    // ขอบคมใกล้ตัวเลข + เงานุ่มรอบนอก
+                    Shadow(
+                        color: tone.ink.withValues(alpha: 0.55),
+                        blurRadius: 5.0,
+                        offset: const Offset(0.0, 2.0)),
+                    Shadow(
+                        color: tone.ink.withValues(alpha: 0.75),
+                        blurRadius: 24.0,
+                        offset: const Offset(0.0, 7.0)),
+                  ])),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// สายรัด ESI สูงเท่าบัตรคิว
+  Widget _esiBand() => Container(
+        // ขอบล่างของสายวาดนอกกรอบ (6 ต่อความสูง 96) เผื่อไว้ให้จบแนวเดียวกับเพื่อน
+        height: _kRowH * 96.0 / 102.0,
+        margin: const EdgeInsets.only(bottom: _kRowH * 6.0 / 102.0),
+        child: FittedBox(
+          child: AnimatedBuilder(
+            animation: _intro,
+            builder: (context, _) => _EsiWristband(
+              color: tone.color,
+              label:
+                  bedsideEsiLabel.value ? 'ESI $esi ${tone.label}' : 'ESI $esi',
+              ink: tone.onWhite,
+              t: 0.24 +
+                  0.76 * const Interval(0.05, 0.75).transform(_intro.value),
+            ),
+          ),
+        ),
+      );
 
   /// คิว = บัตรคิวเล็ก (รอยบากที่เส้นปะ สไตล์ Duolingo) ในแถวบนชื่อ ข้าง HN
   Widget _queueTicket() {
@@ -715,7 +818,7 @@ class _BedsideDisplayState extends State<BedsideDisplay>
     return CustomPaint(
       painter: _DuoTicketPaint(cutX: cutX, notch: 9.0, radius: 14.0, d: 5.0),
       child: Container(
-        height: 66.0,
+        height: _kRowH,
         padding: const EdgeInsets.fromLTRB(18.0, 0.0, 20.0, 5.0),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Text('คิว', style: lbl),
@@ -742,154 +845,33 @@ class _BedsideDisplayState extends State<BedsideDisplay>
   /// ป้าย fast track: สายฟ้า + ชื่อแฟ้ม วางหลังชื่อผู้ป่วย (ผู้ใช้ 2026-12-21 "เอาป้ายมาไว้หลังชื่อ")
   /// สไตล์ flat แบบปุ่ม Duolingo (ผู้ใช้ 2026-12-21 "fast track pills ด้วย"):
   /// พื้นแดงเรียบ + ขอบล่างทึบแดงเข้มเป็นความหนา (เงาไม่เบลอ) ตัวหนา
-  Widget _ftPill() => Container(
-        padding: const EdgeInsets.fromLTRB(12.0, 8.0, 18.0, 8.0),
+  /// 2026-12-24 เหลือชื่อแฟ้ม (ผู้ใช้ "เอาคำว่า fast track ออก") สายฟ้าบอกแทนแล้ว
+  Widget _ftPill() {
+    final names =
+        [for (final id in ft) erFastTrackById(id)?.name ?? id].join(' + ');
+    return Semantics(
+      label: 'Fast track $names',
+      excludeSemantics: true,
+      child: Container(
+        height: _kRowH - _kLip,
+        margin: const EdgeInsets.only(bottom: _kLip),
+        padding: const EdgeInsets.fromLTRB(12.0, 0.0, 20.0, 0.0),
         decoration: BoxDecoration(
           color: _kFtRed,
-          borderRadius: BorderRadius.circular(14.0),
+          borderRadius: BorderRadius.circular(16.0),
           boxShadow: [
             BoxShadow(
                 color: Color.lerp(_kFtRed, Colors.black, 0.32)!,
-                offset: const Offset(0.0, 5.0)),
+                offset: const Offset(0.0, _kLip)),
           ],
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.bolt_rounded, size: 32.0, color: _kFtBolt),
-          const SizedBox(width: 6.0),
-          Text(
-              'Fast track ${[
-                for (final id in ft) erFastTrackById(id)?.name ?? id
-              ].join(' + ')}',
-              style: _bs(26.0, FontWeight.w700, color: Colors.white)),
+          // สายฟ้า 3D ขยับได้: หมุนกระโดด มีประกาย แล้วพัก 3.2 วิ (ผู้ใช้ 2026-12-24 "เอาให้สายฟ้า
+          // ในป้าย fast track ขยับ" · ในสายรัด ESI เอาออกแล้ว บอกที่เดียวพอ)
+          const SizedBox(width: 42.0, height: 58.0, child: _Bolt3D()),
+          const SizedBox(width: 9.0),
+          Text(names, style: _bs(36.0, FontWeight.w500, color: Colors.white)),
         ]),
-      );
-
-  /// ปุ่มเปิดเมนูช่วยเหลือ: ไอคอน info ดำโปร่ง มุมขวาล่าง (ผู้ใช้ 2026-12-21
-  /// "ขอ icon button overlay สีดำโปร่งสำหรับ helper เอา icon light bulb")
-  /// แตะ = เปิดเมนู · แตะค้าง 3 วิที่ใดก็ได้ยังเปิดได้เหมือนเดิม
-  Widget _helperButton() => Semantics(
-        button: true,
-        label: 'เมนูช่วยเหลือ',
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => setState(() => _devOpen = true),
-          // ไอคอน info (FYI) ดำโปร่งทั้งวง ตัว i โปร่งเห็นพื้น (ผู้ใช้ "เอาเป็น icon fyi")
-          // วง 34 + เผื่อพื้นที่แตะรอบละ 6
-          child: const Padding(
-            padding: EdgeInsets.all(6.0),
-            child:
-                Icon(Icons.info_rounded, size: 34.0, color: Color(0x80000000)),
-          ),
-        ),
-      );
-
-  /// เมนู dev มุมขวาล่าง (พิกัดจอจริง ไม่ย่อตามผืน): ปุ่มเล็ก แตะ = กางตัวเลือก ESI 1-5 + fast track
-  Widget _devMenu() {
-    Widget chip(String t, bool on, VoidCallback tap, {Color? dot}) =>
-        GestureDetector(
-          onTap: tap,
-          child: Container(
-            margin: const EdgeInsets.only(right: 6.0, bottom: 6.0),
-            padding:
-                const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
-            decoration: BoxDecoration(
-              color: on ? const Color(0xFF1F1F1F) : const Color(0xFFF1F1F1),
-              borderRadius: BorderRadius.circular(100.0),
-            ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              if (dot != null) ...[
-                Container(
-                    width: 10.0,
-                    height: 10.0,
-                    decoration:
-                        BoxDecoration(color: dot, shape: BoxShape.circle)),
-                const SizedBox(width: 6.0),
-              ],
-              Text(t,
-                  style: _bs(13.0, FontWeight.w500,
-                      color: on ? Colors.white : Colors.black)),
-            ]),
-          ),
-        );
-    if (!_devOpen) return const SizedBox.shrink();
-    return Container(
-      width: 340.0,
-      padding: const EdgeInsets.fromLTRB(12.0, 10.0, 6.0, 6.0),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12.0),
-        boxShadow: const [
-          BoxShadow(color: Color(0x33000000), blurRadius: 12.0),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(children: [
-            Expanded(
-                child:
-                    Text('DEV ป้ายเตียง', style: _bs(13.0, FontWeight.w700))),
-            GestureDetector(
-              onTap: () => setState(() => _devOpen = false),
-              child: const Padding(
-                padding: EdgeInsets.all(4.0),
-                child: Icon(Icons.close_rounded, size: 18.0),
-              ),
-            ),
-          ]),
-          if (widget.onRebind != null) ...[
-            const SizedBox(height: 6.0),
-            Row(children: [
-              Expanded(
-                child: Text('เครื่องนี้ผูกกับเตียง ${p.bed}',
-                    style: _bs(13.0, FontWeight.w500)),
-              ),
-              chip('เปลี่ยนเตียง', false, () {
-                setState(() => _devOpen = false);
-                widget.onRebind!();
-              }),
-            ]),
-            if (widget.onPreviewVacant != null)
-              Align(
-                alignment: Alignment.centerRight,
-                child: chip('ดูหน้าเตียงว่าง', false, () {
-                  setState(() => _devOpen = false);
-                  widget.onPreviewVacant!();
-                }),
-              ),
-          ],
-          const SizedBox(height: 6.0),
-          Row(children: [
-            Expanded(
-              child: Text('ระดับ ESI',
-                  style: _bs(12.0, FontWeight.w500, color: _kGrey)),
-            ),
-            chip('ปรับสีแต่ละระดับ', false, () {
-              Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => BedsideColorSettings(initial: esi)));
-            }),
-          ]),
-          const SizedBox(height: 4.0),
-          Wrap(children: [
-            for (var i = 1; i <= 5; i++)
-              chip('$i ${_esiTone(i).label}', esi == i,
-                  () => setState(() => _devEsi = i),
-                  dot: _esiTone(i).color),
-          ]),
-          const SizedBox(height: 4.0),
-          Text('Fast track', style: _bs(12.0, FontWeight.w500, color: _kGrey)),
-          const SizedBox(height: 4.0),
-          Wrap(children: [
-            chip('ไม่มี', ft.isEmpty, () => setState(() => _devFt = const [])),
-            for (final t in erFastTracks)
-              chip(t.name, ft.contains(t.id), () {
-                final cur = [...ft];
-                cur.contains(t.id) ? cur.remove(t.id) : cur.add(t.id);
-                setState(() => _devFt = cur);
-              }),
-          ]),
-        ],
       ),
     );
   }
@@ -897,69 +879,115 @@ class _BedsideDisplayState extends State<BedsideDisplay>
   /// ข้อมูลผู้ป่วยมุมซ้ายบน: แถวป้าย HN · เตียง บนสุด (ผู้ใช้ 2026-12-21 "เอา hn เตียง ไปไว้บนสุด")
   /// → ชื่อตัวใหญ่ → อายุ · QN ย้ายไปเป็นบัตรคิวมุมขวาบนแล้ว · จบก่อนรูปงานที่ล้นขอบการ์ด (y 240)
   /// ข้อมูลผู้ป่วยมุมซ้ายบน: แถวไอคอน HN + เตียง สไตล์ Duolingo บนสุด
-  /// → ชื่อตัวใหญ่ (+ ป้าย fast track หลังชื่อ) → อายุ
+  /// → ชื่อตัวใหญ่ → อายุ
   /// (ผู้ใช้ 2026-12-21 "ทำ icon text HN style duolingo แล้วเอาไว้บนชื่อ")
-  Widget _info() => Column(
+  /// 2026-12-24 เน้นชื่อและ HN: HN 52 · ชื่อ 124/146
+  /// สายรัด ESI แถวบนทั้งสองรูปแบบ: การ์ดด้านขวา = ต่อท้ายคิว · การ์ดด้านล่าง = มุมขวาบน ([_bigBed])
+  /// แถวที่ยาวเกินที่ว่าง (ชื่อยาว หลายแฟ้ม) = ย่อเฉพาะแถวนั้น ไม่ชนเลขเตียงหรือการ์ด
+  Widget _info() {
+    final name = _fitRow([
+      Text(_bedsideName(p, bedsideMaskName.value),
+          style: _bs(_right ? 124.0 : 146.0, FontWeight.w700, color: tone.on)
+              .copyWith(height: 1.1, shadows: tone.onShadow(1.5))),
+    ]);
+    // สีเดียวกับเลข HN (ผู้ใช้ 2026-12-21 "text อายุสีเดียวกับ hn มั้ย")
+    final age = _fitRow([
+      Text(p.age,
+          style: _bs(_right ? 36.0 : 44.0, FontWeight.w500, color: tone.on)
+              .copyWith(shadows: tone.onShadow())),
+    ]);
+    if (_right) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _topRow(),
+        const SizedBox(height: 8.0),
+        name,
+        age,
+      ]);
+    }
+    // การ์ดด้านล่าง: ขอบบนก้อนซ้าย = ขอบบนสายรัด ESI · บรรทัดล่างสุด = เส้นฐานเลขเตียง
+    // ชื่อขยายให้เต็มก้อน ไม่เหลือช่องโหว่กลาง (ผู้ใช้ 2026-12-24 "alignment ซ้ายต้องบรรจบบน
+    // เท่ากับ wristband esi" ก่อนหน้านี้ "ฝั่งซ้ายมันไม่สมดุล")
+    return SizedBox(
+      height: _bedMetrics().base - _kTopRow + 10.0,
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            _duoStat(const Text('HN'), p.hn, _kDuoBlue, _kDuoBlueDeep),
-            const SizedBox(width: 28.0),
-            // คิวย้ายมาคู่ HN · เลขเตียงไปอยู่บัตรมุมขวาบนแทน
-            // (ผู้ใช้ 2026-12-21 "สลับเอาเลขเตียงไปไว้แทนที่คิว")
-            _queueTicket(),
-          ]),
-          const SizedBox(height: 10.0),
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            Text('${p.prefix}${p.firstName}',
-                style: _bs(61.0, FontWeight.w700, color: tone.on)
-                    .copyWith(height: 1.1, shadows: tone.onShadow)),
-            if (ft.isNotEmpty) ...[const SizedBox(width: 20.0), _ftPill()],
-          ]),
-          // สีเดียวกับเลข HN (ผู้ใช้ 2026-12-21 "text อายุสีเดียวกับ hn มั้ย")
-          // พื้นสีระดับเต็มจอ = ขาวหรือสีเข้มตามระดับ
-          Text(p.age,
-              style: _bs(30.0, FontWeight.w500, color: tone.on)
-                  .copyWith(shadows: tone.onShadow)),
+          const SizedBox(
+              height:
+                  _kRowH), // ที่ของแถวบน ([_topRow] วางแยก กว้างกว่าก้อนนี้)
+          name,
+          age,
         ],
+      ),
+    );
+  }
+
+  /// แถวที่ยาวเกินที่ว่าง = ย่อเฉพาะแถวนั้น
+  Widget _fitRow(List<Widget> c) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Row(mainAxisSize: MainAxisSize.min, children: c),
       );
 
+  /// แถวบน เรียงต่อกัน ช่องไฟเท่ากันทุกชิ้น: HN · fast track · ESI · คิว
+  /// (ลำดับจากผู้ใช้ 2026-12-24 "order hn fast esi queue" เรื่องด่วนมาก่อนคิว)
+  /// การ์ดด้านล่าง: สายรัด ESI อยู่มุมขวาบนแทน ([_bigBed]) แถวนี้จึงเป็น HN · fast track · คิว
+  Widget _topRow() {
+    const gap = SizedBox(width: 28.0);
+    return _fitRow([
+      _duoStat(const Text('HN'), _bedsideHn(p, bedsideMaskName.value),
+          _kDuoBlue, _kDuoBlueDeep),
+      if (ft.isNotEmpty) ...[gap, _ftPill()],
+      if (_right) ...[gap, _esiBand()],
+      gap,
+      _queueTicket(),
+    ]);
+  }
+
   /// ไอคอนตัวอักษร/รูป แบบป้ายสี Duolingo (พื้นสี + ขอบล่างทึบสีเข้ม ตัวขาวหนา) + ค่าตัวหนา
+  Widget _duoBadge(Widget glyph, Color fill, Color deep) => Container(
+        height: _kRowH - _kLip,
+        margin: const EdgeInsets.only(bottom: _kLip),
+        constraints: const BoxConstraints(minWidth: 72.0),
+        padding: const EdgeInsets.symmetric(horizontal: 14.0),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(16.0),
+          boxShadow: [BoxShadow(color: deep, offset: const Offset(0.0, _kLip))],
+        ),
+        child: IconTheme(
+          data: const IconThemeData(color: Colors.white, size: 30.0),
+          child: DefaultTextStyle(
+            style: _bs(32.0, FontWeight.w700, color: Colors.white)
+                .copyWith(height: 1.0),
+            child: Transform.translate(
+                offset: const Offset(0.0, 1.5), child: glyph),
+          ),
+        ),
+      );
+
   Widget _duoStat(Widget glyph, String value, Color fill, Color deep) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            height: 44.0,
-            constraints: const BoxConstraints(minWidth: 52.0),
-            padding: const EdgeInsets.symmetric(horizontal: 10.0),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: fill,
-              borderRadius: BorderRadius.circular(12.0),
-              boxShadow: [
-                BoxShadow(color: deep, offset: const Offset(0.0, 4.0))
-              ],
-            ),
-            child: IconTheme(
-              data: const IconThemeData(color: Colors.white, size: 30.0),
-              child: DefaultTextStyle(
-                style: _bs(22.0, FontWeight.w700, color: Colors.white)
-                    .copyWith(height: 1.0),
-                child: glyph,
-              ),
-            ),
+          _duoBadge(glyph, fill, deep),
+          const SizedBox(width: 16.0),
+          // กึ่งกลางตัวเลข = กึ่งกลางป้ายรวมขอบล่าง (ผู้ใช้ 2026-12-24 "ตัวเลขดูไม่ middle")
+          Transform.translate(
+            offset: const Offset(0.0, 0.5),
+            child: Text(value,
+                style: _bs(52.0, FontWeight.w700, color: tone.on).copyWith(
+                    height: 1.1,
+                    shadows: tone.onShadow(),
+                    fontFeatures: const [FontFeature.tabularFigures()])),
           ),
-          const SizedBox(width: 12.0),
-          Text(value,
-              style: _bs(32.0, FontWeight.w700, color: tone.on).copyWith(
-                  shadows: tone.onShadow,
-                  fontFeatures: const [FontFeature.tabularFigures()])),
         ],
       );
 
   /// เลื่อนรูปขึ้นเฉพาะบางประเภท: หมวกหัตถการแบนกว้าง วางชิดล่างกรอบแล้วดูต่ำ
   /// (ผู้ใช้ 2026-12-21 "ขยับรูปหัตถการขึ้นเล็กน้อย")
-  double _typeArtDy(String type) => type == 'Procedure' ? -22.0 : 0.0;
+  double _typeArtDy(String type) => type == 'Procedure' ? -16.0 : 0.0;
 
   /// ภาพ 3D ของประเภทงาน ชุดเดียวกับใบคำสั่งแพทย์ในแอปหลัก (follow_tasks.dart _soCatArt)
   String _typeArt(String type) => switch (type) {
@@ -1050,12 +1078,17 @@ class _BedsideDisplayState extends State<BedsideDisplay>
         for (final (j, b) in p.activities.indexed)
           if (b.type == a.type) (b, j)
       ];
-      final w = group.length < 2 ? _card(a, i) : _stack(a.type, group, g++);
+      final w = SizedBox.fromSize(
+        size: _cardSize * _kCardK,
+        child: FittedBox(
+            child:
+                group.length < 2 ? _cardAny(a, i) : _stack(a.type, group, g++)),
+      );
       // การ์ดลอยขึ้นไล่ทีละใบ (ใบที่เลยจอได้ค่าจบแล้วเมื่อเลื่อนเข้ามา)
       final k = out.length;
       out.add(_appear(_intro, (0.32 + 0.08 * k).clamp(0.0, 0.8),
           (0.72 + 0.08 * k).clamp(0.0, 1.0), w,
-          from: const Offset(0.0, 120.0)));
+          from: _right ? const Offset(120.0, 0.0) : const Offset(0.0, 120.0)));
     }
     return out;
   }
@@ -1099,59 +1132,55 @@ class _BedsideDisplayState extends State<BedsideDisplay>
     }
   }
 
-  /// แถบความคืบหน้าของกองการ์ดแบบ story: 1 ช่องต่อ 1 รายการ (ป้ายขาวสไตล์ Duolingo)
-  /// - ช่องก่อนใบหน้า = เต็ม · ช่องใบหน้า = ค่อย ๆ เต็มตามเวลาก่อนสลับ · ช่องหลังจากนั้น = ว่าง
-  /// - เต็มครบทุกช่อง = ดูครบทุกรายการแล้ว วนกลับใบแรก (ช่องว่างหมดอีกครั้ง)
-  /// สลับทุก 4 วินาที (_deckTick): หลังสลับเสร็จเริ่มที่ 0 แล้วเต็ม 1/3 2/3 เต็ม ทุก 1 วินาที
-  Widget _deckProgress(_Deck deck, int n) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14.0),
-          border: Border.all(color: _DuoTicketPaint.edge, width: 2.0),
-          boxShadow: const [
-            BoxShadow(color: _DuoTicketPaint.edge, offset: Offset(0.0, 4.0)),
-          ],
-        ),
-        child: ValueListenableBuilder<int>(
-          valueListenable: _tick,
-          builder: (context, tick, _) {
-            final f = deck.front % n;
-            final s = (tick + deck.phase) % 4;
-            final now = s == 0 ? (deck.c.isAnimating ? 1.0 : 0.0) : s / 3.0;
-            Widget seg(double v) => Container(
-                  width: 30.0,
-                  height: 10.0,
-                  alignment: Alignment.centerLeft,
+  /// แถบนับของกองแบบ story: 1 ช่องต่อ 1 รายการ การ์ดแฟ้ม = ในหูแฟ้มใต้ชื่อหมวด
+  /// การ์ดแนวกว้าง = ใต้แถวหัวการ์ด
+  /// **ฝังในการ์ดแต่ละใบ** จึงยกขึ้นและจางไปกับการ์ดตอนสลับ (ผู้ใช้ 2026-12-24 "ทำ motion ให้มัน
+  /// สอดคล้องกับ swap card") · ลองเติมสีทั้งพื้นการ์ดแล้ว ไม่ work: ขอบสีตัดผ่านตัวหนังสือ แย่งสายตาจากชื่อ
+  /// - ใบหน้า: ช่องของตัวเองเต็มต่อเนื่อง 3.25 วิ เต็มพอดีตอนเริ่มสลับ (ทุก 4 วิ ท่าสลับ 0.75 วิ)
+  /// - ใบถัดไป ([next]): ช่องของตัวเองยังว่าง เริ่มนับเมื่อขึ้นมาเป็นใบหน้าแล้ว
+  Widget _deckBar(_Deck deck, int n, int k, {bool next = false}) {
+    Widget seg(double v) => ClipRRect(
+          borderRadius: BorderRadius.circular(4.0),
+          child: ColoredBox(
+            color: _DuoTicketPaint.edge,
+            child: SizedBox(
+              height: 7.0,
+              child: FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: v.clamp(0.0, 1.0),
+                child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: _DuoTicketPaint.edge,
-                    borderRadius: BorderRadius.circular(5.0),
+                    color: tone.color,
+                    borderRadius: BorderRadius.circular(4.0),
                   ),
-                  child: Container(
-                    width: 30.0 * v.clamp(0.0, 1.0),
-                    decoration: BoxDecoration(
-                      color: tone.color,
-                      borderRadius: BorderRadius.circular(5.0),
-                    ),
-                  ),
-                );
-            return Row(mainAxisSize: MainAxisSize.min, children: [
-              for (var i = 0; i < n; i++) ...[
-                if (i > 0) const SizedBox(width: 6.0),
-                if (i == f)
-                  TweenAnimationBuilder<double>(
-                    key: ValueKey('seg-$f'),
-                    tween: Tween<double>(begin: 0.0, end: now),
-                    duration: const Duration(milliseconds: 950),
-                    builder: (context, v, _) => seg(v),
-                  )
-                else
-                  seg(i < f ? 1.0 : 0.0),
-              ],
-            ]);
-          },
-        ),
-      );
+                ),
+              ),
+            ),
+          ),
+        );
+    return ValueListenableBuilder<int>(
+      valueListenable: _tick,
+      builder: (context, tick, _) {
+        final s = (tick + deck.phase) % 4;
+        final to = deck.c.isAnimating ? 1.0 : (0.25 + s) / 3.25;
+        return Row(children: [
+          for (var i = 0; i < n; i++) ...[
+            if (i > 0) const SizedBox(width: 6.0),
+            Expanded(
+              child: i == k && !next
+                  ? TweenAnimationBuilder<double>(
+                      key: ValueKey('seg-$k'),
+                      tween: Tween<double>(begin: 0.0, end: to),
+                      duration: Duration(milliseconds: s == 0 ? 250 : 1000),
+                      builder: (context, v, _) => seg(v),
+                    )
+                  : seg(i < k ? 1.0 : 0.0),
+            ),
+          ],
+        ]);
+      },
+    );
+  }
 
   /// ตำแหน่งชั้นในกอง: [d] 0 = หน้า · 1, 2 = ชั้นหลัง (ต่ำลง 14 ต่อชั้น แคบลง 6%)
   Widget _deckLayer(double d, Widget child) => Transform.translate(
@@ -1163,24 +1192,35 @@ class _BedsideDisplayState extends State<BedsideDisplay>
         ),
       );
 
-  static const Widget _deckShape = SizedBox(
-    width: 434.0,
-    height: 426.0,
-    child: CustomPaint(painter: _DuoFolderPaint(done: false)),
-  );
+  /// ขนาดการ์ดของรูปแบบที่ใช้อยู่
+  Size get _cardSize =>
+      _right ? const Size(_kWideW, _kWideH) : const Size(434.0, 426.0);
+
+  Widget _cardAny(BedsideActivity a, int idx, {String? stack, Widget? bar}) =>
+      _right
+          ? _cardWide(a, idx, stack: stack, bar: bar)
+          : _card(a, idx, stack: stack, bar: bar);
+
+  /// แผ่นเปล่าของชั้นหลังในกอง
+  Widget get _deckShape => SizedBox.fromSize(
+        size: _cardSize,
+        child: _right
+            ? const _WideShape()
+            : const CustomPaint(painter: _DuoFolderPaint(done: false)),
+      );
 
   Widget _stack(String type, List<(BedsideActivity, int)> items, int phase) {
     final n = items.length;
     final deck = _deckOf(type, n, phase);
     final f = deck.front % n;
-    Widget card(int k) {
+    Widget card(int k, {bool next = false}) {
       final m = items[k % n];
-      return _card(m.$1, m.$2, stack: '${k % n + 1}/$n');
+      return _cardAny(m.$1, m.$2,
+          stack: '${k % n + 1}/$n', bar: _deckBar(deck, n, k % n, next: next));
     }
 
-    final body = SizedBox(
-      width: 434.0,
-      height: 426.0,
+    final body = SizedBox.fromSize(
+      size: _cardSize,
       child: AnimatedBuilder(
         animation: deck.c,
         builder: (context, _) {
@@ -1199,7 +1239,8 @@ class _BedsideDisplayState extends State<BedsideDisplay>
               _deckLayer(
                   1.0 - t,
                   Opacity(
-                      opacity: t, child: IgnorePointer(child: card(f + 1)))),
+                      opacity: t,
+                      child: IgnorePointer(child: card(f + 1, next: true)))),
             // ใบหน้า: ยกขึ้น ขยายเล็กน้อย จางหาย (บนสุด)
             Opacity(
               opacity: 1.0 - t,
@@ -1212,9 +1253,6 @@ class _BedsideDisplayState extends State<BedsideDisplay>
                 ),
               ),
             ),
-            // ความคืบหน้าของกอง ลอยเหนือการ์ดมุมขวาบน (ผู้ใช้ 2026-12-21 "indicator ผมหมายถึง
-            // มันจะสื่อว่ารายการที่เลื่อนอยู่ตอนนี้มันหมดรึยัง") · อยู่กับที่ ไม่ยกตามใบหน้าตอนสลับ
-            Positioned(right: 16.0, top: -46.0, child: _deckProgress(deck, n)),
           ]);
         },
       ),
@@ -1258,70 +1296,353 @@ class _BedsideDisplayState extends State<BedsideDisplay>
     });
   }
 
-  /// ชั้นกองที่เปิด: พื้นมืดโปร่ง + ทุกใบบินจากตำแหน่งกองมาเรียงแนวนอนกลางจอ
-  /// - เด้งเกินเล็กน้อยแล้วเข้าที่ (easeOutBack) ใบถัดไปออกตามกันทีละนิด · ยกโค้งขึ้นระหว่างบิน
-  /// - กว้างเกินจอ = ย่อทั้งแถวให้พอดี · แตะพื้นหรือการ์ด = เก็บกลับเข้ากอง
+  /// กองที่เปิด = แฟ้มใหญ่ใบเดียว ข้างในเป็นรายการ
+  /// (ผู้ใช้ 2026-12-24 "ไม่เลิศ" กับแบบเรียงการ์ดเดิม: ขวดยา หมวด แพทย์ ซ้ำทุกใบ ชื่อยาที่ต่างกันกลับโดนตัด)
+  /// - หมวด ภาพ แพทย์ บอกครั้งเดียว · แต่ละแถว: สถานะ ชื่อเต็ม ไทม์ไลน์ทุกขั้น เวลาที่ผ่านไป
+  /// - ท่าเปิด: กองการ์ดใบเดิมขยายต่อเนื่องเป็นแฟ้ม ภาพใบเดิมเลื่อนตามไป แล้วแถวไล่ขึ้นมา
+  /// - แตะที่ใดก็ได้ = พับกลับเข้ากอง
   Widget _openLayer() {
     final items = _openItems;
     final n = items.length;
-    const w = 434.0, h = 426.0, gap = 28.0, margin = 56.0;
-    final rowW = n * w + (n - 1) * gap;
-    final sc = math.min(1.0, (_kW - 2.0 * margin) / rowW);
-    final x0 = (_kW - rowW * sc) / 2.0;
-    final y = (_kH - h * sc) / 2.0 + 24.0;
-    final f = (_decks[_openType]?.front ?? 0) % n;
-    // ใบหน้าวาดทีหลังสุด (อยู่บนตอนยังซ้อนกัน)
-    final order = [for (var d = n - 1; d >= 0; d--) (f + d) % n];
+    final type = _openType!;
+    // สูงเต็มจอเท่ากันทุกหมวด (ผู้ใช้ 2026-12-24 "เอาให้มันเต็มสูงตลอดนะ") น้อยรายการ = แถวสูงขึ้น ตัวใหญ่ขึ้น
+    const x = 100.0, w = _kW - 2.0 * x, top = 62.0, tabH = 88.0, foot = 76.0;
+    const h = _kH - top - 24.0;
+    final doctors = {for (final m in items) m.$1.doctor};
+    final oneDoctor = doctors.length == 1;
+    final listH = h - tabH - 16.0 - 8.0 - (oneDoctor ? foot : 20.0);
+    // เกิน 4 รายการ = เลื่อนอ่านในแฟ้ม
+    final rowH = listH / math.min(n, 4);
+    const to = Rect.fromLTWH(x, top, w, h);
+    final card = _cardSize * _kCardK;
+    final from = _openFrom & card;
+    // ภาพประเภทงาน: จากตำแหน่งบนการ์ด → มุมขวาบนของแฟ้ม
+    const box = 190.0;
+    final artFrom = _right
+        ? Rect.fromLTWH(
+            from.left + 32.0 * _kCardK,
+            from.top + (_kWideH - 116.0) / 2.0 * _kCardK,
+            116.0 * _kCardK,
+            116.0 * _kCardK)
+        : Rect.fromLTWH(
+            from.right - (_kArtRight + _kArtBox) * _kCardK,
+            from.top + (_kArtTop + _typeArtDy(type)) * _kCardK,
+            _kArtBox * _kCardK,
+            _kArtBox * _kCardK);
+    final artTo = Rect.fromLTWH(to.right - 48.0 - box,
+        to.top - 54.0 + (type == 'Procedure' ? 10.0 : 0.0), box, box);
+    final front = items[(_decks[type]?.front ?? 0) % n];
     return AnimatedBuilder(
       animation: _open,
       builder: (context, _) {
-        final rev = _open.status == AnimationStatus.reverse;
         final a = _open.value;
+        final t = Curves.easeInOutCubic
+            .transform(const Interval(0.0, 0.72).transform(a));
+        final rect = Rect.lerp(from, to, t)!;
+        final ghost = 1.0 - const Interval(0.0, 0.3).transform(a);
+        double lerp(double p, double q) => p + (q - p) * t;
+        final head =
+            const Interval(0.4, 0.7, curve: Curves.easeOut).transform(a);
         return Stack(clipBehavior: Clip.none, children: [
-          Positioned.fill(
+          // ล้นผืนออกไปให้มืดถึงขอบจอจริง
+          Positioned(
+            left: -600.0,
+            top: -600.0,
+            right: -600.0,
+            bottom: -600.0,
             child: GestureDetector(
               onTap: _closeStack,
-              child: ColoredBox(color: Colors.black.withValues(alpha: 0.5 * a)),
+              child:
+                  ColoredBox(color: Colors.black.withValues(alpha: 0.55 * a)),
             ),
           ),
-          for (final k in order)
-            Builder(builder: (context) {
-              // ใบหน้าออกก่อน ใบอื่นตามกันห่าง 0.06
-              final d = (k - f + n) % n;
-              final st = 0.06 * d;
-              final t = Interval(st, math.min(1.0, st + 0.78),
-                      curve: rev ? Curves.easeInCubic : Curves.easeOutBack)
-                  .transform(a);
-              final to = Offset(x0 + k * (w + gap) * sc, y);
-              final p = Offset.lerp(_openFrom, to, t)!;
-              final lift = math.sin(math.pi * t.clamp(0.0, 1.0)) * 60.0;
-              final s = 1.0 + (sc - 1.0) * t;
-              final m = items[k];
-              return Positioned(
-                left: p.dx,
-                top: p.dy - lift,
-                child: Transform.scale(
-                  scale: s,
-                  alignment: Alignment.topLeft,
-                  child: GestureDetector(
-                    onTap: _closeStack,
-                    child: _card(m.$1, m.$2, stack: '${k + 1}/$n'),
+          Positioned.fromRect(
+            rect: rect,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _closeStack,
+              child: CustomPaint(
+                painter: _OpenFolderPaint(
+                  tabW: lerp(_right ? 60.0 : 230.0 * _kCardK, 520.0),
+                  tabH: lerp(_right ? 0.0 : 48.0 * _kCardK, tabH),
+                  radius: lerp(28.0 * _kCardK, 36.0),
+                ),
+              ),
+            ),
+          ),
+          // เนื้อหาใบหน้าเดิมจางออกช่วงแรก
+          if (ghost > 0.0)
+            Positioned(
+              left: rect.left,
+              top: rect.top,
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: ghost,
+                  child: SizedBox.fromSize(
+                    size: card,
+                    child: FittedBox(
+                        child: _cardAny(front.$1, front.$2,
+                            stack: '${items.indexOf(front) + 1}/$n')),
                   ),
                 ),
-              );
-            }),
+              ),
+            ),
+          Positioned(
+            left: rect.left + 48.0,
+            top: rect.top,
+            height: tabH,
+            child: IgnorePointer(
+              child: Opacity(
+                opacity: head,
+                child: Row(children: [
+                  Text(_typeName(type),
+                      style: _bs(46.0, FontWeight.w500, color: Colors.black)),
+                  const SizedBox(width: 18.0),
+                  Text('$n รายการ',
+                      style: _bs(32.0, FontWeight.w500, color: _kGrey)),
+                ]),
+              ),
+            ),
+          ),
+          Positioned(
+            // ตามขอบแฟ้มที่กำลังขยาย แถวไม่โผล่พ้นขอบ
+            left: rect.left + 48.0,
+            top: rect.top + tabH + 16.0,
+            width: rect.width - 96.0,
+            height: listH,
+            child: IgnorePointer(
+              ignoring: n <= 4,
+              child: ListView.builder(
+                padding: EdgeInsets.zero,
+                physics: n <= 4 ? const NeverScrollableScrollPhysics() : null,
+                itemExtent: rowH,
+                itemCount: n,
+                itemBuilder: (context, k) {
+                  final s0 = 0.42 + 0.07 * math.min(k, 4);
+                  final v = Interval(s0, math.min(1.0, s0 + 0.3),
+                          curve: Curves.easeOutCubic)
+                      .transform(a);
+                  return Opacity(
+                    opacity: v,
+                    child: Transform.translate(
+                      offset: Offset(0.0, 28.0 * (1.0 - v)),
+                      child: _openRow(items[k].$1,
+                          line: oneDoctor || k < n - 1,
+                          big: n <= 2,
+                          doctor: !oneDoctor),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+          if (oneDoctor)
+            Positioned(
+              left: to.left + 48.0,
+              right: _kW - to.right + 48.0,
+              top: rect.top + tabH + 16.0 + listH,
+              height: foot,
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: const Interval(0.75, 1.0).transform(a),
+                  child: Row(children: [
+                    Text('แพทย์ผู้สั่ง',
+                        style: _bs(26.0, FontWeight.w500, color: _kGrey)),
+                    const Spacer(),
+                    Text(doctors.first,
+                        style: _bs(26.0, FontWeight.w500, color: _kGrey)),
+                  ]),
+                ),
+              ),
+            ),
+          Positioned.fromRect(
+            rect: Rect.lerp(artFrom, artTo, t)!,
+            child: IgnorePointer(
+              child: Image.asset(_typeArt(type),
+                  fit: BoxFit.contain,
+                  alignment: _right ? Alignment.center : Alignment.bottomRight,
+                  filterQuality: FilterQuality.medium),
+            ),
+          ),
         ]);
       },
     );
   }
 
-  Widget _card(BedsideActivity a, int idx, {String? stack}) {
+  /// แถวหนึ่งรายการในแฟ้มที่เปิด
+  Widget _openRow(BedsideActivity a,
+      {required bool line, required bool big, required bool doctor}) {
+    final tl = _timeline(a);
+    // 1–2 รายการ = ที่เหลือเยอะ ขยายทั้งแถว
+    final k = big ? 1.35 : 1.0;
+    final cur = tl.steps.isEmpty ? 'สั่งแล้ว' : tl.steps[tl.current].label;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: line
+            ? const Border(
+                bottom: BorderSide(color: _DuoTicketPaint.edge, width: 2.0))
+            : null,
+      ),
+      child: Row(children: [
+        SizedBox(
+            width: 60.0 * k,
+            height: 60.0 * k,
+            child: FittedBox(child: _statusBadge(cur, false))),
+        const SizedBox(width: 26.0),
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _MarqueeText(a.title,
+                  style: _bs(44.0 * k, FontWeight.w500, color: Colors.black)),
+              // เวลาทุกขั้นต้องอ่านครบ: ยาวเกิน = ย่อทั้งบรรทัด ไม่ตัด …
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text.rich(
+                  TextSpan(children: [
+                    for (final (i, st) in tl.steps.indexed) ...[
+                      if (i > 0)
+                        WidgetSpan(
+                          alignment: PlaceholderAlignment.middle,
+                          child: Icon(Icons.chevron_right_rounded,
+                              size: 28.0 * k, color: const Color(0xFFBDC1C6)),
+                        ),
+                      TextSpan(
+                          text: st.label,
+                          style: _bs(26.0 * k, FontWeight.w500,
+                              color: i == tl.current
+                                  ? _stColor(st.label)
+                                  : _kGrey)),
+                      if (st.time != null)
+                        TextSpan(
+                            text: ' ${st.time}',
+                            style:
+                                _bs(24.0 * k, FontWeight.w500, color: _kGrey)),
+                    ],
+                  ]),
+                  // สไตล์ฐาน: ไม่ใส่ = Flutter ขีดเส้นใต้เหลืองที่ลูกศร (นอก Scaffold)
+                  style: _bs(26.0 * k, FontWeight.w500, color: _kGrey),
+                  maxLines: 1,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 24.0),
+        Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(a.when,
+                style: _bs(big ? 30.0 : 26.0, FontWeight.w500, color: _kGrey)),
+            if (doctor)
+              Text(a.doctor,
+                  style: _bs(24.0 * k, FontWeight.w500, color: _kGrey)),
+          ],
+        ),
+      ]),
+    );
+  }
+
+  /// การ์ดแนวกว้าง (รูปแบบการ์ดด้านขวา): ซ้าย = ภาพประเภทงาน + ป้ายสถานะ
+  /// ขวา = หมวด + สถานะล่าสุดพร้อมเวลา → ชื่องาน → เวลาสั่ง → แพทย์ผู้สั่ง
+  Widget _cardWide(BedsideActivity a, int idx, {String? stack, Widget? bar}) {
+    final tl = _timeline(a);
+    final cur = tl.steps.isEmpty
+        ? const _WheelStep('สั่งแล้ว', null)
+        : tl.steps[tl.current];
+    const art = 116.0, artX = 32.0, artY = (_kWideH - art) / 2.0, badge = 52.0;
+    const textX = _kWideTextX;
+    // ขอบขวาของภาพจริงในกรอบ (ภาพกลางกรอบ) · ป้ายสถานะเกาะมุมขวาล่างของภาพ
+    final ratio = _typeArtRatio(a.type);
+    final w = ratio >= 1.0 ? art : art * ratio;
+    final h = ratio >= 1.0 ? art / ratio : art;
+    final stText = _bs(24.0, FontWeight.w500, color: _stColor(cur.label));
+    return SizedBox(
+      width: _kWideW,
+      height: _kWideH,
+      child: Stack(clipBehavior: Clip.none, children: [
+        const Positioned.fill(child: _WideShape()),
+        if (bar != null)
+          Positioned(left: textX, right: 28.0, top: 55.0, child: bar),
+        Positioned(
+          left: artX,
+          top: artY,
+          width: art,
+          height: art,
+          child: Image.asset(_typeArt(a.type),
+              fit: BoxFit.contain, filterQuality: FilterQuality.medium),
+        ),
+        Positioned(
+          left: artX + (art + w) / 2.0 - badge * 0.62,
+          top: artY + (art + h) / 2.0 - badge * 0.72,
+          width: badge,
+          height: badge,
+          child: FittedBox(child: _statusBadge(cur.label, false)),
+        ),
+        Positioned(
+          left: textX,
+          right: 28.0,
+          top: 20.0,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Text(_typeName(a.type),
+                    style: _bs(24.0, FontWeight.w500, color: Colors.black)),
+                if (stack != null)
+                  Text('  $stack',
+                      style: _bs(20.0, FontWeight.w500, color: _kGrey).copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()])),
+                const SizedBox(width: 16.0),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text.rich(TextSpan(children: [
+                      TextSpan(text: cur.label, style: stText),
+                      if (cur.time != null)
+                        TextSpan(
+                            text: '  ${cur.time}',
+                            style: _bs(20.0, FontWeight.w500, color: _kGrey)),
+                    ])),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 20.0), // ที่ของแถบนับการ์ด
+              _MarqueeText(a.title,
+                  style: _bs(48.0, FontWeight.w700, color: Colors.black)),
+              Text(a.when, style: _bs(22.0, FontWeight.w500, color: _kGrey)),
+            ],
+          ),
+        ),
+        Positioned(
+          left: textX,
+          right: 28.0,
+          bottom: 16.0 + _DuoFolderPaint.depth,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('แพทย์ผู้สั่ง',
+                  style: _bs(20.0, FontWeight.w500, color: _kGrey)),
+              Text(a.doctor, style: _bs(20.0, FontWeight.w500, color: _kGrey)),
+            ],
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _card(BedsideActivity a, int idx, {String? stack, Widget? bar}) {
     final tl = _timeline(a);
     final curSt = tl.steps.isEmpty ? 'สั่งแล้ว' : tl.steps[tl.current].label;
     // วงล้อจบก่อนป้ายห้อยบนรูป (ขอบซ้ายป้าย = ขอบซ้ายรูปจริง + 22 − 36) เว้น 8
     final artR = _typeArtRatio(a.type);
     final artW = artR >= 1.0 ? _kArtBox : _kArtBox * artR;
-    final wheelW = 434.0 - _kArtRight - artW + 22.0 - 36.0 - 8.0 - 28.0;
+    final wheelW =
+        434.0 - _kArtRight - artW + 18.0 - _kBadge / 2.0 - 8.0 - 28.0;
     return SizedBox(
       width: 434.0,
       height: 426.0,
@@ -1332,11 +1653,15 @@ class _BedsideDisplayState extends State<BedsideDisplay>
         Positioned.fill(
           child: CustomPaint(painter: _DuoFolderPaint(done: a.done)),
         ),
+        // แถบนับของกองอยู่ในหูแฟ้ม ใต้ชื่อหมวด กว้างเท่าหู
+        // (ผู้ใช้ 2026-12-24 "indicator เอาไว้ตรง folder header")
+        if (bar != null)
+          Positioned(left: 28.0, width: 168.0, top: 46.0, child: bar),
         // หูแฟ้ม = ชื่อหมวดงาน (สถานะย้ายไปอยู่วงล้อไทม์ไลน์ในการ์ด)
         Positioned(
           left: 28.0,
           top: 0.0,
-          height: 52.0,
+          height: 46.0,
           child: Align(
             alignment: Alignment.centerLeft,
             child: Text.rich(TextSpan(children: [
@@ -1355,7 +1680,7 @@ class _BedsideDisplayState extends State<BedsideDisplay>
         // แถวกลาง = ขั้นที่โฟกัส จุดดำใหญ่ ตัวหนา + เวลา · บน/ล่าง = ขั้นก่อน/ถัดไป เทาเล็ก
         Positioned(
           left: 28.0,
-          top: 48.0,
+          top: 52.0,
           width: wheelW,
           height: 188.0,
           child: _StepWheel(
@@ -1387,25 +1712,28 @@ class _BedsideDisplayState extends State<BedsideDisplay>
           final r = _typeArtRatio(a.type);
           final w = r >= 1.0 ? box : box * r;
           // กึ่งกลางวงอยู่ในภาพ 26 จากมุมซ้ายล่าง (ผู้ใช้ "ต้องเข้าไปในรูปมากกว่านี้")
-          const s = 72.0, inset = 22.0;
+          const s = _kBadge, inset = 18.0;
           return Positioned(
             left: 434.0 - right - w + inset - s / 2,
             top: top + box - inset - s / 2,
             // ป้ายห้อยของงานเสร็จ = วงเขียว ไอคอนถูกขาว แบบสถานะอื่น (การ์ดเป็นขาวแล้ว)
-            child: _statusBadge(curSt, false),
+            width: s,
+            height: s,
+            child: FittedBox(child: _statusBadge(curSt, false)),
           );
         }),
         Positioned(
           left: 28.0,
           right: 28.0,
-          top: 236.0,
+          top: 238.0,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // ชื่องานบรรทัดเดียว ยาวเกิน = เลื่อนวนอ่านจนจบ (ผู้ใช้ 2026-12-21
               // "max 1 line และ marquee text ถ้ายาว") เดิมขึ้นได้ 2 บรรทัด
+              // 40 → 52 (ผู้ใช้ 2026-12-24 "ต้องการให้ task title ใหญ่กว่านี้")
               _MarqueeText(a.title,
-                  style: _bs(40.0, FontWeight.w700, color: Colors.black)),
+                  style: _bs(52.0, FontWeight.w700, color: Colors.black)),
               Text(a.when, style: _bs(24.0, FontWeight.w500, color: _kGrey)),
             ],
           ),
@@ -1434,21 +1762,18 @@ class _BedsideDisplayState extends State<BedsideDisplay>
 /// - สายสีระดับ มุมมน · หมุดกดขาวทางซ้าย · แผ่นป้ายขาวพิมพ์ชื่อด้วยสีระดับ
 /// - ท่าเข้า [t] 0..1 เหมือนแอปหลัก: สายม้วนเป็นหลอดที่หมุด คลี่ออกไปทางขวาแบบสามมิติ กดหมุด แล้วพิมพ์ชื่อ
 /// - ต่างจากแอปหลัก: ขอบขาวรอบสาย (พื้นจอเป็นสีระดับเดียวกัน สายจะกลืนหาย)
-///   และ [trailing] ต่อท้ายบนสาย (สายฟ้า fast track) แบบจำนวนผู้ป่วยบนสายในแอปหลัก
 class _EsiWristband extends StatelessWidget {
   const _EsiWristband({
     required this.color,
     required this.label,
     required this.ink,
     this.t = 1.0,
-    this.trailing,
   });
 
   final Color color;
   final String label;
   final Color ink;
   final double t;
-  final Widget? trailing;
 
   /// ขยายจากขนาดในแอปหลัก: สูง 24 → 96 เท่าป้ายเตียง (ผู้ใช้ 2026-12-21 "เอาให้สูงเท่าป้ายเตียง")
   static const double k = 4.0;
@@ -1532,10 +1857,6 @@ class _EsiWristband extends StatelessWidget {
                     leadingDistribution: TextLeadingDistribution.even)),
           ),
         ),
-        if (trailing != null) ...[
-          const SizedBox(width: 4.0 * k),
-          Opacity(opacity: print, child: trailing!),
-        ],
       ]),
     );
     if (t >= 1.0) return band;
@@ -1761,12 +2082,15 @@ class _MarqueeTextState extends State<_MarqueeText>
       );
 }
 
-/// การ์ดเรียงแนวนอน (พอดีจอ = นิ่ง) · เกินจอ = เลื่อนวนไปทางซ้ายเอง (marquee)
+/// การ์ดเรียงแนวนอน เลื่อนวนไปทางซ้ายเอง (marquee) · มีไม่กี่ใบ = นิ่ง
 /// และลาก/ปัดเลื่อนเองได้ (ผู้ใช้ 2026-12-21 "default ให้มัน marquee แต่ถ้าจะเลื่อนเองต้องได้ด้วย")
 /// เปิดมา = ตำแหน่งตามแบบ (การ์ดแรกที่ [start]) นิ่งสักครู่ แล้วค่อยเลื่อน
 /// ผู้ใช้ลาก/ปัด = หยุดเลื่อนเอง · ปล่อยมือนิ่ง [_hold] วินาที = เลื่อนต่อจากตรงนั้น
+/// [axis] ตั้ง = เรียงลง เลื่อนวนขึ้นบน ([itemW] = ความสูงการ์ด)
 class _BedsideTicker extends StatefulWidget {
   const _BedsideTicker({
+    super.key,
+    this.axis = Axis.horizontal,
     required this.items,
     required this.itemW,
     required this.gap,
@@ -1774,6 +2098,7 @@ class _BedsideTicker extends StatefulWidget {
     this.paused,
   });
 
+  final Axis axis;
   final List<Widget> items;
   final double itemW;
   final double gap;
@@ -1829,15 +2154,20 @@ class _BedsideTickerState extends State<_BedsideTicker>
   Widget build(BuildContext context) {
     final n = widget.items.length;
     final step = widget.itemW + widget.gap;
+    final v = widget.axis == Axis.vertical;
+    final lead = v
+        ? EdgeInsets.only(top: widget.start)
+        : EdgeInsets.only(left: widget.start);
     return LayoutBuilder(builder: (context, box) {
-      final room = box.maxWidth - widget.start;
-      // พอดีพื้นที่ = แสดงนิ่งตามแบบ
-      if (n * step - widget.gap <= room) {
+      final extent = v ? box.maxHeight : box.maxWidth;
+      // น้อยใบจนใบเดิมจะโผล่ซ้ำเต็มใบบนจอ = แสดงนิ่ง · นอกนั้นเลื่อนวนเสมอ
+      // (ผู้ใช้ 2026-12-24 "ทำไม task มันไม่เห็น marquee แล้ว" 4 หมวดพอดีจอเคยหยุดนิ่ง)
+      if (n * step <= extent - widget.itemW / 2.0) {
         return Padding(
-          padding: EdgeInsets.only(left: widget.start),
-          child: Row(children: [
+          padding: lead,
+          child: Flex(direction: widget.axis, children: [
             for (var i = 0; i < n; i++) ...[
-              if (i > 0) SizedBox(width: widget.gap),
+              if (i > 0) SizedBox.square(dimension: widget.gap),
               widget.items[i],
             ],
           ]),
@@ -1860,11 +2190,11 @@ class _BedsideTickerState extends State<_BedsideTicker>
           child: ListView.builder(
             controller: _c,
             clipBehavior: Clip.none,
-            scrollDirection: Axis.horizontal,
-            padding: EdgeInsets.only(left: widget.start),
+            scrollDirection: widget.axis,
+            padding: lead,
             itemExtent: step,
             itemBuilder: (context, i) => Align(
-              alignment: Alignment.centerLeft,
+              alignment: v ? Alignment.topCenter : Alignment.centerLeft,
               child: widget.items[i % n],
             ),
           ),
@@ -2508,6 +2838,50 @@ class _DuoFolderPaint extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _DuoFolderPaint old) => old.done != done;
+}
+
+/// พื้นแฟ้มใหญ่ที่เปิด: รูปเดียวกับการ์ดแฟ้ม ขนาดหูและมุมเปลี่ยนตามท่าขยาย
+class _OpenFolderPaint extends CustomPainter {
+  const _OpenFolderPaint(
+      {required this.tabW, required this.tabH, required this.radius});
+
+  final double tabW, tabH, radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const depth = _DuoFolderPaint.depth;
+    final path = _FolderClip(tabW: tabW, tabH: tabH, radius: radius)
+        .getClip(Size(size.width, size.height - depth));
+    canvas.drawPath(path.shift(const Offset(0.0, depth)),
+        Paint()..color = _DuoTicketPaint.edge);
+    canvas.drawPath(path, Paint()..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(covariant _OpenFolderPaint old) =>
+      old.tabW != tabW || old.tabH != tabH || old.radius != radius;
+}
+
+/// พื้นการ์ดแนวกว้าง: ขาว ขอบเทา 3 ความหนาล่างเท่าการ์ดแฟ้ม
+class _WideShape extends StatelessWidget {
+  const _WideShape();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: _DuoFolderPaint.depth),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(32.0),
+            border: Border.all(color: _DuoTicketPaint.edge, width: 3.0),
+            boxShadow: const [
+              BoxShadow(
+                  color: _DuoTicketPaint.edge,
+                  offset: Offset(0.0, _DuoFolderPaint.depth)),
+            ],
+          ),
+        ),
+      );
 }
 
 /// สถานะกองการ์ดหนึ่งกอง: ตัวขับท่าสลับ + ใบหน้าปัจจุบัน + จำนวนใบ + จังหวะเหลื่อม
