@@ -5138,6 +5138,15 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       ..step = 3);
   }
 
+  /// ออกจากหน้าผู้ป่วยที่เปิดจากหน้าเหตุการณ์ = กลับหน้าเหตุการณ์นั้น (เปิดมาจากที่อื่น = ไม่ทำอะไร)
+  void _mciPtReturn() {
+    final b = _mciPtBack;
+    _mciPtBack = null;
+    if (b == null || b.hn != _sceneHn || !_mci.events.contains(b.ev)) return;
+    setState(() => _open = b.open);
+    _mciOpenBoard(b.ev);
+  }
+
   /// สลับไปดูกลุ่มอื่นในภาพรวม
   void _mciPickGroup(_MciEvent e) {
     HapticFeedback.selectionClick();
@@ -15836,6 +15845,9 @@ class _MciCase {
   String get name => '${prefix}สี${_mciTags[tag].name} $tagNo กลุ่ม $group';
 }
 
+/// หน้าผู้ป่วยที่เปิดจากหน้าเหตุการณ์: เหตุการณ์ + HN + เมนูที่อยู่ก่อนเปิด (ใช้ตอนกดกลับ)
+({_MciEvent ev, String hn, _Phase? open})? _mciPtBack;
+
 /// ขั้นรับผู้บาดเจ็บ: ป้ายที่กำลังพลิกกลับไปเปลี่ยนสี (HN) · null = ไม่มี
 String? _mciRetagHn;
 
@@ -20636,8 +20648,8 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
       );
 
   /// แถบใต้การ์ดผู้บาดเจ็บ: ระบุตัวตน · ระบุแล้ว = ชื่อจริง (ผู้ใช้ 2026-12-23 "footer นี้ต้องทำหน้าที่ระบุตัวตน")
-  /// [under] = ส่วนที่อยู่ใต้การ์ด
-  Widget _phMciIdFoot(_MciCase c, double under) {
+  /// ระบุแล้ว แตะ = เปิดหน้าผู้ป่วย [onOpen] (ผู้ใช้ 2026-12-24) · [under] = ส่วนที่อยู่ใต้การ์ด
+  Widget _phMciIdFoot(_MciCase c, double under, VoidCallback onOpen) {
     final hn = _mciHnNow(c);
     // สีตามระดับ เข้าชุดกับสายรัดบนการ์ด (ผู้ใช้ 2026-12-23 ฟ้าอ่อน "สี footer ยังไม่เลิศ")
     final tint = _mciTags[c.tag].color;
@@ -20645,14 +20657,14 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
     final done = _mci.identified.contains(hn);
     final name = _patients.where((p) => p.hn == hn).firstOrNull?.name ?? c.name;
     return Semantics(
-      button: !done,
+      button: true,
       child: Material(
         color: Color.lerp(Colors.white, tint, c.tag == 1 ? 0.2 : 0.14),
         borderRadius:
             const BorderRadius.vertical(bottom: Radius.circular(24.0)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: done ? null : () => _mciIdentifyOpen(hn),
+          onTap: done ? onOpen : () => _mciIdentifyOpen(hn),
           child: Padding(
             padding: EdgeInsets.fromLTRB(10.0, under, 12.0, 0.0),
             child: Row(children: [
@@ -20690,8 +20702,7 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
                     overflow: TextOverflow.ellipsis,
                     style: _t(15.0, color: _inkTitle)),
               ),
-              if (!done)
-                Icon(Icons.chevron_right_rounded, size: 20.0, color: ink),
+              Icon(Icons.chevron_right_rounded, size: 20.0, color: ink),
             ]),
           ),
         ),
@@ -20924,8 +20935,8 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
   Widget _phMciCheckList(
       List<_MciCase> list, BoxConstraints box, ValueChanged<_MciCase> onTap,
       {Set<String>? known}) {
-    // ส่งแล้ว: เปิดได้เฉพาะคนที่มีเคสจริง (ไม่มีเคส = หน้าผู้ป่วยใช้เคสตัวอย่าง จะเห็นประวัติของคนอื่น)
-    bool can(_MciCase c) => known == null || erCases[_mciHnNow(c)] != null;
+    // ส่งแล้ว: แตะการ์ดเปิดหน้าผู้ป่วยได้เมื่อระบุตัวตนแล้ว (ผู้ใช้ 2026-12-24)
+    bool can(_MciCase c) => known == null || known.contains(_mciHnNow(c));
     const side = 16.0, bottom = 18.0;
     final w = box.maxWidth - side * 2.0;
     // หัวยื่นพ้นการ์ดราว 8 · เว้นระหว่างใบ 16 (เดิม 35 ผู้ใช้ 2026-12-23 "gap y ห่างกันเกิน")
@@ -20975,7 +20986,10 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
                         right: 0.0,
                         top: h - 28.0, // เริ่มใต้การ์ด โผล่พ้นขอบล่าง [foot]
                         bottom: 0.0,
-                        child: _phMciIdFoot(c, 28.0),
+                        child: _phMciIdFoot(c, 28.0, () {
+                          HapticFeedback.selectionClick();
+                          onTap(c);
+                        }),
                       ),
                     IgnorePointer(
                       ignoring: !can(c),
@@ -20993,18 +21007,14 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
                                 compact: true,
                                 check: true,
                                 flat: known != null),
-                            Positioned(
-                              right: 12.0,
-                              bottom: 11.0,
-                              // ก่อนส่ง = แก้ไข · ส่งแล้ว = เปิดเคส (ระบุตัวตนแล้ว = ชื่อจริงบนแถบใต้การ์ด)
-                              child: known == null
-                                  ? const Icon(Icons.edit_outlined,
-                                      size: 18.0, color: _ink3)
-                                  : can(c)
-                                      ? const Icon(Icons.chevron_right_rounded,
-                                          size: 20.0, color: _ink3)
-                                      : const SizedBox.shrink(),
-                            ),
+                            // ก่อนส่ง = แก้ไข · ส่งแล้ว ลูกศรอยู่ที่แถบใต้การ์ด
+                            if (known == null)
+                              const Positioned(
+                                right: 12.0,
+                                bottom: 11.0,
+                                child: Icon(Icons.edit_outlined,
+                                    size: 18.0, color: _ink3),
+                              ),
                           ]),
                         ),
                       ),
@@ -21503,7 +21513,7 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
       if (hn != null && c != null) return _phMciId(hn, c);
     }
 
-    // หน้าเหตุการณ์: การ์ดผู้บาดเจ็บใบเดียวกับขั้นรับ/ตรวจ (แท็บเล็ตก็ใช้การ์ด) แตะ = เปิดเคส (ถ้ามีเคสจริง)
+    // หน้าเหตุการณ์: การ์ดผู้บาดเจ็บใบเดียวกับขั้นรับ/ตรวจ (แท็บเล็ตก็ใช้การ์ด) แตะ = หน้าผู้ป่วย (ระบุตัวตนแล้ว)
     final sent = m.sent.values.toList()
       ..sort((a, b) =>
           a.tag != b.tag ? a.tag.compareTo(b.tag) : a.no.compareTo(b.no));
@@ -21517,8 +21527,14 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
               final p =
                   _patients.where((x) => x.hn == _mciHnNow(c)).firstOrNull;
               if (p == null) return;
+              final from = _open;
               _mciClose();
               _faceOpenPatient(p);
+              // กดกลับจากหน้าผู้ป่วย = กลับมาหน้าเหตุการณ์นี้
+              setState(() {
+                _detailTab = 0;
+                _mciPtBack = (ev: m.ev, hn: p.hn, open: from);
+              });
             }, known: known),
       sheet: Column(
           key: const ValueKey('mci-board'),

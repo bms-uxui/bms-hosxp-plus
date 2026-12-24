@@ -151,6 +151,24 @@ const double _ptFoldTrim = 12.0;
 /// หน้าผู้ป่วยมือถือมีส่วนงานวันนี้ (ตั้งทุกครั้งที่ build) · ไม่มี = ไม่มีชิปและจุด snap ของส่วนนี้
 bool _ptHasTasks = false;
 
+/// ระยะแนวตั้งของหน้าผู้ป่วยมือถือ ชุดเดียวทั้งหน้า (ผู้ใช้ 2026-12-24 "check gap y consistency"):
+/// จบส่วน → [_ptSecTop] → หัวข้อสูง [_ptSecHeadH] (ปุ่ม/ป้ายในแถวสูงไม่เกินนี้) → [_ptSecBot] → การ์ด
+/// การ์ดถึงการ์ดข้ามหัวข้อ = 44 เสมอ · ไทล์ในส่วนเดียวกันห่าง [_ptTileGap]
+const double _ptSecTop = 12.0,
+    _ptSecHeadH = 28.0,
+    _ptSecBot = 4.0,
+    _ptTileGap = 8.0;
+
+/// เส้นขอบของการ์ดทุกใบบนหน้าผู้ป่วยมือถือ (ขาว ขอบบาง มุม 16 ไม่มีเงา)
+/// (ผู้ใช้ 2026-12-24 "outline inconsistency": เดิมมีแค่ไทล์ตัวเลขกับเมนู)
+const Border _ptCardLine =
+    Border.fromBorderSide(BorderSide(color: Color(0xFFDADCE0), width: 0.5));
+
+/// แถวหัวข้อของส่วน: สูงคงที่ ข้อความอยู่กลาง
+Widget _ptSecHead(Widget child) => SizedBox(
+    height: _ptSecHeadH,
+    child: Align(alignment: Alignment.centerLeft, child: child));
+
 /// หัวส่วนงานวันนี้ (จุด snap แรกใต้การ์ดโปรไฟล์ เมื่อมีส่วนนี้)
 final GlobalKey _ptTaskSecKey = GlobalKey();
 
@@ -1202,6 +1220,8 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                           _detail = false;
                           _timelineOpen = false;
                           _ptDetFold.value = false;
+                          // เปิดมาจากหน้าเหตุการณ์อุบัติเหตุหมู่ = กลับหน้านั้น
+                          _mciPtReturn();
                         })),
               const SizedBox(width: 12.0),
               Expanded(
@@ -1303,7 +1323,7 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
           if (p.esi != null)
             Positioned.fill(
                 child: ClipRRect(
-                    borderRadius: BorderRadius.circular(20.0),
+                    borderRadius: BorderRadius.circular(16.0),
                     child: Stack(clipBehavior: Clip.none, children: [
                       Positioned(
                         // ไม่ล้นขอบบน (sliver ฉากด้านบนวาดทับ) · ล้นขอบขวาเล็กน้อย
@@ -1366,7 +1386,7 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
         ]);
     // การ์ดแบบภาพอ้างอิง (ผู้ใช้ 2026-12-09 "เอาให้เหมือน"): การ์ดขาวใบเดียว
     // รูป+ชื่อ → แถวตัวเลข → แถวปุ่ม 2 ปุ่มเต็มกว้าง สีอ่อนทั้งคู่ (ผู้ใช้ 2026-12-09)
-    const r = 20.0;
+    const r = 16.0;
     Widget btn(
             String text, String img, Color fg, Color bg, VoidCallback onTap) =>
         _Press(
@@ -1433,13 +1453,9 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
     return withEsi(DecoratedBox(
       decoration: BoxDecoration(
         color: _ptWhite,
+        // ไม่มีเงา เหมือนการ์ดอื่นในหน้า (ผู้ใช้ 2026-12-24 "เอาเงาของ patient profile ออก")
         borderRadius: BorderRadius.circular(r),
-        boxShadow: const [
-          BoxShadow(
-              color: Color(0x14000A2E),
-              blurRadius: 16.0,
-              offset: Offset(0.0, 4.0)),
-        ],
+        border: _ptCardLine,
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         head(),
@@ -1460,6 +1476,87 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
     ));
   }
 
+  /// ผู้ป่วยที่มีแค่เตียงกับเวลาใน ER (ยังไม่มีหมู่เลือด / pain score)
+  bool _ptFewStats(_P p, ErCase c) =>
+      c.bloodGroup.isEmpty && c.painScore == null;
+
+  /// เตียง | อยู่ใน ER เป็นไทล์คู่ใต้การ์ดโปรไฟล์ ไทล์ตัวเดียวกับส่วนสูง/BMI
+  /// (ผู้ใช้ 2026-12-24 "แยก 2 col ล่างนี้ออกมา")
+  Widget _ptFewTiles(_P p) {
+    // ต่ำกว่าชั่วโมง = ตัวเลข + หน่วยเล็ก · เกินชั่วโมง = ข้อความเวลาเต็ม
+    final short = p.waitMin < 60;
+    // ภาพสองใบวางแนวเดียวกัน: กลางแนวตั้ง ห่างขอบขวาเท่ากัน (ผู้ใช้ 2026-12-24 "ยังดูไม่ลงตัว")
+    // [f] = กรอบของตัวภาพจริงในไฟล์ (สัดส่วน 0..1) ตัดขอบว่างรอบภาพทิ้ง ไม่งั้นวางเท่ากันแล้วยังเหลื่อม
+    Widget fit(Widget a, Rect f, double h) {
+      final z = h / f.height;
+      return SizedBox(
+        width: f.width * z,
+        height: h,
+        child: OverflowBox(
+          alignment: Alignment.topLeft,
+          minWidth: z,
+          maxWidth: z,
+          minHeight: z,
+          maxHeight: z,
+          child: Transform.translate(
+              offset: Offset(-f.left * z, -f.top * z), child: a),
+        ),
+      );
+    }
+
+    // ซ้าย 16 = แนวเดียวกับการ์ดผู้ป่วยและการ์ดถัดไป
+    Widget tile(String lb, String val, String unit, Widget art) => Expanded(
+          child: Stack(children: [
+            Positioned.fill(
+              child: _ptTile(lb, val, unit, '', false,
+                  w: null,
+                  h: null,
+                  // ขวาเว้นที่ให้ภาพ: เวลายาว (2 ชม. 15 นาที) ย่อลง ไม่ชนภาพ
+                  pad: const EdgeInsets.fromLTRB(16.0, 12.0, 76.0, 12.0)),
+            ),
+            Positioned(
+              right: 16.0,
+              top: 0.0,
+              bottom: 0.0,
+              child: IgnorePointer(child: Center(child: art)),
+            ),
+          ]),
+        );
+    return SizedBox(
+      height: 76.0,
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        tile(
+            'เตียง',
+            p.bed ?? 'นั่งรอ',
+            '',
+            fit(
+                Image.asset('assets/images/er_obs_bed.png',
+                    filterQuality: FilterQuality.medium),
+                const Rect.fromLTRB(0.067, 0.305, 0.935, 0.903),
+                38.0)),
+        const SizedBox(width: 8.0),
+        tile(
+            'อยู่ใน ER',
+            short ? '${p.waitMin}' : _hm(p.waitMin),
+            short ? 'นาที' : '',
+            fit(
+                // นาฬิกาเดิมสีแดง = ย้อมน้ำเงิน (แดงใช้เฉพาะผิดปกติ) · ไม่มีสายฟ้า (สายฟ้า = Fast track)
+                const ColorFiltered(
+                    colorFilter: ColorFilter.matrix([
+                      0.204, 0.687, 0.069, 0, 10, //
+                      0.174, 0.586, 0.059, 0, 46,
+                      0.092, 0.308, 0.031, 0, 145,
+                      0, 0, 0, 1, 0,
+                    ]),
+                    child: CustomPaint(
+                        painter: _StopwatchArt(1.0, yaw: -0.55, boltScale: 0.0),
+                        size: Size.infinite)),
+                const Rect.fromLTRB(0.167, 0.046, 0.77, 0.764),
+                46.0)),
+      ]),
+    );
+  }
+
   /// โปรไฟล์ต้นแผ่น (ภาพอ้างอิงผู้ใช้ 2026-12-08): ข้างรูป = ชื่อ + ข้อมูลย่อ + แถวตัวเลข
   /// ถัดลงมา = ปุ่มข้อมูลสำคัญ (แพ้ยา โรคประจำตัว Fast track) · สายรัด ESI isometric ล้นขอบขวา
   /// [statsOf] = แถวตัวเลขของหน้าอื่น (เช่น ข้อมูลผู้ป่วย) · [esi] = เว้นที่ขวาให้สายรัด ESI
@@ -1475,6 +1572,8 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
           // เวลาใน ER ท้ายสุด (ผู้ใช้ 2026-12-08)
           (_hm(p.waitMin), 'อยู่ใน ER'),
         ];
+    // มีแค่เตียงกับเวลา = แยกเป็นไทล์ใต้การ์ด (_ptFewTiles)
+    final few = statsOf == null && _ptFewStats(p, c);
     // แถวข้อมูลสำคัญแบบรายการ (ภาพอ้างอิง ผู้ใช้ 2026-12-08): ไอคอน · ชื่อ · จำนวน · ›
     return Padding(
       padding: const EdgeInsets.only(bottom: 16.0),
@@ -1565,70 +1664,73 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
           SizedBox(width: esi && p.esi != null ? 44.0 : 16.0),
         ]),
         // แถวตัวเลขขึ้นบรรทัดของตัวเอง กระจายเต็มกว้างการ์ด (ภาพอ้างอิงผู้ใช้ 2026-12-09)
-        const SizedBox(height: 16.0),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16.0),
-          // สมดุล (ผู้ใช้ 2026-12-09): ช่องกว้างตามเนื้อหา ระยะห่างระหว่างช่องเท่ากัน
-          // ช่องแรกชิดซ้าย ช่องสุดท้ายชิดขวา · จอแคบย่อทั้งแถวแทนล้น
-          child: LayoutBuilder(
-              builder: (context, box) => FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(minWidth: box.maxWidth),
-                      child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            for (final (v, lb) in stats)
-                              Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          // หน้าความปวด (ชุดเดียวกับป้าย Pain แท็บเล็ต _painPill) ผู้ใช้ 2026-12-08
-                                          if (lb == 'Pain score' &&
-                                              c.painScore != null) ...[
-                                            Builder(builder: (context) {
-                                              final t =
-                                                  c.painScore!.clamp(0, 10) /
-                                                      10.0;
-                                              final col =
-                                                  _PainFaceSliderState.colorAt(
-                                                      t);
-                                              return Container(
-                                                width: 18.0,
-                                                height: 18.0,
-                                                decoration: BoxDecoration(
-                                                  shape: BoxShape.circle,
-                                                  color: col,
-                                                  border: Border.all(
-                                                      color: Colors.white,
-                                                      width: 1.0),
-                                                ),
-                                                child: CustomPaint(
-                                                  painter: _PainFacePainter(
-                                                      t,
-                                                      const Color(0x00000000),
-                                                      Color.lerp(col,
-                                                          Colors.black, 0.55)!,
-                                                      sphere: true),
-                                                ),
-                                              );
-                                            }),
-                                            const SizedBox(width: 4.0),
-                                          ],
-                                          Text(v,
-                                              style:
-                                                  _t(15.0, color: _inkTitle)),
-                                        ]),
-                                    const SizedBox(height: 1.0),
-                                    Text(lb, style: _t(11.5, color: _ink3)),
-                                  ]),
-                          ]),
-                    ),
-                  )),
-        ),
+        if (!few) const SizedBox(height: 16.0),
+        if (!few)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16.0),
+            // สมดุล (ผู้ใช้ 2026-12-09): ช่องกว้างตามเนื้อหา ระยะห่างระหว่างช่องเท่ากัน
+            // ช่องแรกชิดซ้าย ช่องสุดท้ายชิดขวา · จอแคบย่อทั้งแถวแทนล้น
+            child: LayoutBuilder(
+                builder: (context, box) => FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minWidth: box.maxWidth),
+                        child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              for (final (v, lb) in stats)
+                                Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            // หน้าความปวด (ชุดเดียวกับป้าย Pain แท็บเล็ต _painPill) ผู้ใช้ 2026-12-08
+                                            if (lb == 'Pain score' &&
+                                                c.painScore != null) ...[
+                                              Builder(builder: (context) {
+                                                final t =
+                                                    c.painScore!.clamp(0, 10) /
+                                                        10.0;
+                                                final col = _PainFaceSliderState
+                                                    .colorAt(t);
+                                                return Container(
+                                                  width: 18.0,
+                                                  height: 18.0,
+                                                  decoration: BoxDecoration(
+                                                    shape: BoxShape.circle,
+                                                    color: col,
+                                                    border: Border.all(
+                                                        color: Colors.white,
+                                                        width: 1.0),
+                                                  ),
+                                                  child: CustomPaint(
+                                                    painter: _PainFacePainter(
+                                                        t,
+                                                        const Color(0x00000000),
+                                                        Color.lerp(
+                                                            col,
+                                                            Colors.black,
+                                                            0.55)!,
+                                                        sphere: true),
+                                                  ),
+                                                );
+                                              }),
+                                              const SizedBox(width: 4.0),
+                                            ],
+                                            Text(v,
+                                                style:
+                                                    _t(15.0, color: _inkTitle)),
+                                          ]),
+                                      const SizedBox(height: 1.0),
+                                      Text(lb, style: _t(11.5, color: _ink3)),
+                                    ]),
+                            ]),
+                      ),
+                    )),
+          ),
       ]),
     );
   }
@@ -4687,13 +4789,19 @@ $_csPickRule
       ),
       // การ์ดโปรไฟล์
       SliverToBoxAdapter(
-        // การ์ดลอย (ผู้ใช้ 2026-12-08): ขอบข้าง 16 · เงานุ่ม บนพื้นเทา
+        // ขอบข้าง 16 บนพื้นเทา ไม่มีเงา (ผู้ใช้ 2026-12-24)
         // มุมล่างขวาเว้า (_NotchCardBorder) โอบปุ่มดูแพ้ยา/โรคประจำตัว
         child: ColoredBox(
           color: _ptPageGrey,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16.0, 0.0, 16.0, 6.0),
-            child: _ptProfileCard(p, c),
+            padding: const EdgeInsets.symmetric(horizontal: 16.0),
+            child: Column(children: [
+              _ptProfileCard(p, c),
+              if (_ptFewStats(p, c)) ...[
+                const SizedBox(height: _ptTileGap),
+                _ptFewTiles(p),
+              ],
+            ]),
           ),
         ),
       ),
@@ -4704,7 +4812,7 @@ $_csPickRule
             key: _ptTaskSecKey,
             color: _ptPageGrey,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 0.0),
+              padding: const EdgeInsets.fromLTRB(16.0, _ptSecTop, 16.0, 0.0),
               child: tasks,
             ),
           ),
@@ -4715,7 +4823,7 @@ $_csPickRule
           key: _ptVsSecKey,
           color: _ptPageGrey,
           child: Padding(
-            padding: const EdgeInsets.only(bottom: 10.0),
+            padding: const EdgeInsets.only(bottom: _ptSecTop),
             child: _ptVitalsCompact(),
           ),
         ),
@@ -6424,6 +6532,7 @@ $_csPickRule
 
   Widget _ptSignFor(int step, double w, {double cable = 30.0}) {
     const rowH = 50.0;
+    final order = _stepSignOrder(step);
     final base = _t(16.0, color: Colors.white, weight: FontWeight.w700);
     return SizedBox(
       width: w,
@@ -6432,16 +6541,14 @@ $_csPickRule
         child: _WaySign(
           // key แยกต่อขั้น: ไม่มี motion ไล่ชื่อจากขั้นอื่น (ผู้ใช้ 2026-12-10)
           key: ValueKey('pt-sign-$step'),
-          names: [for (final i in _stepOrder) _stepShown(_steps[i].$2)],
-          icons: [for (final i in _stepOrder) _steps[i].$1],
-          iconPaths: [
-            for (final i in _stepOrder) _solarSteps[_steps[i].$2]?.$2
-          ],
+          names: [for (final i in order) _stepShown(_steps[i].$2)],
+          icons: [for (final i in order) _steps[i].$1],
+          iconPaths: [for (final i in order) _solarSteps[_steps[i].$2]?.$2],
           done: [
-            for (final i in _stepOrder)
+            for (final i in order)
               _clyStep(i).$2 > 0 && _clyStep(i).$1 == _clyStep(i).$2
           ],
-          at: _stepPos(step),
+          at: order.indexOf(step),
           busy: false,
           rowH: rowH,
           cable: cable,
@@ -9366,6 +9473,7 @@ $_csPickRule
           double? w = 150.0,
           double? h = 66.0,
           Widget? chip,
+          EdgeInsets? pad,
           IconData? subIcon}) =>
       SelectionContainer.disabled(
           child: _ptTileBody(lb, val, unit, sub, bad,
@@ -9374,6 +9482,7 @@ $_csPickRule
               w: w,
               h: h,
               chip: chip,
+              pad: pad,
               subIcon: subIcon));
 
   Widget _ptTileBody(String lb, String val, String unit, String sub, bool bad,
@@ -9382,12 +9491,14 @@ $_csPickRule
           double? w = 150.0,
           double? h = 66.0,
           Widget? chip,
+          EdgeInsets? pad,
           IconData? subIcon}) =>
       Container(
         clipBehavior: Clip.antiAlias,
         width: w,
         height: h,
-        padding: EdgeInsets.fromLTRB(12.0, 8.0, 8.0, h == null ? 8.0 : 0.0),
+        padding:
+            pad ?? EdgeInsets.fromLTRB(12.0, 8.0, 8.0, h == null ? 8.0 : 0.0),
         decoration: BoxDecoration(
           // กดไม่ได้ = ขาวขอบบาง · surface ใช้เฉพาะการ์ดที่กดได้ (ผู้ใช้ 2026-12-09)
           color: _ptWhite,
@@ -9487,32 +9598,128 @@ $_csPickRule
         ]),
       );
 
-  /// ค่าที่ยังไม่มีของผู้ป่วยใหม่: การ์ดขาวใบเดียว แถวละเรื่อง (ชื่อซ้าย สถานะขวา)
-  Widget _ptMissCard(List<(String, String)> rows, {List<Key?>? keys}) =>
-      Container(
+  /// ส่วนที่ยังไม่มีข้อมูล (มือถือ): บอกว่าอะไรจะขึ้นตรงนี้ และมาจากใคร
+  /// (ผู้ใช้ 2026-12-24 "empty state ที่สื่อสารว่าข้อมูลอะไรบ้างจะปรากฏตรงนี้ และได้มาจากไหน")
+  /// หัว = รอใคร / ยังไม่มีอะไร · [sub] = ที่มา · ภาพขวา = คนที่บันทึกข้อมูลนี้
+  /// [items] = ค่าที่จะขึ้น (ชื่อ, ชื่อไฟล์ภาพสัญญาณชีพ หรือ IconData) แถวละ 3
+  /// ไม่มี [title] = ขาดแค่บางค่า: แถวเดียว ค่าอยู่ซ้าย [sub] ชิดขวา
+  Widget _ptWaitCard(
+      {String? title,
+      required String sub,
+      Widget? art,
+      double artW = 0.0,
+      bool artDown = false,
+      List<(String, Object)> items = const [],
+      Key? itemsKey}) {
+    Widget item((String, Object) e) {
+      return Row(children: [
+        // ค่าที่ไม่มีภาพในชุดสัญญาณชีพ (GCS รูม่านตา) = ไอคอนสองโทนกลางของแอป
+        SizedBox.square(
+          dimension: 30.0,
+          child: switch (e.$2) {
+            final IconData ic => OverflowBox(
+                maxWidth: 48.0,
+                maxHeight: 48.0,
+                child: _McGIcon(ic, size: 48.0, navy: true, frame: false)),
+            final v => Image.asset('assets/images/$v.png',
+                fit: BoxFit.contain, filterQuality: FilterQuality.medium),
+          },
+        ),
+        const SizedBox(width: 6.0),
+        Expanded(
+            child: Text(e.$1,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _t(13.0, color: _ink2))),
+      ]);
+    }
+
+    if (title == null) {
+      return Container(
+        height: 60.0,
         padding: const EdgeInsets.symmetric(horizontal: 16.0),
         decoration: BoxDecoration(
           color: _panel,
+          border: _ptCardLine,
           borderRadius: BorderRadius.circular(16.0),
         ),
-        child: Column(children: [
-          for (final (i, (label, state)) in rows.indexed) ...[
-            if (i > 0) Container(height: 0.5, color: const Color(0xFFDADCE0)),
-            SizedBox(
-              key: keys == null || i >= keys.length ? null : keys[i],
-              height: 48.0,
-              child: Row(children: [
-                Expanded(
-                    child: Text(label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: _t(14.0, color: _inkTitle))),
-                const SizedBox(width: 12.0),
-                Text(state, style: _t(14.0, color: _ink3)),
+        child: Row(children: [
+          for (final e in items) Expanded(flex: 10, child: item(e)),
+          Expanded(
+            flex: 11,
+            child: Text(sub,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: _t(13.0, color: _ink3)),
+          ),
+        ]),
+      );
+    }
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: _panel,
+        border: _ptCardLine,
+        borderRadius: BorderRadius.circular(16.0),
+      ),
+      child: Stack(children: [
+        if (art != null)
+          Positioned(
+              right: 0.0,
+              bottom: artDown ? 0.0 : null,
+              top: artDown ? null : 0.0,
+              child: art),
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(16.0, 16.0, 16.0 + artW, 16.0),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: _t(16.0, color: _inkTitle)),
+              const SizedBox(height: 4.0),
+              Text(sub, style: _t(13.5, color: _ink2, height: 1.45)),
+            ]),
+          ),
+          if (items.isNotEmpty)
+            Container(
+              key: itemsKey,
+              margin: const EdgeInsets.symmetric(horizontal: 16.0),
+              padding: const EdgeInsets.symmetric(vertical: 10.0),
+              decoration: const BoxDecoration(
+                border: Border(
+                    top: BorderSide(color: Color(0xFFDADCE0), width: 0.5)),
+              ),
+              child: Column(children: [
+                for (var i = 0; i < items.length; i += 3)
+                  SizedBox(
+                    height: 44.0,
+                    child: Row(children: [
+                      for (var k = i; k < i + 3; k++)
+                        Expanded(
+                            child: k < items.length
+                                ? item(items[k])
+                                : const SizedBox.shrink()),
+                    ]),
+                  ),
               ]),
             ),
-          ],
         ]),
+      ]),
+    );
+  }
+
+  /// งานวันนี้ยังไม่มี: งานมาจากคำสั่งแพทย์และ Observe (_ptDayEvents)
+  Widget _ptTaskWait() => _ptWaitCard(
+        title: 'ยังไม่มีงานวันนี้',
+        sub: 'งานจากคำสั่งแพทย์และ Observe\nจะขึ้นที่นี่ตามเวลา',
+        artW: 80.0,
+        artDown: true,
+        art: SizedBox.square(
+          dimension: 76.0,
+          child: _PtDocArt(
+              art: Image.asset('assets/images/er_hero_standing_order.png',
+                  filterQuality: FilterQuality.medium)),
+        ),
       );
 
   /// น้ำหนัก (หน้าปัด) | ส่วนสูง + BMI BSA แบบ bento (ชุดเดียวกับหน้าผู้ป่วย)
@@ -9520,7 +9727,10 @@ $_csPickRule
   Widget _ptBodyBento() {
     final c = _case;
     if (c.blank) {
-      return _ptMissCard(const [('น้ำหนักและส่วนสูง', 'ยังไม่ได้วัด')]);
+      return _ptWaitCard(sub: 'รอพยาบาลวัด', items: const [
+        ('น้ำหนัก', 'er_vs_ic_wt'),
+        ('ส่วนสูง', 'er_vs_ic_ht'),
+      ]);
     }
     final b = erBody(c);
     // ค่าครั้งก่อน (visit ล่าสุดใน EMR) → ป้ายการเปลี่ยนแปลงมุมขวาบน แบบไทล์สัญญาณชีพ
@@ -9779,6 +9989,7 @@ $_csPickRule
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color: tint,
+            border: _ptCardLine,
             borderRadius: BorderRadius.circular(16.0),
           ),
           child: Stack(children: [
@@ -9928,6 +10139,7 @@ $_csPickRule
         const blank = DecoratedBox(
           decoration: BoxDecoration(
             color: _panel,
+            border: _ptCardLine,
             borderRadius: BorderRadius.all(Radius.circular(16.0)),
           ),
         );
@@ -9995,7 +10207,7 @@ $_csPickRule
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       // หัวข้อ + › = เข้าหน้างานวันนี้ (ผู้ใช้ 2026-12-17 "เอาให้ title มัน chevron แล้วก็เข้าไปเป็นหน้า")
       // ขวา = เลยเวลา (แดง) หรือทำแล้วกี่งาน · กองกางอยู่ = ปุ่ม "ย่อ"
-      Row(children: [
+      _ptSecHead(Row(children: [
         GestureDetector(
           key: _ptIdxKeys[0],
           behavior: HitTestBehavior.opaque,
@@ -10043,21 +10255,21 @@ $_csPickRule
           )
         else if (evs.isNotEmpty)
           Text('ทำแล้ว $doneN/${evs.length}', style: _t(12.0, color: _ink3)),
-      ]),
-      const SizedBox(height: 8.0),
-      // ไม่มีงาน/ทำครบ = การ์ดขาวข้อความเดียว
-      if (n == 0)
+      ])),
+      const SizedBox(height: _ptSecBot),
+      // ไม่มีงาน = บอกที่มาของงาน · ทำครบ = การ์ดขาวข้อความเดียว
+      if (evs.isEmpty)
+        _ptTaskWait()
+      else if (n == 0)
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 16.0),
           decoration: BoxDecoration(
             color: _panel,
+            border: _ptCardLine,
             borderRadius: BorderRadius.circular(16.0),
           ),
-          child: Text(
-              evs.isEmpty
-                  ? 'ยังไม่มีงานตามเวลาของวันนี้'
-                  : 'ทำครบทุกงานของวันนี้แล้ว',
-              style: _t(14.0, color: evs.isEmpty ? _ink3 : _green)),
+          child:
+              Text('ทำครบทุกงานของวันนี้แล้ว', style: _t(14.0, color: _green)),
         )
       else
         AnimatedContainer(
@@ -10352,17 +10564,19 @@ $_csPickRule
       return sticky(ListView(
         padding: const EdgeInsets.fromLTRB(16.0, chipsH, 16.0, 0.0),
         children: [
-          const SizedBox(height: 24.0),
-          Text(
-              switch (_ptTaskState) {
-                'late' => 'ไม่มีงานที่เลยเวลา',
-                'todo' => 'ทำครบทุกงานแล้ว',
-                _ => _ptTaskType == null
-                    ? 'ยังไม่มีงานตามเวลาของวันนี้'
-                    : 'ไม่มีงานประเภท$_ptTaskType วันนี้',
-              },
-              textAlign: TextAlign.center,
-              style: _t(14.0, color: _ink3)),
+          if (_ptTaskState == null && _ptTaskType == null)
+            _ptTaskWait()
+          else ...[
+            const SizedBox(height: 24.0),
+            Text(
+                switch (_ptTaskState) {
+                  'late' => 'ไม่มีงานที่เลยเวลา',
+                  'todo' => 'ทำครบทุกงานแล้ว',
+                  _ => 'ไม่มีงานประเภท$_ptTaskType วันนี้',
+                },
+                textAlign: TextAlign.center,
+                style: _t(14.0, color: _ink3)),
+          ],
         ],
       ));
     }
@@ -10499,52 +10713,68 @@ $_csPickRule
     // ผู้ป่วยใหม่ยังไม่ได้วัดอะไรเลย: รวมเป็นการ์ดเดียว ไม่ใช่หัวข้อว่างเรียงกัน (ผู้ใช้ 2026-12-23)
     if (c.blank && c.times.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 0.0),
+        padding: const EdgeInsets.fromLTRB(16.0, _ptSecTop, 16.0, 0.0),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('ผลวัดและการประเมิน', style: _t(14.0, color: _ink)),
-          const SizedBox(height: 8.0),
-          _ptMissCard([
-            const ('น้ำหนักและส่วนสูง', 'ยังไม่ได้วัด'),
-            const ('สัญญาณชีพ', 'ยังไม่ได้วัด'),
-            ..._ptNeuroMiss(c),
-          ], keys: [
-            _ptIdxKeys[1],
-            _ptIdxKeys[2]
-          ]),
+          _ptSecHead(Text('ผลวัดและการประเมิน', style: _t(14.0, color: _ink))),
+          const SizedBox(height: _ptSecBot),
+          KeyedSubtree(
+            key: _ptIdxKeys[1],
+            child: _ptWaitCard(
+              title: 'รอผลจากพยาบาล',
+              sub: 'วัดตอนคัดกรองหรือข้างเตียง\nค่าล่าสุดจะขึ้นที่นี่',
+              artW: 126.0,
+              art: Padding(
+                padding: const EdgeInsets.only(top: 18.0, right: 12.0),
+                child: Image.asset('assets/images/er_hero_triage.png',
+                    width: 124.0, filterQuality: FilterQuality.medium),
+              ),
+              itemsKey: _ptIdxKeys[2],
+              items: [
+                const ('น้ำหนัก', 'er_vs_ic_wt'),
+                const ('ส่วนสูง', 'er_vs_ic_ht'),
+                const ('อุณหภูมิ', 'er_vs_ic_bt'),
+                const ('ชีพจร', 'er_vs_ic_hr'),
+                const ('ความดัน', 'er_vs_ic_bp'),
+                const ('หายใจ', 'er_vs_ic_rr'),
+                const ('ออกซิเจน', 'er_vs_ic_spo2'),
+                ..._ptNeuroMiss(c),
+              ],
+            ),
+          ),
         ]),
       );
     }
     return Container(
       // ล่างไม่เว้น: ระยะถึงการ์ดถัดไป = ช่อง 10 ของรายการ เท่าระหว่างการ์ดอื่น (ผู้ใช้ 2026-12-08)
-      padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 0.0),
+      padding: const EdgeInsets.fromLTRB(16.0, _ptSecTop, 16.0, 0.0),
       // ไม่มีพื้นขาว อยู่บนพื้นเทาใต้การ์ดโปรไฟล์ (ผู้ใช้ 2026-12-09 "ไม่ต้องมี white bg")
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         // น้ำหนักและส่วนสูง (+ BMI BSA) อยู่บนสัญญาณชีพ (ผู้ใช้ 2026-12-09 "ขยับไปแสดงบน v/s")
         // เวลาวัดชิดขวาของหัวข้อ แบบแถวสัญญาณชีพ (ผู้ใช้ 2026-12-09)
-        Row(key: _ptIdxKeys[1], children: [
+        _ptSecHead(Row(key: _ptIdxKeys[1], children: [
           Expanded(
               child: Text('น้ำหนักและส่วนสูง', style: _t(14.0, color: _ink))),
           if (bodyAt.isNotEmpty)
             Text('วัดเมื่อ $bodyAt', style: _t(12.0, color: _ink3)),
-        ]),
-        const SizedBox(height: 8.0),
+        ])),
+        const SizedBox(height: _ptSecBot),
         // bento (ผู้ใช้ 2026-12-09 เลือก "น้ำหนักใหญ่ซ้าย"):
         // ซ้าย = น้ำหนักตัวเลขใหญ่ + ภาพตาชั่ง · ขวาบน = ส่วนสูง · ขวาล่าง = BMI | BSA (ช่องแคบ ไม่มีภาพ)
         // BMI นอก 18.5–24.9 (WHO) = ผิดปกติ แบบแท็บเล็ต (_bodyRow)
         _ptBodyBento(),
-        const SizedBox(height: 14.0),
+        const SizedBox(height: _ptSecTop),
         // ไม่มีแถวหัวการ์ด (ภาพ + ชื่อ + ปุ่มบันทึกครั้งใหม่) ผู้ใช้ 2026-12-09
         // เหลือหัวข้อย่อยแบบน้ำหนักและส่วนสูง · เวลาวัดล่าสุดชิดขวา
-        Row(key: _ptIdxKeys[2], children: [
+        _ptSecHead(Row(key: _ptIdxKeys[2], children: [
           Expanded(child: Text('สัญญาณชีพ', style: _t(14.0, color: _ink))),
           Text(
               c.times.isEmpty
                   ? 'ยังไม่ได้วัด'
                   : 'วัดล่าสุด ${_clock(c.times.last)}',
               style: _t(12.0, color: _ink3)),
-        ]),
-        const SizedBox(height: 8.0),
+        ])),
+        const SizedBox(height: _ptSecBot),
         // การ์ดสัญญาณชีพ 2 คอลัมน์ (ภาพอ้างอิงผู้ใช้ 2026-12-09 แบบแอปสุขภาพ):
         // ชื่อ (+เหรียญเตือน) · ค่าใหญ่ + หน่วย · กราฟเส้นย้อนหลังกลางการ์ด · เวลาวัดล่างสุด
         // แตะ = sheet รายละเอียด
@@ -10564,7 +10794,7 @@ $_csPickRule
     final p = _caseP();
     // ผู้ป่วยใหม่: ที่ยังไม่ประเมินเป็นแถวข้อความ ไม่ใช่การ์ดเปล่ามีขีด
     final miss =
-        only == null && c.blank ? _ptNeuroMiss(c) : const <(String, String)>[];
+        only == null && c.blank ? _ptNeuroMiss(c) : const <(String, Object)>[];
     bool lacks(String k) => miss.any((e) => e.$1 == k);
     // GCS + รูม่านตา แบบการ์ดสัญญาณชีพ (ผู้ใช้ 2026-12-09 เลือกข้อ 1) · GCS คู่กับอุณหภูมิ
     final neuro = _ptNeuroCards();
@@ -10613,15 +10843,16 @@ $_csPickRule
       ],
       if (miss.isNotEmpty) ...[
         if (cards.isNotEmpty) const SizedBox(height: 8.0),
-        _ptMissCard(miss),
+        _ptWaitCard(sub: 'รอพยาบาลประเมิน', items: miss),
       ],
     ];
   }
 
-  /// GCS / รูม่านตา ที่ยังไม่ประเมินของผู้ป่วยใหม่
-  List<(String, String)> _ptNeuroMiss(ErCase c) => [
-        if (!RegExp(r'E\d').hasMatch(c.gcs ?? '')) ('GCS', 'ยังไม่ประเมิน'),
-        if (erPupilOf(c) == '-') ('รูม่านตา', 'ยังไม่ประเมิน'),
+  /// GCS / รูม่านตา ที่ยังไม่ประเมินของผู้ป่วยใหม่ (ชื่อ, ไอคอน)
+  List<(String, Object)> _ptNeuroMiss(ErCase c) => [
+        if (!RegExp(r'E\d').hasMatch(c.gcs ?? ''))
+          ('GCS', Icons.psychology_rounded),
+        if (erPupilOf(c) == '-') ('รูม่านตา', Icons.visibility_rounded),
       ];
 
   /// GCS + รูม่านตา ในรูปการ์ดเดียวกับสัญญาณชีพ (_ptVsCardFrame): ชื่อซ้าย ป้ายระดับขวาบน ค่าล่าง
@@ -13106,6 +13337,11 @@ class _PtPlotHeroState extends State<_PtPlotHero>
       _timer?.cancel();
       _prog.stop();
     }
+    // ฉากถูกใช้ที่อื่นระหว่างนั้น (วาดภาพ/กรอกข้อมูล) = ตั้งกล้องคืน
+    if (!widget.paused && old.paused && widget.plots.isEmpty) {
+      _timer?.cancel();
+      _timer = Timer(const Duration(milliseconds: 400), () => _go(0));
+    }
     // กลับมาเห็นฉาก: อยู่จุดเดิมต่ออีกรอบก่อนไปจุดถัดไป
     if (!widget.paused && old.paused && widget.plots.length > 1) {
       _timer?.cancel();
@@ -13115,7 +13351,20 @@ class _PtPlotHeroState extends State<_PtPlotHero>
   }
 
   void _go(int i) {
-    if (!mounted || widget.plots.isEmpty || widget.paused) return;
+    if (!mounted || widget.paused) return;
+    // ยังไม่มีข้อมูล = มุมเดียวกับตอนชี้จุดที่ศีรษะ ไม่ใช่หุ่นยืนเต็มตัว (ผู้ใช้ 2026-12-24)
+    if (widget.plots.isEmpty) {
+      _sceneCtl.focus(const {
+        'a': 'Head',
+        // เล็งเหนือศีรษะเล็กน้อย = หัวหุ่นไม่ชนปุ่มบันทึกส่งต่อ (หัวหน้านี้เตี้ยกว่าตอนมีข้อความ)
+        'b': 'Chest',
+        't': -0.1,
+        'zoom': 0.6,
+        'spin': _ptIsoSpin,
+        'tilt': _ptIsoTilt,
+      });
+      return;
+    }
     setState(() => _i = i % widget.plots.length);
     final cur = widget.plots[_i];
     _sceneCtl.focus(cur.focus);
@@ -13170,14 +13419,15 @@ class _PtPlotHeroState extends State<_PtPlotHero>
             children: [
               _srcTag('CC'),
               const SizedBox(height: 6.0),
-              Text(cc.isEmpty ? 'ยังไม่ได้บันทึก' : cc,
+              Text(cc.isEmpty ? 'รอซักประวัติ' : cc,
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: _pt(22.0, color: _inkTitle).copyWith(height: 1.3)),
               if (cc.isEmpty) ...[
                 const SizedBox(height: 4.0),
-                Text('เพิ่มได้ที่ปุ่มเพิ่มบันทึก',
-                    style: _pt(13.0, color: _ink2)),
+                // บอกว่าหุ่นนี้ไว้ดูอะไร (ผู้ใช้ 2026-12-24)
+                Text('บันทึกแล้ว จุดที่มีอาการจะขึ้นบนหุ่น',
+                    style: _pt(13.0, color: _ink2).copyWith(height: 1.45)),
               ],
             ],
           ),

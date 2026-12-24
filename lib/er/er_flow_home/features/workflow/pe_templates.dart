@@ -3978,35 +3978,39 @@ class _PeFullEditorState extends State<_PeFullEditor> {
         onPopInvokedWithResult: (did, _) {
           if (!did) _askClose();
         },
-        child: Scaffold(
-          backgroundColor: const Color(0xFFEFF4F8),
-          resizeToAvoidBottomInset: false,
-          body: Column(children: [
-            _phoneTop(),
-            Expanded(
-              child: ClipRect(
-                child: Stack(children: [
-                  Positioned.fill(bottom: 52.0, child: _canvas()),
-                  Positioned(
+        // แถบสถานะตัวเข้มบนแถบขาว (เปิดจากหน้าหัวกรมท่าแล้วค้างเป็นตัวขาว มองไม่เห็น)
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.dark,
+          child: Scaffold(
+            backgroundColor: const Color(0xFFEFF4F8),
+            resizeToAvoidBottomInset: false,
+            body: Column(children: [
+              _phoneTop(),
+              Expanded(
+                child: ClipRect(
+                  child: Stack(children: [
+                    Positioned.fill(bottom: 52.0, child: _canvas()),
+                    Positioned(
+                        left: 16.0,
+                        right: 16.0,
+                        top: 12.0,
+                        child: _captionPill()),
+                    Positioned(
                       left: 16.0,
                       right: 16.0,
-                      top: 12.0,
-                      child: _captionPill()),
-                  Positioned(
-                    left: 16.0,
-                    right: 16.0,
-                    bottom: 12.0,
-                    child: Row(children: [
-                      _phoneHistory(),
-                      const Spacer(),
-                      _micPill(),
-                    ]),
-                  ),
-                ]),
+                      bottom: 12.0,
+                      child: Row(children: [
+                        _phoneHistory(),
+                        const Spacer(),
+                        _micPill(),
+                      ]),
+                    ),
+                  ]),
+                ),
               ),
-            ),
-            _phoneTools(),
-          ]),
+              _phoneTools(),
+            ]),
+          ),
         ),
       );
 

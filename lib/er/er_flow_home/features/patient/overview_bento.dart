@@ -1372,7 +1372,7 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
     }
 
     // bento เมนูโปรด: ใบแรก = ใบสูงซ้าย · ใบ 2-3 ซ้อนขวา · ที่เหลือแถวละ 2 (เศษ 1 = เต็มแถว)
-    const gap = 10.0, small = 124.0;
+    const gap = _ptTileGap, small = 124.0;
     Widget favTile(int t, {bool tall = false}) {
       final e = items.firstWhere((x) => x.$4 == t);
       // ภาพใหญ่ (hero) เฉพาะตอนคำสั่งแพทย์อยู่ช่องสูง · ช่องเล็ก = ภาพเล็กมุมขวาล่าง ไม่ทับข้อความ
@@ -1473,15 +1473,15 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
             // เมนูที่ใช้บ่อย (bento) แสดงเมื่อเลือกไว้แล้ว · ปุ่มเลือกอยู่ข้างหัว "เมนูทั้งหมด"
             // (ผู้ใช้ 2026-12-11 "เอาเป็นปุ่มข้าง title เมนูทั้งหมด")
             if (favs.isNotEmpty) ...[
-              Text('เมนูที่ใช้บ่อย',
-                  key: _ptIdxKeys[3], style: _t(14.0, color: _ink)),
-              const SizedBox(height: 8.0),
+              _ptSecHead(Text('เมนูที่ใช้บ่อย',
+                  key: _ptIdxKeys[3], style: _t(14.0, color: _ink))),
+              const SizedBox(height: _ptSecBot),
               ...favBento,
-              const SizedBox(height: 20.0),
+              const SizedBox(height: _ptSecTop),
             ],
             // ยังไม่เลือกเมนูที่ใช้บ่อย: หัวข้อในสารบัญพามาที่หัวเมนูทั้งหมด (ปุ่มเพิ่มอยู่ตรงนั้น)
             if (favs.isEmpty) SizedBox(key: _ptIdxKeys[3], height: 0.0),
-            Row(key: _ptIdxKeys[4], children: [
+            _ptSecHead(Row(key: _ptIdxKeys[4], children: [
               Expanded(
                   child: Text('เมนูทั้งหมด', style: _t(14.0, color: _ink))),
               _Press(
@@ -1489,7 +1489,7 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
                 child: GestureDetector(
                   onTap: pickFavs,
                   child: Container(
-                    height: 34.0,
+                    height: _ptSecHeadH, // เท่าปุ่ม "ย่อ" ของแถวหัวข้องานวันนี้
                     padding: const EdgeInsets.fromLTRB(10.0, 0.0, 12.0, 0.0),
                     decoration: BoxDecoration(
                       color: _panel,
@@ -1506,13 +1506,13 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
                           favs.isEmpty
                               ? 'เพิ่มเมนูที่ใช้บ่อย'
                               : 'แก้ไขเมนูที่ใช้บ่อย',
-                          style: _t(13.0, color: _blue)),
+                          style: _t(12.5, color: _blue)),
                     ]),
                   ),
                 ),
               ),
-            ]),
-            const SizedBox(height: 8.0),
+            ])),
+            const SizedBox(height: _ptSecBot),
             list,
           ]),
         ),

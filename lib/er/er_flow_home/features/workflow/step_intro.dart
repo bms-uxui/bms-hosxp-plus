@@ -204,6 +204,11 @@ extension _FeaturesWorkflowStepIntroPart on _ErFlowHomeWidgetState {
   int get _stepCount => _stepOrder.length;
   int _stepPos(int i) => _stepOrder.indexOf(i);
 
+  /// ขั้นบนป้ายชื่อขั้น: ขั้นที่เปิดอยู่อาจไม่อยู่ในเมนู (เช่น Observe ของผู้ป่วยที่ยังไม่เข้าสังเกตอาการ)
+  /// = ป้ายมีชื่อขั้นนั้นเสมอ ไม่เป็นป้ายว่าง (ผู้ใช้ 2026-12-24)
+  List<int> _stepSignOrder(int step) =>
+      _stepOrder.contains(step) ? _stepOrder : [step];
+
   /// ขั้นถัดไป/ก่อนหน้าตามลำดับที่แสดง · ไม่มี = null
   int? _stepNext(int i) {
     final p = _stepPos(i);
@@ -221,19 +226,23 @@ extension _FeaturesWorkflowStepIntroPart on _ErFlowHomeWidgetState {
   /// มุมเอียง/perspective เดิมของป้าย · สลิงถูกตัดที่ขอบบนกล่องป้าย
   Widget _stepSign() {
     final step = _speechStep;
+    final order = _stepSignOrder(step);
     return _waySignHero(
       // มือถือ: ไม่มี motion ไล่ชื่อจากขั้นก่อน (text swap) · key แยกต่อขั้น ป้ายขึ้นชื่อขั้นนี้ทันที
       // (ผู้ใช้ 2026-12-10)
-      key: _ptPhone ? ValueKey('sign-step-$step') : null,
+      // ขั้นนอกเมนู = key ของตัวเอง (รายชื่อบนป้ายคนละชุด)
+      key: _ptPhone || !_stepOrder.contains(step)
+          ? ValueKey('sign-step-$step')
+          : null,
       name: _stepShown(_steps[step].$2),
-      names: [for (final i in _stepOrder) _stepShown(_steps[i].$2)],
-      icons: [for (final i in _stepOrder) _steps[i].$1],
-      iconPaths: [for (final i in _stepOrder) _solarSteps[_steps[i].$2]?.$2],
+      names: [for (final i in order) _stepShown(_steps[i].$2)],
+      icons: [for (final i in order) _steps[i].$1],
+      iconPaths: [for (final i in order) _solarSteps[_steps[i].$2]?.$2],
       done: [
-        for (final i in _stepOrder)
+        for (final i in order)
           _clyStep(i).$2 > 0 && _clyStep(i).$1 == _clyStep(i).$2
       ],
-      at: _stepPos(step),
+      at: order.indexOf(step),
     );
   }
 
