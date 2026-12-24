@@ -10898,7 +10898,7 @@ $_csPickRule
 
   /// GCS / รูม่านตา ที่ยังไม่ประเมินของผู้ป่วยใหม่ (ชื่อ, ไอคอน)
   List<(String, Object)> _ptNeuroMiss(ErCase c) => [
-        if (!RegExp(r'E\d').hasMatch(c.gcs ?? ''))
+        if (!RegExp(r'E\d').hasMatch(c.gcs ?? '') && erGcsClosed(c.gcs) == null)
           ('GCS', Icons.psychology_rounded),
         if (erPupilOf(c) == '-') ('รูม่านตา', Icons.visibility_rounded),
       ];
@@ -10913,6 +10913,8 @@ $_csPickRule
     final v = m == null ? null : int.parse(m.group(2)!);
     final mo = m == null ? null : int.parse(m.group(3)!);
     final total = m == null ? null : e! + v! + mo!;
+    // ตาบวมปิด: บอก V M ที่ได้ ไม่มีคะแนนรวม
+    final vm = erGcsClosed(c.gcs);
     final pupil = erPupilOf(c);
     // รายข้าง: ขนาดไม่เท่ากันต้องเห็น (ผู้ป่วยใหม่ = ค่าที่บันทึกจริง)
     final (pr, pl) = erPupilSides(c);
@@ -10921,7 +10923,9 @@ $_csPickRule
     final mm = double.tryParse(pr) ?? double.tryParse(pl) ?? 3.0;
     final gcs = _ptVsCardFrame(
       lb: 'GCS',
-      val: total == null ? '-' : '$total',
+      val: total == null
+          ? (vm == null ? '-' : 'EC V${vm.$1} M${vm.$2}')
+          : '$total',
       unit: total == null ? '' : '/15',
       bad: (total ?? 15) <= 8,
       status: total == null
@@ -10938,7 +10942,10 @@ $_csPickRule
             height: 18.0,
             child: CustomPaint(painter: _GcsBarPainter(total))),
         const SizedBox(height: 6.0),
-        Text(total == null ? 'ยังไม่ประเมิน' : 'E$e V$v M$mo',
+        Text(
+            total == null
+                ? (vm == null ? 'ยังไม่ประเมิน' : 'ตาบวมปิด ไม่มีคะแนนรวม')
+                : 'E$e V$v M$mo',
             style: _t(12.0, color: _ink3)),
       ]),
       foot: '',

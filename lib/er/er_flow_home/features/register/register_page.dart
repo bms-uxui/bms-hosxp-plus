@@ -3423,6 +3423,8 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       _regQuick = false;
       _open =
           esi != null && !resus ? _Phase.of(_Stage.waitDoctor) : _Phase.triage;
+      // เปิดคนที่เพิ่งส่ง ไม่ใช่คนแรกในคิว
+      _sceneHn = _regHn;
       _listFilter = _ListFilter.all;
     });
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -5152,6 +5154,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
   /// สลับไปดูกลุ่มอื่นในภาพรวม
   void _mciPickGroup(_MciEvent e) {
     HapticFeedback.selectionClick();
+    _mciFormSave();
     final m = _mci;
     setState(() => m
       ..cur = m.events.indexOf(e)
@@ -5162,6 +5165,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     _mciDoneHns = []; // ออกจากสถานะส่งสำเร็จ
     HapticFeedback.selectionClick();
     FocusManager.instance.primaryFocus?.unfocus();
+    _mciFormSave();
     final m = _mci;
     setState(() {
       m.on = false;
@@ -5172,9 +5176,23 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     });
   }
 
+  /// ช่องชื่อเหตุ/สถานที่ใช้ร่วมกันทุกเหตุการณ์: ออกจากหน้าเหตุการณ์ = เก็บลงเหตุนั้น
+  void _mciFormSave() {
+    final m = _mci;
+    if (m.events.isEmpty || !m.active || m.step != 0) return;
+    m.title = _regCtl('mciName').text.trim();
+    m.place = _regCtl('mciPlace').text.trim();
+  }
+
   void _mciGo(int step) {
     HapticFeedback.selectionClick();
     FocusManager.instance.primaryFocus?.unfocus();
+    _mciFormSave();
+    // เข้าหน้าเหตุการณ์ของเหตุที่เปิดแล้ว = แสดงชื่อ/สถานที่ของเหตุนั้น ไม่ใช่ของเหตุล่าสุดที่พิมพ์
+    if (step == 0 && _mci.events.isNotEmpty && _mci.active) {
+      _regCtl('mciName').text = _mci.title;
+      _regCtl('mciPlace').text = _mci.place;
+    }
     setState(() {
       _mci.step = step;
       _mciDoneHns = [];
@@ -5288,9 +5306,11 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       });
       return;
     }
-    final colored =
-        _mciDoneHns.any((hn) => _mciTags[m.sent[hn]?.tag ?? 3].esi != null);
+    bool lit(String hn) => _mciTags[m.sent[hn]?.tag ?? 3].esi != null;
+    final colored = _mciDoneHns.any(lit);
+    final show = _mciDoneHns.where((hn) => lit(hn) == colored).firstOrNull;
     setState(() {
+      if (show != null) _sceneHn = show;
       _mciDoneHns = [];
       m.on = false;
       m.listOnly = true;
@@ -5548,7 +5568,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     _regCtl('qName').clear();
     _phFindEdit = _phNameGone = _phNameDup = false;
     _regCtl('mciId').clear();
-    _regCtl('mciName').clear();
+    _regCtl('mciPtName').clear();
     setState(() => _mci
       ..identifyHn = hn
       ..idMethod = -1
@@ -5624,7 +5644,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     if (i < 0) return;
     final manual = asName != null || m.idMethod == 2;
     final name =
-        asName ?? (manual ? _regCtl('mciName').text.trim() : _mciRec.name);
+        asName ?? (manual ? _regCtl('mciPtName').text.trim() : _mciRec.name);
     if (name.isEmpty) return;
     final newHn = manual ? hn : _mciRec.hn;
     if (!manual && m.isMci(newHn)) {
@@ -5664,8 +5684,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
             allergies: [if (r.allergy.isNotEmpty) r.allergy],
             underlying: r.under);
         erNewCases.remove(hn);
-        if (erVsAdded.remove(hn) case final v?) erVsAdded[newHn] = v;
-        if (erAdded.remove(hn) case final v?) erAdded[newHn] = v;
+        _mciMoveRecords(hn, newHn);
       }
       m.identified.add(newHn);
       // อยู่หน้าเดิม (การ์ดเดิมใต้พื้นเขียว) แล้วแสดงสำเร็จ ไม่เด้งกลับภาพรวม
@@ -5673,6 +5692,74 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       _mciIdDone =
           (old: old, name: name, hn: newHn, manual: manual, at: DateTime.now());
     });
+  }
+
+  /// ย้ายทุกอย่างที่บันทึกไว้กับ HN ชั่วคราวไปอยู่ HN จริง (2026-12-24)
+  /// กล่องยืนยันบอกว่า "ประวัติย้ายไปอยู่ …" เดิมย้ายแค่สัญญาณชีพ ซักประวัติ คำสั่ง ภาพวาดหายจากหน้าผู้ป่วย
+  /// เพิ่มที่เก็บข้อมูลต่อ HN ใหม่ = เพิ่มในรายการนี้ด้วย
+  void _mciMoveRecords(String from, String to) {
+    // คีย์ 3 แบบ: HN ล้วน · 'HN|…' · 'H:HN:…' (สำเนาค่าของคำสั่งในประวัติ)
+    String? key(String k) => k == from
+        ? to
+        : k.startsWith('$from|')
+            ? '$to${k.substring(from.length)}'
+            : k.startsWith('H:$from:')
+                ? 'H:$to${k.substring(from.length + 2)}'
+                : null;
+    void map(Map<String, dynamic> m) {
+      for (final k in m.keys.toList()) {
+        final n = key(k);
+        if (n == null) continue;
+        final v = m.remove(k), old = m[n];
+        // HN จริงมีข้อมูลอยู่แล้ว = รวมกัน ไม่ทับ
+        if (old is List && v is List) {
+          old.addAll(v);
+        } else if (old is Map && v is Map) {
+          v.forEach((a, b) => old.putIfAbsent(a, () => b));
+        } else if (old is Set && v is Set) {
+          old.addAll(v);
+        } else {
+          m[n] = v;
+        }
+      }
+    }
+
+    void set(Set<String> x) {
+      for (final k in x.toList()) {
+        if (key(k) case final n?) {
+          x
+            ..remove(k)
+            ..add(n);
+        }
+      }
+    }
+
+    for (final m in <Map<String, dynamic>>[
+      // สัญญาณชีพ คัดกรอง ซักประวัติ
+      erVsAdded, erAdded, _hxRecs, _triLog, _regSent, _ftOpened, _ftCriteria,
+      // HPI ตรวจร่างกาย หัตถการ อุบัติเหตุ
+      _hpiLog, _peShots, _procShots, _accStore, _accDrafts, _accNarratives,
+      _accNarrBy, _accLive,
+      // คำสั่งแพทย์และผลการทำ
+      _soSaved, _soAccepted, _soKeyedBy, _soOrderBy, _soOrderAt, _soVal,
+      _soNote,
+      _soOpt, _soCats, _soSoap, _taskExtra, _taskRounds, _taskRec,
+      // Observe แผนพยาบาล นัด ใบรับรอง Consult
+      _obsRec, _obsDrafts, _ndxStore, _apptStore, _apptNone, _mcStore, _csSent,
+    ]) {
+      map(m);
+    }
+    for (final x in [
+      _hxSaved, _ftReal, _ftDoneSeeded, _orderTaskSeeded, _labSeen,
+      _orderSeen, //
+      _soContHn, _soSetPicked, _soDraftHn, _icd9ProcDismissed, _pinned,
+    ]) {
+      set(x);
+    }
+    // ฟอร์มที่กรอกค้างอยู่ยังเป็นของคนเดิม
+    if (_speechHn == from) _speechHn = to;
+    if (_wfVsFor == from) _wfVsFor = to;
+    if (_admFor == from) _admFor = to;
   }
 
   /// หน้าเขียวหลังรวมเวชระเบียน / บันทึกชื่อจริง (แท็บเล็ตและมือถือ)
@@ -7785,7 +7872,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     final cidText = _qMaskCid(
         '${cid[0]}-${cid.substring(1, 5)}-${cid.substring(5, 10)}-${cid.substring(10, 12)}-${cid[12]}');
     final searchCtl = TextEditingController();
-    final nameCtl = TextEditingController(text: _regCtl('mciName').text);
+    final nameCtl = TextEditingController(text: _regCtl('mciPtName').text);
 
     Future<void> read() async {
       Future<bool> wait(int ms) async {
@@ -8047,7 +8134,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
         ..idMethod = k
         ..idReading = false
         ..idFound = k != 2;
-      if (k == 2) _regCtl('mciName').text = name;
+      if (k == 2) _regCtl('mciPtName').text = name;
       _mciIdStep = -1;
       _mciIdSeq++;
     });
@@ -8149,7 +8236,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     final c = hn == null ? null : m.sent[hn];
     if (hn == null || c == null) return const SizedBox(key: ValueKey('mci-id'));
     final manual = m.idMethod == 2;
-    final name = _regCtl('mciName').text.trim();
+    final name = _regCtl('mciPtName').text.trim();
     final ready = manual ? name.isNotEmpty : m.idFound;
     final cid = _mciRec.cid;
     final cidText =
@@ -9531,7 +9618,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
           m.idMethod == 2 ? 'บันทึกชื่อ' : 'รวมเวชระเบียน',
           // พบคนที่รวมกับรายอื่นไปแล้ว = ปิดปุ่มรวม (การ์ดผู้ป่วยบอกเหตุผล)
           (m.idMethod == 2
-                  ? _regCtl('mciName').text.trim().isNotEmpty
+                  ? _regCtl('mciPtName').text.trim().isNotEmpty
                   : m.idFound &&
                       !(m.identifyHn != _mciRec.hn && m.isMci(_mciRec.hn)))
               ? _mciMerge

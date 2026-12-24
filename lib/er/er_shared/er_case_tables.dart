@@ -1436,6 +1436,12 @@ String _arrivalTime(ErCase c) {
   return ts.isEmpty ? '-' : ts.first;
 }
 
+/// ตาบวมปิด (E = C): ลืมตาประเมินไม่ได้ จึงไม่มีคะแนนรวม · คืน (V, M) · null = ไม่ใช่กรณีนี้
+(int, int)? erGcsClosed(String? g) {
+  final m = RegExp(r'^C\D*V(\d).*M(\d)').firstMatch(g ?? '');
+  return m == null ? null : (int.parse(m.group(1)!), int.parse(m.group(2)!));
+}
+
 (int, int, int)? _evm(String? g) {
   if (g == null) return null;
   final m = RegExp(r'E(\d).*V(\d).*M(\d)').firstMatch(g);
@@ -1533,7 +1539,7 @@ ErTable _triage(ErCase c, _Extra x) {
   String v(List<double> s, [int dp = 0]) =>
       s.isEmpty ? '-' : s.first.toStringAsFixed(dp);
   final (wt, ht) = _bodySize(c);
-  final evm = _evm(c.gcs);
+  final evm = _evm(c.gcs), vm = erGcsClosed(c.gcs);
   // ผู้ป่วยใหม่ = ค่าที่บันทึกจริงเท่านั้น
   String side((double?, String?)? e) => e == null
       ? '-'
@@ -1583,17 +1589,23 @@ ErTable _triage(ErCase c, _Extra x) {
     [
       'การประเมินระดับความรู้สึกตัว (GCS)',
       'การลืมตา',
-      evm == null ? 'ยังไม่ประเมิน' : _eOpt[evm.$1]!
+      evm == null
+          ? (vm == null ? 'ยังไม่ประเมิน' : 'C-ตาบวมปิด')
+          : _eOpt[evm.$1]!
     ],
     [
       'การประเมินระดับความรู้สึกตัว (GCS)',
       'ตอบสนองการพูด',
-      evm == null ? 'ยังไม่ประเมิน' : _vOpt[evm.$2]!
+      evm == null
+          ? (vm == null ? 'ยังไม่ประเมิน' : _vOpt[vm.$1]!)
+          : _vOpt[evm.$2]!
     ],
     [
       'การประเมินระดับความรู้สึกตัว (GCS)',
       'การเคลื่อนไหว',
-      evm == null ? 'ยังไม่ประเมิน' : _mOpt[evm.$3]!
+      evm == null
+          ? (vm == null ? 'ยังไม่ประเมิน' : _mOpt[vm.$2]!)
+          : _mOpt[evm.$3]!
     ],
     [
       'ระดับความเจ็บปวด',

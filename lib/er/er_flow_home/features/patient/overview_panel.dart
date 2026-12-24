@@ -5195,6 +5195,7 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
     final v = m == null ? null : int.parse(m.group(2)!);
     final mo = m == null ? null : int.parse(m.group(3)!);
     final total = m == null ? null : e! + v! + mo!;
+    final vm = erGcsClosed(_case.gcs); // ตาบวมปิด: ไม่มีคะแนนรวม
     final pupil = erPupilOf(_case);
     final pupilBad = erPupilState(_case)?.$2 ?? false;
     final (pr, pl) = erPupilSides(_case);
@@ -5319,8 +5320,12 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
     final gcs = Row(children: [
       tile(
           'GCS',
-          total == null ? '-' : '$total /15',
-          total == null ? 'ยังไม่ประเมิน' : 'E$e V$v M$mo',
+          total == null
+              ? (vm == null ? '-' : 'EC V${vm.$1} M${vm.$2}')
+              : '$total /15',
+          total == null
+              ? (vm == null ? 'ยังไม่ประเมิน' : 'ตาบวมปิด')
+              : 'E$e V$v M$mo',
           (total ?? 15) <= 8,
           Column(
               mainAxisAlignment: MainAxisAlignment.center,

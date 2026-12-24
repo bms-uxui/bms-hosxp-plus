@@ -1178,11 +1178,13 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
       }
     }
     if (neuro) {
-      // ประเมินไม่ครบ E V M หรือตาบวมปิด (C) = ไม่มีคะแนนรวม ไม่เดาแทน
+      // ประเมินไม่ครบ E V M = ยังไม่ลง · ตาบวมปิด (C) ลงเป็น C V M ไม่มีคะแนนรวม
       int? sc(String? x) => x == null || x.startsWith('C')
           ? null
           : int.tryParse(x.substring(1, 2));
-      if (sc(_triE) != null && sc(_triV) != null && sc(_triM) != null) {
+      if ((sc(_triE) != null || (_triE?.startsWith('C') ?? false)) &&
+          sc(_triV) != null &&
+          sc(_triM) != null) {
         a.gcs = '$_triE $_triV $_triM';
         any = true;
       }
