@@ -20656,17 +20656,18 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
         _phNameFocus.requestFocus();
         return;
       }
-      final hits = {
-        if (onHit != null)
-          for (final p in _mciPeople)
-            if (_phNameKey(p.name) == want)
-              p.hn
-            else ...[
+      // ระบุตัวตนอุบัติเหตุหมู่ = ค้นคนในระบบ · รับผู้ป่วยปกติ = ระเบียน HOSxP + คนที่อยู่ในห้องแล้ว
+      // (เดิม else ไปผูกกับ if ชั้นใน หน้ารับผู้ป่วยจึงขึ้นไม่พบทุกครั้งแม้ชื่อตรง)
+      final hits = onHit != null
+          ? {
+              for (final p in _mciPeople)
+                if (_phNameKey(p.name) == want) p.hn
+            }
+          : {
               if (_phNameKey('นายสมชาย ใจดี') == want) rec.hn,
               for (final p in _patients)
                 if (_phNameKey(p.name) == want) p.hn,
-            ],
-      };
+            };
       FocusManager.instance.primaryFocus?.unfocus();
       if (hits.length == 1) {
         HapticFeedback.mediumImpact();
