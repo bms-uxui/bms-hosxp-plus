@@ -465,12 +465,6 @@ extension _FeaturesRegisterRegisterPagePart on _ErFlowHomeWidgetState {
 
   bool get _regReady => _regName.isNotEmpty && _regSex != null;
 
-  /// อายุแบบ ปี เดือน วัน (รูปแบบมาตรฐานของแอป ErCase.ageText) จากวันเกิด
-  String _ageYmd(DateTime d) {
-    final (y, m, dd) = erAgeOf(d);
-    return '$y ปี $m เดือน $dd วัน';
-  }
-
   String _regAge(DateTime d) {
     final now = DateTime.now();
     var y = now.year - d.year;
@@ -5187,6 +5181,21 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     _mciOpenBoard(b.ev);
   }
 
+  /// เปิดหน้าผู้ป่วยของผู้บาดเจ็บที่ระบุตัวตนแล้ว จากหน้าเหตุการณ์
+  void _mciOpenPatient(_MciCase c) {
+    final p = _patients.where((x) => x.hn == _mciHnNow(c)).firstOrNull;
+    if (p == null) return;
+    final ev = _mci.ev;
+    final from = _open;
+    _mciClose();
+    _faceOpenPatient(p);
+    // กดกลับจากหน้าผู้ป่วย = กลับมาหน้าเหตุการณ์นี้
+    setState(() {
+      _detailTab = 0;
+      _mciPtBack = (ev: ev, hn: p.hn, open: from);
+    });
+  }
+
   /// สลับไปดูกลุ่มอื่นในภาพรวม
   void _mciPickGroup(_MciEvent e) {
     HapticFeedback.selectionClick();
@@ -6640,7 +6649,9 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                                           color: _inkTitle,
                                           weight: FontWeight.w700)),
                                   const SizedBox(height: 2.0),
-                                  Text('HN ${c.hn}  รับ ${_mciTime(c.at)}',
+                                  // รวมเวชระเบียนแล้ว = HN จริง
+                                  Text(
+                                      'HN ${_mciHnNow(c)}  รับ ${_mciTime(c.at)}',
                                       style: _num(12.5,
                                           color: _ink3,
                                           weight: FontWeight.w500)),
@@ -6649,11 +6660,18 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                                   SizedBox(
                                     height: 32.0,
                                     child: Row(children: [
-                                      Text('ระดับความเร่งด่วน',
-                                          style: _t(13.0,
-                                              color: _ink3,
-                                              weight: FontWeight.w600)),
-                                      const Spacer(),
+                                      // การ์ดแคบ (มีแถบใต้การ์ด) = ชื่อแถวย่อ สายรัดเต็มเสมอ
+                                      Expanded(
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerLeft,
+                                          child: Text('ระดับความเร่งด่วน',
+                                              style: _t(13.0,
+                                                  color: _ink3,
+                                                  weight: FontWeight.w600)),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8.0),
                                       TweenAnimationBuilder<double>(
                                         key: ValueKey(
                                             'mci-card-band-${c.hn}-${c.tag}'),
@@ -7516,10 +7534,15 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       double bleedR = 20.0,
       double maxCardW = 1e9,
       ValueChanged<double>? onCardW,
-      ValueChanged<_MciCase>? onTap}) {
-    const gap = 16.0, shadowRoom = 30.0;
+      ValueChanged<_MciCase>? onTap,
+      // ส่งแล้ว: แถบใต้การ์ด "ระบุตัวตน" หรือชื่อจริง (ชุดเดียวกับมือถือ)
+      bool idFoot = false}) {
+    const gap = 16.0;
+    final foot = idFoot ? 44.0 : 0.0;
+    // มีแถบใต้การ์ด = ไม่มีเงา คืนที่ให้การ์ด
+    final shadowRoom = idFoot ? 8.0 : 30.0;
     return LayoutBuilder(builder: (context, box) {
-      final h = box.maxHeight;
+      final h = box.maxHeight - foot;
       final topRoom = math.min(64.0, h * 0.15);
       // ทรงสูงกว่า Figma นิด (700/501) การ์ดในแถวสูงจำกัด → แคบลงนิด ภาพเล็กลง เหลือที่ให้ 4 แถวข้อมูล
       final ch = math.min(h - topRoom - shadowRoom,
@@ -7546,8 +7569,27 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
             itemCount: list.length,
             separatorBuilder: (_, __) => const SizedBox(width: gap),
             itemBuilder: (context, i) {
-              final card = SizedBox(
-                  width: cw, height: ch, child: _mciCard(list[i], cw, ch));
+              final face = SizedBox(
+                  width: cw,
+                  height: ch,
+                  child: _mciCard(list[i], cw, ch, flat: idFoot));
+              final card = !idFoot
+                  ? face
+                  : SizedBox(
+                      width: cw,
+                      height: ch + foot,
+                      child: Stack(clipBehavior: Clip.none, children: [
+                        Positioned(
+                          left: 0.0,
+                          right: 0.0,
+                          top: ch - 28.0,
+                          bottom: 0.0,
+                          child: _phMciIdFoot(
+                              list[i], 28.0, () => onTap?.call(list[i])),
+                        ),
+                        face,
+                      ]),
+                    );
               return Align(
                 alignment: Alignment.topCenter,
                 child: onTap == null
@@ -7701,6 +7743,41 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       for (final hn in m.waiting)
         if (m.sent[hn] != null) m.sent[hn]!
     ];
+    final known = [
+      for (final e in m.sent.entries)
+        if (m.identified.contains(e.key)) e.value
+    ]..sort((a, b) =>
+        a.tag != b.tag ? a.tag.compareTo(b.tag) : a.no.compareTo(b.no));
+    String realName(_MciCase c) {
+      final hn = _mciHnNow(c);
+      return _patients.where((p) => p.hn == hn).firstOrNull?.name ?? c.name;
+    }
+
+    // แถวรายชื่อในแผงขวา: จุดสีระดับ + ชื่อ
+    Widget person(_MciCase c, String name, VoidCallback onTap) =>
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10.0),
+            child: Row(children: [
+              Container(
+                width: 10.0,
+                height: 10.0,
+                decoration: BoxDecoration(
+                    color: _mciTags[c.tag].color, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 10.0),
+              Expanded(
+                child: Text(name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _t(13.5, color: _inkTitle, weight: FontWeight.w600)),
+              ),
+              const Icon(Icons.chevron_right_rounded, size: 20.0, color: _ink3),
+            ]),
+          ),
+        );
     final sub = [
       if (m.title.isNotEmpty && m.place.isNotEmpty) m.place,
       if (m.openedAt != null) 'เริ่มรับ ${_mciTime(m.openedAt!)}',
@@ -7774,41 +7851,32 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
             Text('จากที่แจ้ง ${m.expected} ราย',
                 style: _t(13.0, color: _ink3, weight: FontWeight.w500)),
           ]),
-      const SizedBox(height: 4.0),
-      Text('ระบุตัวตนแล้ว ${m.identified.length} จาก $total ราย',
-          style: _t(13.0, color: _ink2, weight: FontWeight.w500)),
       const SizedBox(height: 20.0),
-      Text('รอระบุตัวตน ${waiting.length} ราย',
-          style: _t(15.0, color: _inkTitle, weight: FontWeight.w700)),
-      const SizedBox(height: 2.0),
-      Text('ถามชื่อให้ตรงกับป้ายข้อมือก่อนทุกครั้ง',
-          style: _t(12.5, color: _ink3, weight: FontWeight.w500)),
-      const SizedBox(height: 4.0),
-      for (final (i, c) in waiting.indexed) ...[
-        if (i > 0) line,
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => _mciIdentifyOpen(c.hn),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10.0),
-            child: Row(children: [
-              Container(
-                width: 10.0,
-                height: 10.0,
-                decoration: BoxDecoration(
-                    color: _mciTags[c.tag].color, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 10.0),
-              Expanded(
-                child: Text(c.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _t(13.5, color: _inkTitle, weight: FontWeight.w600)),
-              ),
-              const Icon(Icons.chevron_right_rounded, size: 20.0, color: _ink3),
-            ]),
-          ),
-        ),
+      if (waiting.isNotEmpty) ...[
+        Text('รอระบุตัวตน ${waiting.length} ราย',
+            style: _t(15.0, color: _inkTitle, weight: FontWeight.w700)),
+        const SizedBox(height: 2.0),
+        Text('ถามชื่อให้ตรงกับป้ายข้อมือก่อนทุกครั้ง',
+            style: _t(12.5, color: _ink3, weight: FontWeight.w500)),
+        const SizedBox(height: 4.0),
+        for (final (i, c) in waiting.indexed) ...[
+          if (i > 0) line,
+          person(c, c.name, () => _mciIdentifyOpen(c.hn)),
+        ],
+        if (known.isNotEmpty) const SizedBox(height: 20.0),
+      ],
+      // ระบุแล้ว: ชื่อจริง แตะ = หน้าผู้ป่วย (เดิม iPad ไม่มีรายชื่อนี้ มีแต่บนมือถือ)
+      if (known.isNotEmpty) ...[
+        Text(
+            waiting.isEmpty
+                ? 'ระบุตัวตนครบทุกรายแล้ว'
+                : 'ระบุตัวตนแล้ว ${known.length} ราย',
+            style: _t(15.0, color: _inkTitle, weight: FontWeight.w700)),
+        const SizedBox(height: 4.0),
+        for (final (i, c) in known.indexed) ...[
+          if (i > 0) line,
+          person(c, realName(c), () => _mciOpenPatient(c)),
+        ],
       ],
       const SizedBox(height: 22.0),
       Wrap(spacing: 8.0, runSpacing: 8.0, children: [
@@ -7850,23 +7918,14 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
             child:
                 Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Expanded(
-                child: waiting.isEmpty
-                    ? Center(
-                        child:
-                            Column(mainAxisSize: MainAxisSize.min, children: [
-                          const SizedBox.square(
-                              dimension: 56.0,
-                              child: FittedBox(child: _SoStatusCoin.done())),
-                          const SizedBox(height: 12.0),
-                          Text('ระบุตัวตนครบทุกรายแล้ว',
-                              style: _t(16.0,
-                                  color: _inkTitle, weight: FontWeight.w700)),
-                        ]),
-                      )
-                    : _mciCardStrip(waiting,
-                        bleedL: 32.0,
-                        bleedR: 20.0,
-                        onTap: (c) => _mciIdentifyOpen(c.hn)),
+                // คนที่ยังรอขึ้นก่อน แล้วต่อด้วยคนที่ระบุแล้ว
+                child: _mciCardStrip([...waiting, ...known],
+                    bleedL: 32.0,
+                    bleedR: 20.0,
+                    idFoot: true,
+                    onTap: (c) => known.contains(c)
+                        ? _mciOpenPatient(c)
+                        : _mciIdentifyOpen(c.hn)),
               ),
               const SizedBox(width: 20.0),
               Container(width: 1.0, color: _line),
@@ -8450,7 +8509,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                                 Text(
                                     manual
                                         ? 'HN $hn (เดิม)'
-                                        : 'HN ${_mciRec.hn}  อายุ ${_ageYmd(DateTime(_mciRec.dobY))}',
+                                        : 'HN ${_mciRec.hn}  อายุ ${_mciRec.age} ปี',
                                     style: _num(12.5,
                                         color: _ink3, weight: FontWeight.w500)),
                                 // รวมกับรายอื่นแล้ว: บอกว่ารายไหน และให้ใช้วิธีอื่น (ปุ่มรวมปิดไว้)
@@ -14758,6 +14817,8 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                                                                               'พิมพ์ค้นหา'),
                                                                           title:
                                                                               'ค้นหาโดย HN',
+                                                                          lines:
+                                                                              2,
                                                                           image: _qImgHn(
                                                                               _faceUrl(_patients.first.hn),
                                                                               small: true),
@@ -21768,17 +21829,7 @@ extension _IntakePhonePart on _ErFlowHomeWidgetState {
       star: (box) => sent.isEmpty
           ? Center(child: _phMciHero(box))
           : _phMciCheckList(sent, box, (c) {
-              final p =
-                  _patients.where((x) => x.hn == _mciHnNow(c)).firstOrNull;
-              if (p == null) return;
-              final from = _open;
-              _mciClose();
-              _faceOpenPatient(p);
-              // กดกลับจากหน้าผู้ป่วย = กลับมาหน้าเหตุการณ์นี้
-              setState(() {
-                _detailTab = 0;
-                _mciPtBack = (ev: m.ev, hn: p.hn, open: from);
-              });
+              _mciOpenPatient(c);
             }, known: known),
       sheet: Column(
           key: const ValueKey('mci-board'),

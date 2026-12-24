@@ -1577,13 +1577,17 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: _t(hero ? 18.0 : 16.0,
-                              // ชื่อสีปกติ ไม่ต้องกรมท่า (ผู้ใช้ 2026-12-09)
-                              color: _inkTitle,
-                              weight: FontWeight.w700)),
+                      // จอแคบ = ย่อชื่อเล็กน้อยแทนการตัด ("อาการสำคัญและ HPI" ที่กว้าง 360)
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(title,
+                            maxLines: 1,
+                            style: _t(hero ? 18.0 : 16.0,
+                                // ชื่อสีปกติ ไม่ต้องกรมท่า (ผู้ใช้ 2026-12-09)
+                                color: _inkTitle,
+                                weight: FontWeight.w700)),
+                      ),
                       const SizedBox(height: 2.0),
                       SizedBox(
                         width: hero ? 190.0 : null,

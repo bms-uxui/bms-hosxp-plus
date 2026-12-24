@@ -64,6 +64,8 @@ extension _FeaturesPatientPatientHeaderPart on _ErFlowHomeWidgetState {
                     FocusManager.instance.primaryFocus?.unfocus();
                     _detail = false;
                     _timelineOpen = false;
+                    // เปิดมาจากหน้าเหตุการณ์อุบัติเหตุหมู่ = กลับหน้านั้น
+                    _mciPtReturn();
                   })),
           const SizedBox(width: 10.0),
           if (_clyOn)

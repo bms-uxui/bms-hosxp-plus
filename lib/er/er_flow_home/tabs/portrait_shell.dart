@@ -8870,31 +8870,36 @@ $_csPickRule
           scrollDirection: Axis.horizontal,
           // ชิดแถวบนขึ้น เว้นล่างให้หายใจ (ผู้ใช้ 2026-12-09 "spacing")
           padding: const EdgeInsets.fromLTRB(16.0, 0.0, 16.0, 12.0),
+          // สร้างครบทุกชิป (มี 6) ให้เลื่อนไปหาชิปที่อยู่นอกจอได้
+          cacheExtent: 800.0,
           // ไม่มีงานวันนี้ = ไม่มีชิปแรก
           itemCount: _ptIdxNames.length - (_ptHasTasks ? 0 : 1),
           separatorBuilder: (_, __) => const SizedBox(width: 8.0),
           itemBuilder: (context, j) => Builder(builder: (context) {
             final i = j + (_ptHasTasks ? 0 : 1);
-            return _Press(
-              radius: 100.0,
-              child: GestureDetector(
-                onTap: () => _ptIdxGo(i),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  padding: const EdgeInsets.symmetric(horizontal: 14.0),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: i == on ? _blue : _panel,
-                    borderRadius: BorderRadius.circular(100.0),
-                    border: Border.all(
-                        color: i == on ? _blue : const Color(0xFFDADCE0),
-                        width: 0.5),
+            return _ShowWhenOn(
+                on: i == on,
+                child: _Press(
+                  radius: 100.0,
+                  child: GestureDetector(
+                    onTap: () => _ptIdxGo(i),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      padding: const EdgeInsets.symmetric(horizontal: 14.0),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: i == on ? _blue : _panel,
+                        borderRadius: BorderRadius.circular(100.0),
+                        border: Border.all(
+                            color: i == on ? _blue : const Color(0xFFDADCE0),
+                            width: 0.5),
+                      ),
+                      child: Text(_ptIdxNames[i],
+                          style:
+                              _t(13.0, color: i == on ? Colors.white : _ink)),
+                    ),
                   ),
-                  child: Text(_ptIdxNames[i],
-                      style: _t(13.0, color: i == on ? Colors.white : _ink)),
-                ),
-              ),
-            );
+                ));
           }),
         ),
       );
@@ -9481,6 +9486,7 @@ $_csPickRule
           double? h = 66.0,
           Widget? chip,
           EdgeInsets? pad,
+          double minVal = 0.0,
           IconData? subIcon}) =>
       SelectionContainer.disabled(
           child: _ptTileBody(lb, val, unit, sub, bad,
@@ -9490,6 +9496,7 @@ $_csPickRule
               h: h,
               chip: chip,
               pad: pad,
+              minVal: minVal,
               subIcon: subIcon));
 
   Widget _ptTileBody(String lb, String val, String unit, String sub, bool bad,
@@ -9499,6 +9506,7 @@ $_csPickRule
           double? h = 66.0,
           Widget? chip,
           EdgeInsets? pad,
+          double minVal = 0.0,
           IconData? subIcon}) =>
       Container(
         clipBehavior: Clip.antiAlias,
@@ -9593,12 +9601,16 @@ $_csPickRule
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
-                    child: Text.rich(TextSpan(children: [
-                      TextSpan(
-                          text: val,
-                          style: _num(19.0, color: bad ? _vsHot : _inkTitle)),
-                      TextSpan(text: ' $unit', style: _t(11.0, color: _ink3)),
-                    ])),
+                    // [minVal] = ไทล์คู่กันย่อเท่ากัน ตัวเลขไม่ใหญ่เล็กต่างกัน
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minWidth: minVal),
+                      child: Text.rich(TextSpan(children: [
+                        TextSpan(
+                            text: val,
+                            style: _num(19.0, color: bad ? _vsHot : _inkTitle)),
+                        TextSpan(text: ' $unit', style: _t(11.0, color: _ink3)),
+                      ])),
+                    ),
                   ),
                 ),
               ])),
@@ -9760,6 +9772,7 @@ $_csPickRule
       );
     }
     final b = erBody(c);
+    const bmiPad = EdgeInsets.fromLTRB(12.0, 8.0, 4.0, 8.0);
     // ค่าครั้งก่อน (visit ล่าสุดใน EMR) → ป้ายการเปลี่ยนแปลงมุมขวาบน แบบไทล์สัญญาณชีพ
     // ไม่มี visit ก่อน = ไม่มีป้าย (ไม่แต่งค่า)
     double? prevOf(String k) {
@@ -9859,12 +9872,12 @@ $_csPickRule
                     Expanded(
                         child: _ptTile('BMI', b.bmi.toStringAsFixed(1), 'kg/m²',
                             '', b.bmi < 18.5 || b.bmi >= 25.0,
-                            w: null, h: null)),
+                            w: null, h: null, minVal: 76.0, pad: bmiPad)),
                     const SizedBox(width: 8.0),
                     Expanded(
                         child: _ptTile(
                             'BSA', b.bsa.toStringAsFixed(2), 'm²', '', false,
-                            w: null, h: null)),
+                            w: null, h: null, minVal: 76.0, pad: bmiPad)),
                   ]),
             ),
           ]),
@@ -11827,10 +11840,15 @@ $_csPickRule
                   _McGIcon(icon, on: true, size: 34.0),
                   const SizedBox(width: 10.0),
                   Expanded(
-                    child: Text(label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: _t(13.5, color: _ink, weight: FontWeight.w500)),
+                    // จอแคบ = ย่อชื่อเล็กน้อยแทนการตัด
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(label,
+                          maxLines: 1,
+                          style:
+                              _t(13.5, color: _ink, weight: FontWeight.w500)),
+                    ),
                   ),
                   const Icon(Icons.chevron_right_rounded,
                       size: 20.0, color: _ink3),
@@ -12118,6 +12136,23 @@ $_csPickRule
                             final otherW = sel < 0
                                 ? w / items.length
                                 : (w - pillW) / (items.length - 1);
+                            // จอกว้าง 360: ช่องแคบกว่าไอคอน = ย่อไอคอนให้พอดีช่อง
+                            // คิดจากชื่อที่ยาวที่สุด ไอคอนจึงขนาดเดิมทุกเมนู ไม่กระโดดตอนสลับ
+                            final longest = [
+                              for (final x in items) labelW(x.$3)
+                            ].reduce(math.max);
+                            final glyph = (w - 24.0 - iconS - longest) /
+                                        (items.length - 1) >=
+                                    iconS
+                                ? iconS
+                                : iconW;
+                            // ชื่อยาวบนจอแคบ ("สังเกตอาการ") = ตัวเล็กลงนิดให้ครบทุกตัว
+                            final nameK = sel < 0
+                                ? 1.0
+                                : math.min(
+                                    1.0,
+                                    (pillW - glyph - 23.0) /
+                                        labelW(items[sel].$3));
                             Widget slot(int i) {
                               final (_, filled, label, _, tap) = items[i];
                               final on = i == sel;
@@ -12152,15 +12187,17 @@ $_csPickRule
                                           child: Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
-                                                AnimatedSwitcher(
-                                                  duration: const Duration(
-                                                      milliseconds: 220),
-                                                  child: KeyedSubtree(
-                                                    key: ValueKey(on),
-                                                    child:
-                                                        icon(filled, on, iconS),
-                                                  ),
-                                                ),
+                                                SizedBox(
+                                                    width: glyph,
+                                                    child: AnimatedSwitcher(
+                                                      duration: const Duration(
+                                                          milliseconds: 220),
+                                                      child: KeyedSubtree(
+                                                        key: ValueKey(on),
+                                                        child: icon(
+                                                            filled, on, glyph),
+                                                      ),
+                                                    )),
                                                 // ชื่อ: กว้างจาก 0 ถึงเต็มตามแคปซูล (ตัดส่วนที่ยังไม่เผย)
                                                 Flexible(
                                                   child: ClipRect(
@@ -12186,7 +12223,8 @@ $_csPickRule
                                                                       TextOverflow
                                                                           .clip,
                                                                   style: _t(
-                                                                      14.0,
+                                                                      14.0 *
+                                                                          nameK,
                                                                       color:
                                                                           _blue,
                                                                       weight: FontWeight
@@ -18588,4 +18626,41 @@ Widget _facePic(String hn,
   final known = _mciPeople.where((x) => x.hn == hn).firstOrNull?.photo;
   return Image.asset(known ?? _faceUrl(hn),
       fit: fit, width: width, height: height, errorBuilder: errorBuilder);
+}
+
+/// ชิปในแถบเลื่อนแนวนอน: ถูกเลือกแล้ว = เลื่อนแถบให้เห็นเต็มชิป (เลื่อนเฉพาะแถบนี้ ไม่ขยับหน้า)
+class _ShowWhenOn extends StatefulWidget {
+  const _ShowWhenOn({required this.on, required this.child});
+  final bool on;
+  final Widget child;
+
+  @override
+  State<_ShowWhenOn> createState() => _ShowWhenOnState();
+}
+
+class _ShowWhenOnState extends State<_ShowWhenOn> {
+  void _show() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final ro = context.findRenderObject();
+        if (ro == null) return;
+        Scrollable.maybeOf(context)?.position.ensureVisible(ro,
+            alignment: 0.5,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic);
+      });
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.on) _show();
+  }
+
+  @override
+  void didUpdateWidget(_ShowWhenOn old) {
+    super.didUpdateWidget(old);
+    if (widget.on && !old.on) _show();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
