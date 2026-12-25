@@ -117,6 +117,9 @@ class ErNote {
 /// ยังไม่ส่งเข้า HOSxP
 class ErAdded {
   String? cc, gcs, loc;
+
+  /// ผู้ซักประวัติ = ชื่อบัญชีผู้ใช้ที่บันทึกอาการสำคัญ
+  String? by;
   double? kg, cm;
   int? pain;
 

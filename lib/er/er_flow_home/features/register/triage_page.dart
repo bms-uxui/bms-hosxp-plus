@@ -614,19 +614,23 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
 
   /// ปุ่มแคปซูลหัวการ์ด (ทึบ = หลัก · ขอบ = รอง)
   Widget _triPill(IconData ic, String t, VoidCallback onTap,
-          {bool busy = false, bool primary = true}) =>
+          {bool busy = false,
+          bool primary = true,
+          bool big = false,
+          Color? fill,
+          Color? ink}) =>
       _Press(
         radius: 100.0,
         child: GestureDetector(
           onTap: busy ? null : onTap,
           child: Container(
-            height: 40.0,
-            padding: const EdgeInsets.symmetric(horizontal: 14.0),
+            height: big ? 46.0 : 40.0,
+            padding: EdgeInsets.symmetric(horizontal: big ? 18.0 : 14.0),
             decoration: BoxDecoration(
-              color: primary ? _blue : _panel,
+              color: fill ?? (primary ? _blue : _panel),
               borderRadius: BorderRadius.circular(100.0),
               border: Border.all(
-                  color: primary ? _blue : const Color(0xFFDADCE0),
+                  color: fill ?? (primary ? _blue : const Color(0xFFDADCE0)),
                   width: primary ? 1.0 : 0.5),
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -635,14 +639,17 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
                   width: 16.0,
                   height: 16.0,
                   child: CircularProgressIndicator(
-                      strokeWidth: 2.0, color: primary ? Colors.white : _blue),
+                      strokeWidth: 2.0,
+                      color: ink ?? (primary ? Colors.white : _blue)),
                 )
               else
-                Icon(ic, size: 18.0, color: primary ? Colors.white : _blue),
-              const SizedBox(width: 6.0),
+                Icon(ic,
+                    size: big ? 20.0 : 18.0,
+                    color: ink ?? (primary ? Colors.white : _blue)),
+              SizedBox(width: big ? 7.0 : 6.0),
               Text(busy ? 'กำลังอ่าน' : t,
-                  style: _t(12.5,
-                      color: primary ? Colors.white : _blue,
+                  style: _t(big ? 15.0 : 12.5,
+                      color: ink ?? (primary ? Colors.white : _blue),
                       weight: FontWeight.w700)),
             ]),
           ),
@@ -839,6 +846,9 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
     _triE = _triV = _triM = null;
     _triPupil.clear();
     _triPupilLink = true;
+    _triPupilOpen = false;
+    _triNeuroAt = 0;
+    _triNeuroPrev = null;
     _triLoc = null;
   }
 
@@ -1172,6 +1182,7 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
     final old = erAdded[hn];
     a
       ..cc = old?.cc
+      ..by = old?.by
       ..gcs = old?.gcs
       ..loc = old?.loc
       ..kg = old?.kg
@@ -1240,6 +1251,7 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
           .join(', ');
       if (t.isNotEmpty) {
         a.cc = t;
+        a.by = ErSession.instance.user?.name ?? a.by;
         any = true;
       }
     }
@@ -2262,102 +2274,152 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
         ]),
       );
     }
-    return KeyedSubtree(
-      key: _qNoKeys ? null : _qFieldKeys.putIfAbsent('gcs:card', GlobalKey.new),
-      // AI เพิ่งเติม GCS / ความรู้สึกตัวจากคำเล่า = การ์ดเรืองแสงแวบหนึ่ง
-      child: _QAiGlow(
-        at: _qGlowOf(const ['gcs:', 'loc:']),
-        inset: const EdgeInsets.only(bottom: 16.0),
-        child: _qCard(
-          'ความรู้สึกตัว GCS และรูม่านตา',
-          sum: [
-            if (_triLoc != null) _triLoc!,
-            if (gcsText != null) gcsText,
-            if (_triPupil.isNotEmpty)
-              'รูม่านตา L ${pupil('L')} R ${pupil('R')}',
-          ].join('  '),
-          done: _triLoc != null && gcsText != null,
-          count: gcsText,
-          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('ความรู้สึกตัว',
-                style: _t(11.5, color: _ink2, weight: FontWeight.w600)),
-            const SizedBox(height: 6.0),
-            // แผงแคบ: ปุ่มแคบกว่า 84 = 3 คอลัมน์ ("ไม่รู้สึกตัว" ไม่ล้น)
-            LayoutBuilder(
-              builder: (context, bc) => _qGrid(
-                  bc.maxWidth < 5 * 84.0 ? 3 : 5,
-                  [
-                    for (final o in _triLocOpts)
-                      _qOpt(
-                          o,
-                          null,
-                          _triLoc == o,
-                          () =>
-                              setState(() => _triLoc = _triLoc == o ? null : o),
-                          h: 44.0),
-                  ],
-                  gap: 6.0),
-            ),
-            const SizedBox(height: 12.0),
-            // GCS แบบภาพ: แตะการ์ดภาพของแต่ละข้อ คะแนนรวมขึ้นทันที
-            _gcsTotal(e, v, m),
-            const SizedBox(height: 12.0),
-            _gcsRow(
-                'การลืมตา',
-                'E',
-                _triEOpts,
-                _triE,
-                (x) => setState(() {
-                      _triE = _triE == x ? null : x;
-                      syncGcs();
-                    })),
-            const SizedBox(height: 10.0),
-            _gcsRow(
-                'การตอบสนองทางวาจา',
-                'V',
-                _triVOpts,
-                _triV,
-                (x) => setState(() {
-                      _triV = _triV == x ? null : x;
-                      syncGcs();
-                    })),
-            const SizedBox(height: 10.0),
-            _gcsRow(
-                'การตอบสนองทางการเคลื่อนไหว',
-                'M',
-                _triMOpts,
-                _triM,
-                (x) => setState(() {
-                      _triM = _triM == x ? null : x;
-                      syncGcs();
-                    })),
-            const SizedBox(height: 16.0),
-            Text('รูม่านตา (Pupils)',
-                style: _t(11.5, color: _ink2, weight: FontWeight.w600)),
-            const SizedBox(height: 6.0),
-            // วงกลมขนาดจริงตามมิลลิเมตร แบบแผ่นวัดรูม่านตา
-            // ตาขวาของผู้ป่วยอยู่ซ้ายจอ (มองหน้าผู้ป่วย)
-            // ฉาก 3D + แผงเลือกตาขวา (ซ้ายจอ) / ตาซ้าย (ขวาจอ) ลอยในฉาก
-            _pupilFace(),
-            // รูม่านตาไม่เท่ากัน ≥ 1 มม.: banner แดงแบบเดียวกับแพ้ยา
-            if (_triPupil['R'] != null &&
-                _triPupil['L'] != null &&
-                (double.parse(_triPupil['R']!) - double.parse(_triPupil['L']!))
-                        .abs() >=
-                    1) ...[
-              const SizedBox(height: 10.0),
-              _qBanner(
-                  Icons.warning_rounded,
-                  'รูม่านตาไม่เท่ากัน ขวา ${_triPupil['R']} มม. ซ้าย ${_triPupil['L']} มม.',
-                  _red,
-                  sub:
-                      'Anisocoria ต่างกันตั้งแต่ 1 มม. ประเมินระบบประสาทซ้ำและแจ้งแพทย์'),
-            ],
-          ]),
+    final aniso = _triPupil['R'] != null &&
+        _triPupil['L'] != null &&
+        (double.parse(_triPupil['R']!) - double.parse(_triPupil['L']!)).abs() >=
+            1;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      KeyedSubtree(
+        key: _qNoKeys
+            ? null
+            : _qFieldKeys.putIfAbsent('gcs:card', GlobalKey.new),
+        // AI เพิ่งเติม GCS / ความรู้สึกตัวจากคำเล่า = การ์ดเรืองแสงแวบหนึ่ง
+        child: _QAiGlow(
+          at: _qGlowOf(const ['gcs:', 'loc:']),
+          inset: const EdgeInsets.only(bottom: 16.0),
+          // การ์ดรูปแฟ้มแบบการ์ดอาการสำคัญ: ป้ายในหูแฟ้ม
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 16.0),
+            child: Builder(builder: (context) {
+              const label = 'GCS';
+              final tab = 14.0 + _qTagW(label) + 12.0 + 6.0;
+              return Stack(clipBehavior: Clip.none, children: [
+                Positioned.fill(
+                  child: CustomPaint(
+                    foregroundPainter: _QFolderTabEdge(tab),
+                    child: ClipPath(
+                      clipper: _QFolderTabClip(tab),
+                      // หัวเทาไล่ลงมาเป็นขาวก่อนถึงแท็บ · แท็บและตัวเลือกพื้นขาว
+                      child: Column(children: [
+                        Container(
+                          height: _neuroHeadH,
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [Color(0xFFEEF1F5), _panel]),
+                          ),
+                        ),
+                        const Expanded(
+                            child: SizedBox(
+                                width: double.infinity,
+                                child: ColoredBox(color: _panel))),
+                      ]),
+                    ),
+                  ),
+                ),
+                Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // คนไข้ส่วนใหญ่ปกติ: แตะเดียวครบความรู้สึกตัว E V M แล้วค่อยแก้ข้อที่ต่าง
+                      // ไม่รวมรูม่านตา (เป็นค่าที่ต้องวัด) · กดซ้ำ = คืนคำตอบก่อนหน้า
+                      // อยู่ใน builder ของตัวเอง: แตะแล้ววาดใหม่เฉพาะส่วนนี้ ([_neuroSet])
+                      RepaintBoundary(
+                        child: StatefulBuilder(
+                            builder: (_, set) => _neuroLive(set, syncGcs)),
+                      ),
+                      const SizedBox(height: 24.0),
+                    ]),
+                Positioned(left: 18.0, top: 12.0, child: _qTag(label)),
+              ]);
+            }),
+          ),
         ),
       ),
-    );
+      // รูม่านตา: อยู่นอกการ์ด GCS (ผู้ใช้ 2026-12-25) banner ภาพหุ่นหันข้าง
+      // กดแล้วหน้าเดียวกันหันมากางเป็นการ์ดประเมินของตัวเอง
+      _pupilPanel(),
+      // รูม่านตาไม่เท่ากัน ≥ 1 มม.: banner แดงแบบเดียวกับแพ้ยา
+      if (aniso) ...[
+        const SizedBox(height: 10.0),
+        _qBanner(
+            Icons.warning_rounded,
+            'รูม่านตาไม่เท่ากัน ขวา ${_triPupil['R']} มม. ซ้าย ${_triPupil['L']} มม.',
+            _red,
+            sub:
+                'Anisocoria ต่างกันตั้งแต่ 1 มม. ประเมินระบบประสาทซ้ำและแจ้งแพทย์'),
+      ],
+      const SizedBox(height: 16.0),
+    ]);
   }
+
+  /// แตะในการ์ด GCS: วาดใหม่เฉพาะหัวการ์ดกับตัวเลือกก่อน ให้ท่าขยับลื่น
+  /// แล้วค่อยวาดทั้งหน้า (สารบัญขวา แถบบน) หลังขยับจบ
+  void _neuroSet(StateSetter set, VoidCallback f) {
+    set(f);
+    _triNeuroT?.cancel();
+    _triNeuroT = Timer(const Duration(milliseconds: 460), () {
+      if (mounted) setState(() {});
+    });
+  }
+
+  Widget _neuroLive(StateSetter set, VoidCallback syncGcs) {
+    int? sc(String? s) => s == null ? null : int.tryParse(s.substring(1, 2));
+    final good = [
+      _triLocOpts.first,
+      _triEOpts.first,
+      _triVOpts.first,
+      _triMOpts.first
+    ];
+    final now = [_triLoc, _triE, _triV, _triM];
+    final normal =
+        [for (var k = 0; k < 4; k++) now[k] == good[k]].every((x) => x);
+    void setNormal() {
+      HapticFeedback.mediumImpact();
+      _neuroSet(set, () {
+        final to = normal
+            ? (_triNeuroPrev ?? const <String?>[null, null, null, null])
+            : good;
+        _triNeuroPrev = normal ? null : now;
+        _triNeuroAll = !normal;
+        _triLoc = to[0];
+        _triE = to[1];
+        _triV = to[2];
+        _triM = to[3];
+        syncGcs();
+      });
+    }
+
+    return _neuroStage(_triE == 'C-ตาบวมปิด' ? null : sc(_triE), sc(_triV),
+        sc(_triM), syncGcs, (f) => _neuroSet(set, f),
+        quick: _neuroQuick(normal, setNormal));
+  }
+
+  /// ปุ่มลัด "ปกติทุกค่า" ([ErGcsQuick]): กดแล้วสีเขียวหดเป็นช่องที่ถูกติ๊ก เผยค่าทั้งสี่ข้อ
+  /// (ผู้ใช้ 2026-12-25 "แค่เปลี่ยนสีเปลี่ยนคำมันดูไม่สื่อ" "motion ยังไม่เลิศ")
+  /// แก้ข้อใดข้อหนึ่ง = กลับเป็นปุ่มเขียว
+  Widget _neuroQuick(bool normal, VoidCallback onTap) => ErGcsQuick(
+        on: normal,
+        values: [
+          if (normal) ...[
+            _triLoc!,
+            'E${_triE!.substring(1, 2)}',
+            'V${_triV!.substring(1, 2)}',
+            'M${_triM!.substring(1, 2)}'
+          ]
+        ],
+        onTap: onTap,
+        text: _t(15.0),
+        number: _num(15.0),
+        ink: _inkTitle,
+        link: _blue,
+      );
+
+  /// ความสูงหัวแฟ้มของการ์ด GCS: ก้อนซ้าย ชื่อ ปุ่มลัด เรียงลงมา · ขวา = ใบประเมิน
+  static const double _neuroHeadH = 152.0;
+
+  /// แถบแท็บสี่ข้อใต้หัวแฟ้ม
+  static const double _neuroTabH = 52.0;
 
   // ---------------------------------------------------------- GCS แบบภาพ
   /// ป้ายสั้นใต้ภาพของแต่ละตัวเลือก (ตามลำดับใน _triEOpts/_triVOpts/_triMOpts)
@@ -2393,74 +2455,541 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
           ? 'EC ${_triV!.substring(0, 2)} ${_triM!.substring(0, 2)}'
           : null;
 
-  /// คะแนนรวมตัวใหญ่ + แถบระดับ (13–15 เล็กน้อย · 9–12 ปานกลาง · ≤ 8 รุนแรง)
-  Widget _gcsTotal(int? e, int? v, int? m) {
-    final full = e != null && v != null && m != null;
-    final sum = full ? e + v + m : null;
-    final closed = _triE?.startsWith('C') ?? false;
-    final (lv, tone) = sum == null
-        ? _triGcsClosed() != null
-            ? ('ตาบวมปิด ไม่มีคะแนนรวม', _inkTitle)
-            : ('เลือกให้ครบ E V M', _ink3)
-        : sum <= 8
-            ? ('Severe ต้องดูแลทางเดินหายใจ', _red)
-            : sum <= 12
-                ? ('Moderate', const Color(0xFFDC8610))
-                : ('Mild', _inkTitle);
-    String part(String k, int? x) => '$k${x ?? '-'}';
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 12.0),
-      decoration: BoxDecoration(
-        color: _panelSoft,
-        borderRadius: BorderRadius.circular(12.0),
-      ),
-      // แผงแคบ (workflow): คะแนนบรรทัดบน · ระดับ + แถบบรรทัดล่าง ไม่ล้นขวา
-      child: LayoutBuilder(builder: (context, box) {
-        final score = Row(mainAxisSize: MainAxisSize.min, children: [
-          Text('GCS', style: _t(13.0, color: _ink2, weight: FontWeight.w600)),
-          const SizedBox(width: 10.0),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
-            transitionBuilder: (c, a) => FadeTransition(
-                opacity: a,
-                child: ScaleTransition(
-                    scale: Tween(begin: 0.8, end: 1.0).animate(a), child: c)),
-            child: Text(sum == null ? '–' : '$sum',
-                key: ValueKey(sum),
-                style: _num(30.0, color: tone, weight: FontWeight.w700)),
-          ),
-          Text(' /15', style: _t(13.0, color: _ink3, weight: FontWeight.w500)),
-          const SizedBox(width: 14.0),
-          Text(
-              '${closed ? 'EC' : part('E', e)}  ${part('V', v)}  ${part('M', m)}',
-              style: _num(14.0, color: _ink2, weight: FontWeight.w600)),
-        ]);
-        final level = [
-          Flexible(
-            child: Text(lv,
-                maxLines: 2,
-                style: _t(13.0, color: tone, weight: FontWeight.w600)),
-          ),
-          const SizedBox(width: 12.0),
-          // แถบ 3–15 แบ่งสามช่วง จุดบอกตำแหน่งคะแนน
-          SizedBox(
-            width: 120.0,
-            height: 14.0,
-            child: CustomPaint(painter: _GcsBarPainter(sum)),
-          ),
-        ];
-        if (box.maxWidth < 560.0) {
-          return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                score,
-                const SizedBox(height: 6.0),
-                Row(children: level),
-              ]);
+  /// ความรู้สึกตัว + GCS ในหน้าคัดกรอง (ผู้ใช้ 2026-12-25 "ยังไม่เลิศและใช้ยาก": เดิม 21 ตัวเลือกพร้อมกัน)
+  /// ซ้าย = ผู้ป่วยคนเดียว แสดงภาพตามคำตอบล่าสุด + คะแนนรวม
+  /// ขวา = ถามทีละข้อ แตะที่เดิม เลือกแล้วไปข้อที่ยังว่างเอง (จังหวะเดียวกับ [_admNeuroSheet])
+  Widget _neuroStage(int? e, int? v, int? m, VoidCallback syncGcs,
+      void Function(VoidCallback) redraw,
+      {required Widget quick}) {
+    const names = ['ความรู้สึกตัว', 'การลืมตา', 'การพูด', 'การเคลื่อนไหว'];
+    const keys = ['', 'E', 'V', 'M'];
+    final opts = [_triLocOpts, _triEOpts, _triVOpts, _triMOpts];
+    final cur = [_triLoc, _triE, _triV, _triM];
+    final at = _triNeuroAt.clamp(0, 3);
+    String score(String o) => o.startsWith('C') ? 'C' : o.substring(1, 2);
+
+    void put(int k, String? x) {
+      switch (k) {
+        case 0:
+          _triLoc = x;
+        case 1:
+          _triE = x;
+        case 2:
+          _triV = x;
+        default:
+          _triM = x;
+      }
+    }
+
+    void go(int k) {
+      _triNeuroFwd = k >= _triNeuroAt;
+      _triNeuroAt = k;
+    }
+
+    void pick(String o) {
+      HapticFeedback.selectionClick();
+      redraw(() {
+        _triNeuroAll = false;
+        // แตะซ้ำ = ล้างข้อนี้ อยู่ที่เดิม
+        if (cur[at] == o) {
+          put(at, null);
+          syncGcs();
+          return;
         }
-        return Row(children: [score, const Spacer(), ...level]);
-      }),
+        put(at, o);
+        syncGcs();
+        // ข้อถัดไปที่ยังว่าง (วนกลับมาข้อที่ข้ามไว้) · ครบแล้ว = อยู่ที่เดิม
+        for (var n = 1; n < 4; n++) {
+          final k = (at + n) % 4;
+          if (cur[k] == null) return go(k);
+        }
+      });
+    }
+
+    final sum = e != null && v != null && m != null ? e + v + m : null;
+    // ผลรวม มุมขวาบนของหัวการ์ด (ผู้ใช้ 2026-12-25): ขึ้นเมื่อครบ E V M เท่านั้น
+    final (lv, note, tone) = sum == null
+        ? (_triGcsClosed() != null ? 'ตาบวมปิด' : null, 'ไม่มีคะแนนรวม', _ink2)
+        : sum <= 8
+            ? ('Severe', 'ดูแล\nทางเดินหายใจ', _red)
+            : sum <= 12
+                ? ('Moderate', null, const Color(0xFFDC8610))
+                : ('Mild', null, _inkTitle);
+    final result =
+        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+      Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 240),
+              transitionBuilder: (c, a) => FadeTransition(
+                  opacity: a,
+                  child: ScaleTransition(
+                      scale: Tween(begin: 0.8, end: 1.0).animate(a), child: c)),
+              child: Text(sum == null ? '–' : '$sum',
+                  key: ValueKey(sum),
+                  style: _num(44.0,
+                          color: sum == null ? _g5 : tone,
+                          weight: FontWeight.w700)
+                      .copyWith(height: 1.1)),
+            ),
+            Text(' /15',
+                style: _t(18.0, color: _ink3, weight: FontWeight.w500)),
+          ]),
+      if (lv != null) ...[
+        Text(lv, style: _t(16.0, color: tone, weight: FontWeight.w700)),
+        if (note != null)
+          Text(note,
+              textAlign: TextAlign.right,
+              style:
+                  _t(13.0, color: tone, weight: FontWeight.w600, height: 1.25)),
+      ],
+    ]);
+
+    // สีของตัวเลือก (กล่อง แท็บ และจุดบนกระดาษใช้ชุดเดียวกัน) ดีสุดเขียว → แย่สุดแดง
+    // ความรู้สึกตัวไม่มีคะแนน ใช้ลำดับห้าขั้นชุดเดียวกับ V
+    (Color, Color) toneOf(int k, String o) => k == 0
+        ? _gcsTone('V', '${5 - opts[0].indexOf(o)}')
+        : _gcsTone(keys[k], score(o));
+    // สีของคำตอบ · ยังไม่ตอบ = null
+    Color? tint(int k) => cur[k] == null ? null : toneOf(k, cur[k]!).$1;
+
+    // ใบประเมิน: หนึ่งข้อหนึ่งแผ่น เปลี่ยนข้อ = พลิกหน้า ([ErGcsPaper])
+    const subs = [
+      'Glasgow Coma Score',
+      'Eye opening',
+      'Verbal response',
+      'Motor response'
+    ];
+    Widget paper(double d) => ErGcsPaper(
+          size: d,
+          at: at,
+          text: _t(14.0),
+          pages: [
+            for (var k = 0; k < 4; k++)
+              ErGcsPage(
+                head: k == 0
+                    ? 'GCS'
+                    : cur[k] == null
+                        ? keys[k]
+                        : '${keys[k]}${score(cur[k]!)}',
+                sub: subs[k],
+                headColor: k == 0 || cur[k] == null
+                    ? const Color(0xFF41434B)
+                    : tint(k)!,
+                dots: [for (final o in opts[k]) toneOf(k, o).$1],
+                sel: cur[k] == null ? -1 : opts[k].indexOf(cur[k]!),
+              ),
+          ],
+        );
+
+    // หูดัชนีของแฟ้ม หนึ่งข้อหนึ่งหู วาดด้วยเส้นขอบ ไม่มีพื้นสี (ผู้ใช้ 2026-12-25 "tabbar ไม่เลิศ"
+    // "เอาแค่สี surface ออก"): ข้อที่เปิดอยู่ = หูเปิดต่อกับตัวเลือกข้างล่าง เลื่อนไปพร้อมรายการ
+    // ตอบแล้ว = ป้ายคะแนนสีเดียวกับในปุ่ม
+    final tabs = SizedBox(
+      height: _TriagePagePart._neuroTabH,
+      child: Stack(children: [
+        Positioned.fill(
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(end: at.toDouble()),
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOutCubic,
+            builder: (_, v, __) => CustomPaint(painter: _NeuroTabPainter(v, 4)),
+          ),
+        ),
+        Padding(
+          padding:
+              const EdgeInsets.symmetric(horizontal: _NeuroTabPainter.side),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (var k = 0; k < 4; k++)
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    if (k == at) return;
+                    HapticFeedback.selectionClick();
+                    redraw(() => go(k));
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        8.0, _NeuroTabPainter.inset, 8.0, 0.0),
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Text(names[k],
+                              maxLines: 1,
+                              softWrap: false,
+                              style: _t(16.0,
+                                  color: k == at ? _blue : _ink2,
+                                  weight: k == at
+                                      ? FontWeight.w700
+                                      : FontWeight.w600)),
+                          // ป้ายคำตอบเด้งขึ้น ชื่อขยับหลบให้ · เลือกทุกค่า = ไล่ทีละแท็บ
+                          TweenAnimationBuilder<double>(
+                            tween: Tween(end: cur[k] == null ? 0.0 : 1.0),
+                            duration: Duration(
+                                milliseconds:
+                                    210 + (_triNeuroAll ? 45 * k : 0)),
+                            curve: _triNeuroAll
+                                ? Interval(45 * k / (210 + 45 * k), 1.0,
+                                    curve: Curves.easeOutBack)
+                                : Curves.easeOutBack,
+                            builder: (_, v, c) => Align(
+                              widthFactor: v.clamp(0.0, 1.0),
+                              child: Transform.scale(
+                                  scale: math.max(0.0, v), child: c),
+                            ),
+                            child: cur[k] == null
+                                ? const SizedBox(width: 40.0, height: 24.0)
+                                : Container(
+                                    height: 24.0,
+                                    alignment: Alignment.center,
+                                    margin: const EdgeInsets.only(left: 8.0),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8.0),
+                                    decoration: BoxDecoration(
+                                        color: tint(k),
+                                        borderRadius:
+                                            BorderRadius.circular(6.0)),
+                                    child: Text(
+                                        k == 0
+                                            ? cur[k]!
+                                            : '${keys[k]}${score(cur[k]!)}',
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        style: _num(13.0,
+                                                color: Colors.white,
+                                                weight: FontWeight.w700)
+                                            .copyWith(height: 1.2)),
+                                  ),
+                          ),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ]),
+        ),
+      ]),
+    );
+
+    // ตัวเลือกของข้อนี้ (ผู้ใช้ 2026-12-25 "กล่องใหญ่ ๆ แถวละ 2 card"): ป้ายคะแนนบนซ้าย ชื่อล่างซ้าย
+    // ภาพใหญ่ชิดขวาล่าง (Figma 2141:4407) · เลือกแล้ว กล่องอื่นจางลง
+    Widget box(int i, double h, double w, double cw) {
+      final o = opts[at][i];
+      final on = cur[at] == o;
+      final (solid, soft) = toneOf(at, o);
+      // ภาพทุกกล่องในข้อเดียวกันใช้อัตราขยายเดียวกัน คนไข้ตัวเท่ากัน · เว้นที่ให้ชื่อทางซ้าย
+      final room = cw - 142.0;
+      return _Press(
+        scale: 0.985,
+        radius: 16.0,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => pick(o),
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 160),
+            opacity: cur[at] == null || on ? 1.0 : 0.55,
+            child: Container(
+              width: w,
+              height: h,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                  color: soft, borderRadius: BorderRadius.circular(16.0)),
+              foregroundDecoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16.0),
+                border: on ? Border.all(color: _blue, width: 2.0) : null,
+              ),
+              child: Stack(children: [
+                if (at == 1)
+                  Positioned(
+                    // ภาพที่มีพยาบาล ยื่นมาจากขอบกล่อง
+                    right: i == 1 || i == 2 ? 0.0 : 12.0,
+                    bottom: 0.0,
+                    child:
+                        _gcsFlat(i, math.min(h * 0.68 / 105.0, room / 253.0)),
+                  )
+                else
+                  Positioned(
+                    // การพูดเว้นขอบขวา · การเคลื่อนไหวมือผู้ตรวจยื่นมาจากขอบ
+                    right: at == 3 ? 0.0 : 12.0,
+                    bottom: 0.0,
+                    child: _gcsFlatVM(
+                        at == 0 ? 'L' : keys[at],
+                        i,
+                        math.min(h * 0.7 / const [80.4, 0.0, 83.8, 90.5][at],
+                            room / (at == 0 ? 169.0 : 152.4))),
+                  ),
+                if (at > 0)
+                  Positioned(
+                    left: 14.0,
+                    top: 14.0,
+                    child: Container(
+                      width: 56.0,
+                      height: 38.0,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                          color: solid,
+                          borderRadius: BorderRadius.circular(10.0)),
+                      child: Text('${keys[at]}${score(o)}',
+                          style: _num(20.0,
+                              color: Colors.white, weight: FontWeight.w700)),
+                    ),
+                  )
+                else
+                  Positioned(left: 14.0, top: 14.0, child: _radioRing(on)),
+                Positioned(
+                  left: 14.0,
+                  right: 14.0,
+                  bottom: 12.0,
+                  child: Text(at == 0 ? o : _gcsShort[keys[at]]![i],
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.visible,
+                      style: _t(cw < 300.0 ? 16.0 : 18.0,
+                          color: _inkTitle, weight: FontWeight.w700)),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final list = ClipRect(
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 300),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        transitionBuilder: (c, a) {
+          final isNew = c.key == ValueKey('gcs-step-$at');
+          // 1.04 = เว้นช่องระหว่างรายการเก่ากับใหม่ตอนเลื่อน
+          final dx = (isNew ? 1.04 : -1.04) * (_triNeuroFwd ? 1.0 : -1.0);
+          return SlideTransition(
+              position:
+                  Tween(begin: Offset(dx, 0.0), end: Offset.zero).animate(a),
+              child: c);
+        },
+        child: LayoutBuilder(
+          key: ValueKey('gcs-step-$at'),
+          builder: (_, c) {
+            // แถวละสอง · จำนวนคี่ = ตัวสุดท้ายเต็มแถว ไม่เหลือช่องว่าง
+            const gap = 10.0;
+            final n = opts[at].length, lines = (n + 1) ~/ 2;
+            final h = (c.maxHeight - gap * (lines - 1)) / lines;
+            final cw = (c.maxWidth - gap) / 2;
+            return Column(children: [
+              for (var i = 0; i < n; i += 2) ...[
+                if (i > 0) const SizedBox(height: gap),
+                if (i + 1 < n)
+                  Row(children: [
+                    box(i, h, cw, cw),
+                    const SizedBox(width: gap),
+                    box(i + 1, h, cw, cw),
+                  ])
+                else
+                  box(i, h, c.maxWidth, cw),
+              ],
+            ]);
+          },
+        ),
+      ),
+    );
+
+    // หัวการ์ด: ซ้าย ชื่อกับปุ่มลัด · มุมขวาบน คะแนนรวม · ใบประเมินเยื้องซ้ายล่างของคะแนน ล้นขอบล่างของหัว
+    // (ผู้ใช้ 2026-12-25 "ลด motion ลดขนาด" "คะแนนเอาอยู่มุมขวาบน header")
+    final title = Text('Glasgow Coma Score',
+        style: _t(21.0, color: _inkTitle, weight: FontWeight.w600));
+    return LayoutBuilder(builder: (context, bc) {
+      // ที่ของคะแนนกว้างคงที่ ใบประเมินไม่ขยับตามตัวเลข · จอแคบ = ไม่มีใบประเมิน
+      const d = 170.0, scoreW = 124.0;
+      final art = bc.maxWidth >= 620.0;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(
+          height: _TriagePagePart._neuroHeadH,
+          child: Stack(clipBehavior: Clip.none, children: [
+            // ล่างค่อย ๆ จางหายก่อนถึงแท็บ (เผื่อด้านบนและซ้ายไว้ให้แผ่นที่กำลังพลิก)
+            if (art)
+              Positioned(
+                right: 0.0,
+                width: 320.0,
+                top: -200.0,
+                bottom: 0.0,
+                child: IgnorePointer(
+                  child: ClipRect(
+                    child: Stack(children: [
+                      Positioned(
+                          right: 66.0,
+                          bottom: -62.0,
+                          child: RepaintBoundary(child: paper(d))),
+                      // สีเดียวกับพื้นหัวการ์ดตรงนั้น ทับจากใสไปทึบ (เบากว่าการทำ mask ทุกเฟรม)
+                      Positioned(
+                        left: 0.0,
+                        right: 0.0,
+                        bottom: 0.0,
+                        height: 46.0,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Color.lerp(
+                                          const Color(0xFFEEF1F5),
+                                          _panel,
+                                          1.0 -
+                                              46.0 /
+                                                  _TriagePagePart._neuroHeadH)!
+                                      .withValues(alpha: 0.0),
+                                  _panel
+                                ]),
+                          ),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            Positioned(right: 24.0, top: 34.0, child: result),
+            Positioned(
+              left: 24.0,
+              right: 24.0 + scoreW,
+              top: 48.0,
+              child: title,
+            ),
+            Positioned(
+              left: 24.0,
+              right: art ? 66.0 + d : 24.0 + scoreW,
+              bottom: 16.0,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FittedBox(fit: BoxFit.scaleDown, child: quick),
+              ),
+            ),
+          ]),
+        ),
+        tabs,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24.0, 16.0, 24.0, 0.0),
+          child: SizedBox(height: 368.0, child: list),
+        ),
+      ]);
+    });
+  }
+
+  /// สีของคะแนน GCS (แบบจาก Figma): ดีสุดเขียว ฟ้า เหลือง ส้ม แย่สุดแดง · C = เทา (ให้คะแนนไม่ได้)
+  /// คืน (สีป้าย, พื้นปุ่ม)
+  static (Color, Color) _gcsTone(String key, String score) {
+    const green = (Color(0xFF019841), Color(0xFFE4F3EA)),
+        blue = (Color(0xFF0267E4), Color(0xFFE2EDFC)),
+        yellow = (Color(0xFFF5A800), Color(0xFFFEF3DA)),
+        orange = (Color(0xFFEE7422), Color(0xFFFDEBDD)),
+        red = (Color(0xFFE93729), Color(0xFFFDE6E4)),
+        grey = (Color(0xFF6B7684), Color(0xFFEEF0F3));
+    return switch ((key, score)) {
+      (_, 'C') => grey,
+      (_, '1') => red,
+      ('E', '4') || ('V', '5') || ('M', '6') => green,
+      ('E', '3') || ('V', '4') || ('M', '5') => blue,
+      ('E', '2') || ('V', '3') || ('M', '4') => yellow,
+      _ => orange,
+    };
+  }
+
+  /// ภาพข้อลืมตา (Figma 2142:170 · 189 · 225 · 256) ขนาดในแบบ · ภาพสุดท้าย (ตาบวมปิด) ต่อจากภาพไม่ลืมตา
+  static const List<Size> _gcsFlatSize = [
+    Size(171.0, 100.0),
+    Size(253.0, 102.0),
+    Size(242.0, 105.0),
+    Size(162.0, 91.0),
+    Size(162.0, 91.0),
+  ];
+
+  /// ภาพข้อความรู้สึกตัว (L · Figma 2151:9563) พูด และเคลื่อนไหว (2149:6656 · 2150:8532
+  /// กลับด้านให้คนไข้หันทางเดียวกันทุกข้อ)
+  static const Map<String, List<Size>> _gcsVMSize = {
+    'L': [
+      Size(164.9, 80.4),
+      Size(164.2, 75.1),
+      Size(152.6, 73.8),
+      Size(147.0, 71.9),
+      Size(169.0, 74.3),
+    ],
+    'V': [
+      Size(152.4, 83.8),
+      Size(140.4, 82.0),
+      Size(123.7, 81.0),
+      Size(108.7, 79.4),
+      Size(121.5, 77.6),
+    ],
+    'M': [
+      Size(110.0, 83.4),
+      Size(149.2, 81.6),
+      Size(149.2, 85.0),
+      Size(115.8, 85.7),
+      Size(127.3, 90.5),
+      Size(136.4, 88.2),
+    ],
+  };
+
+  /// กว้างเท่ากันทุกภาพในข้อ ชิดซ้าย · [i] = ลำดับจากดีสุด · [k] = อัตราขยายจากขนาดในแบบ
+  Widget _gcsFlatVM(String key, int i, double k) {
+    final all = _TriagePagePart._gcsVMSize[key]!, z = all[i] * k;
+    return SizedBox(
+      width: all.map((s) => s.width).reduce(math.max) * k,
+      child: Align(
+        alignment: Alignment.bottomLeft,
+        heightFactor: 1.0,
+        child: Image.asset(
+            'assets/images/er_gcs_flat_${key.toLowerCase()}${all.length - i}.webp',
+            width: z.width,
+            height: z.height,
+            fit: BoxFit.fill,
+            filterQuality: FilterQuality.medium),
+      ),
+    );
+  }
+
+  /// [k] = อัตราขยายจากขนาดในแบบ
+  Widget _gcsFlat(int i, double k) {
+    final z = _gcsFlatSize[i] * k;
+    return SizedBox(
+      width: z.width,
+      height: z.height,
+      child: Stack(children: [
+        Positioned.fill(
+          child: Image.asset(
+              'assets/images/er_gcs_flat_${const [
+                'e4',
+                'e3',
+                'e2',
+                'e1',
+                'ec'
+              ][i]}.webp',
+              fit: BoxFit.fill,
+              filterQuality: FilterQuality.medium),
+        ),
+        // คำพูดของพยาบาลในกล่อง
+        if (i == 1)
+          Positioned(
+            left: 91.0 * k,
+            top: 0.0,
+            width: 76.0 * k,
+            height: 44.0 * k,
+            child: Center(
+              child: Text('ลืมตาค่ะ',
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.visible,
+                  style: _t(math.max(14.0 * k, 9.0),
+                      color: _blue, weight: FontWeight.w700, height: 1.2)),
+            ),
+          ),
+      ]),
     );
   }
 
@@ -2550,6 +3079,87 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
     });
   }
 
+  /// ภาพของตัวเลือก E V M ([i] = ลำดับในรายการ ดีสุดก่อน) · [s] = ขนาดของป้ายที่ทับภาพ เทียบกับไทล์เดิม
+  /// [bare] = ภาพใหญ่: ไม่ทาพื้นหลัง และกล่องคำพูดเล็กลงชิดขวา ไม่บังหน้า
+  Widget _gcsPic(String key, int i,
+          {bool on = false, double s = 1.0, bool bare = false, Color? melt}) =>
+      Stack(children: [
+        // พื้นหลังภาพ
+        if (!bare)
+          Positioned.fill(
+              child: ColoredBox(
+                  color:
+                      on ? const Color(0xFFD2E3FC) : const Color(0xFFE9EDF1))),
+        // M: ภาพท่าจากหุ่น 3D ตัวเดียวกับหน้าผู้ป่วย (จัดท่าแขนแล้วเรนเดอร์ flat)
+        // V: หน้าด้านข้างจากหุ่น 3D (อ้าปาก / ปิดปากหลับตา) + กล่องคำพูดทับด้านขวา
+        if (key == 'V') ...[
+          Positioned(
+            left: 0.0,
+            right: 0.0,
+            bottom: 0.0,
+            top: 0.0,
+            child: Image.asset(
+                'assets/images/er_gcs_v_${i == 4 ? 'silent' : 'talk'}.png',
+                fit: BoxFit.cover,
+                alignment: const Alignment(-1.0, -0.3)),
+          ),
+          Positioned.fill(
+              child: Transform.scale(
+                  scale: bare ? 0.76 : 1.0,
+                  alignment: const Alignment(1.0, 0.35),
+                  child: CustomPaint(painter: _GcsPicPainter('Vb', i, on)))),
+        ],
+        // E: ภาพใกล้ตาจากหุ่น 3D (ลืม / หลับ / บวมปิด) เต็มแถบล่าง
+        if (key == 'E')
+          Positioned(
+            left: 0.0,
+            right: 0.0,
+            bottom: 0.0,
+            top: 0.0,
+            child: Image.asset(
+                'assets/images/er_gcs_${const [
+                  'e4',
+                  'e3',
+                  'e2',
+                  'e_closed',
+                  'e_swollen'
+                ][i]}.png',
+                fit: BoxFit.cover,
+                // ตาชิดซ้ายบน จมูกขวาล่าง (เห็นว่าเป็นหน้าคน)
+                alignment: const Alignment(-0.45, -0.1)),
+          ),
+        // M: หุ่น 3D มีโครงกระดูก (er_patient_figure) นอนบนเตียง จัดท่าแขนแล้วเรนเดอร์ flat + เส้นขอบ
+        // (เรนเดอร์ใหม่ 2026-11-26 ภาพเดิมมีเบลอฝังในไฟล์) · ไฟล์ครอปจัตุรัสรอบท่าแล้ว = กึ่งกลาง
+        if (key == 'M')
+          Positioned.fill(
+            child: Image.asset('assets/images/er_gcs_m${6 - i}.png',
+                fit: BoxFit.cover,
+                // เตียงสีขาวในภาพกลืนเป็นสีพื้นปุ่ม ไม่เป็นกล่องขาว
+                color: melt,
+                colorBlendMode: melt == null ? null : BlendMode.modulate,
+                // M6 ยืนตรง: แถวเตี้ยต้องเห็นหัว ท่าอื่นนอน = กึ่งกลาง
+                alignment: Alignment(0.0, i == 0 ? -1.0 : 0.0)),
+          ),
+        // M3 M2: สายฟ้า 3D = เกร็ง (แบบภาพ GCS มาตรฐาน)
+        if (key == 'M' && (i == 3 || i == 4))
+          Positioned(
+            left: 8.0 * s,
+            top: 8.0 * s,
+            width: 30.0 * s,
+            height: 30.0 * s,
+            child: Image.asset('assets/images/er_gcs_bolt.png'),
+          ),
+        // E3: ขีดเสียงเรียก 3D กระจายจากขวาเข้าหาหน้า
+        if (key == 'E' && i == 1)
+          Positioned(
+            right: 6.0 * s,
+            top: 14.0 * s,
+            width: 26.0 * s,
+            height: 44.0 * s,
+            child: Image.asset('assets/images/er_gcs_call.png'),
+          ),
+      ]);
+
   Widget _gcsTile(
       String key, int i, String opt, String label, bool on, VoidCallback tap,
       {bool compact = false, double height = 132.0}) {
@@ -2577,74 +3187,7 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
           // ภาพด้านบน · แถบชื่อทึบด้านล่าง (ตัวอักษรไม่ทับภาพ ภาพไม่ถูกไล่สีขาวจนซีด)
           child: Column(children: [
             Expanded(
-              child: Stack(children: [
-                // พื้นหลังภาพ
-                Positioned.fill(
-                    child: ColoredBox(
-                        color: on
-                            ? const Color(0xFFD2E3FC)
-                            : const Color(0xFFE9EDF1))),
-                // M: ภาพท่าจากหุ่น 3D ตัวเดียวกับหน้าผู้ป่วย (จัดท่าแขนแล้วเรนเดอร์ flat)
-                // V: หน้าด้านข้างจากหุ่น 3D (อ้าปาก / ปิดปากหลับตา) + กล่องคำพูดทับด้านขวา
-                if (key == 'V') ...[
-                  Positioned(
-                    left: 0.0,
-                    right: 0.0,
-                    bottom: 0.0,
-                    top: 0.0,
-                    child: Image.asset(
-                        'assets/images/er_gcs_v_${i == 4 ? 'silent' : 'talk'}.png',
-                        fit: BoxFit.cover,
-                        alignment: const Alignment(-1.0, -0.3)),
-                  ),
-                  Positioned.fill(
-                      child: CustomPaint(painter: _GcsPicPainter('Vb', i, on))),
-                ],
-                // E: ภาพใกล้ตาจากหุ่น 3D (ลืม / หลับ / บวมปิด) เต็มแถบล่าง
-                if (key == 'E')
-                  Positioned(
-                    left: 0.0,
-                    right: 0.0,
-                    bottom: 0.0,
-                    top: 0.0,
-                    child: Image.asset(
-                        'assets/images/er_gcs_${const [
-                          'e4',
-                          'e3',
-                          'e2',
-                          'e_closed',
-                          'e_swollen'
-                        ][i]}.png',
-                        fit: BoxFit.cover,
-                        // ตาชิดซ้ายบน จมูกขวาล่าง (เห็นว่าเป็นหน้าคน)
-                        alignment: const Alignment(-0.45, -0.1)),
-                  ),
-                // M: หุ่น 3D มีโครงกระดูก (er_patient_figure) นอนบนเตียง จัดท่าแขนแล้วเรนเดอร์ flat + เส้นขอบ
-                // (เรนเดอร์ใหม่ 2026-11-26 ภาพเดิมมีเบลอฝังในไฟล์) · ไฟล์ครอปจัตุรัสรอบท่าแล้ว = กึ่งกลาง
-                if (key == 'M')
-                  Positioned.fill(
-                    child: Image.asset('assets/images/er_gcs_m${6 - i}.png',
-                        fit: BoxFit.cover, alignment: Alignment.center),
-                  ),
-                // M3 M2: สายฟ้า 3D = เกร็ง (แบบภาพ GCS มาตรฐาน)
-                if (key == 'M' && (i == 3 || i == 4))
-                  Positioned(
-                    left: 8.0,
-                    top: 8.0,
-                    width: 30.0,
-                    height: 30.0,
-                    child: Image.asset('assets/images/er_gcs_bolt.png'),
-                  ),
-                // E3: ขีดเสียงเรียก 3D กระจายจากขวาเข้าหาหน้า
-                if (key == 'E' && i == 1)
-                  Positioned(
-                    right: 6.0,
-                    top: 14.0,
-                    width: 26.0,
-                    height: 44.0,
-                    child: Image.asset('assets/images/er_gcs_call.png'),
-                  ),
-              ]),
+              child: _gcsPic(key, i, on: on),
             ),
             Container(
               height: compact ? 30.0 : 44.0,
@@ -2679,6 +3222,26 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
       ),
     );
   }
+
+  /// หน้าคัดกรอง: ไม่ใช่ทุกคนที่ต้องประเมินรูม่านตา จึงเริ่มเป็น banner (ผู้ใช้ 2026-12-25)
+  /// กด = กางแผง ([_PupilPanel]) · ประเมินแล้วย่อ = banner บอกค่าที่บันทึก
+  Widget _pupilPanel() => KeyedSubtree(
+        key: _qNoKeys ? null : _qFieldKeys.putIfAbsent('pupil', GlobalKey.new),
+        child: _PupilPanel(
+          open: _triPupilOpen,
+          onOpen: (v) => setState(() => _triPupilOpen = v),
+          female: _regSex == 'หญิง',
+          values: Map.of(_triPupil),
+          focus: _triPupilFocus,
+          sliderR: _pupilVSlider('R', 'ตาขวา'),
+          sliderL: _pupilVSlider('L', 'ตาซ้าย'),
+          link: _pupilLinkBtn(),
+          reactR: _pupilReactBar('R', label: 'ขวา'),
+          reactL: _pupilReactBar('L', label: 'ซ้าย'),
+          text: _t,
+          number: _num,
+        ),
+      );
 
   /// ใบหน้าเดียว สองตา: ตาขวาของผู้ป่วยอยู่ซ้ายจอ (มองหน้าผู้ป่วย)
   /// slider แนวตั้งขนาดรูม่านตาข้างใบหน้า · ปุ่มใต้ตา = ปรับพร้อมกัน / แยกข้าง
@@ -4829,12 +5392,35 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
       at: painAt,
       inset: const EdgeInsets.only(bottom: 16.0),
       child: _qCard(
-        'ระดับความปวด',
+        'ระดับความเจ็บปวด',
         sum: cur == null ? '' : 'Pain $cur/10 ${band!.$3}',
         done: cur != null,
-        count: cur == null
-            ? 'ให้ผู้ป่วยบอกระดับปวด 0 ไม่ปวด ถึง 10 ปวดมากที่สุด'
-            : '$cur/10 ${band!.$3}',
+        count: 'Pain Score',
+        action: _qVsPlain
+            ? null
+            : ErHowToButton(
+                text: 'เลื่อนเพื่อเลือกระดับความเจ็บปวด',
+                used: _triPainGuide,
+                demo: _painDemo,
+                style: _t(14.0, color: _inkTitle),
+                link: _blue,
+                child: Container(
+                  height: 40.0,
+                  padding: const EdgeInsets.fromLTRB(12.0, 0.0, 16.0, 0.0),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F2F4),
+                    borderRadius: BorderRadius.circular(100.0),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.info_outline_rounded,
+                        size: 18.0, color: _inkTitle),
+                    const SizedBox(width: 6.0),
+                    Text('ดูวิธีใช้',
+                        style: _t(13.0,
+                            color: _inkTitle, weight: FontWeight.w600)),
+                  ]),
+                ),
+              ),
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           // แผงแคบ (กิจกรรมสังเกตอาการ): หัวแถว Pain score ค่าขวา (แดง ≥ 7) แทนป้ายช่วงใต้แถบ
           if (_qVsPlain)
@@ -4860,61 +5446,20 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
                 ),
               ]),
             ),
+          // ที่ให้ป้ายคะแนนเหนือวงหน้า ไม่ชนชื่อการ์ด
+          if (!_qVsPlain) const SizedBox(height: 12.0),
           // แถบเลื่อนหน้า (2026-10-20): ลาก/แตะบนแถบ 0–10 · วงหน้าสีใหญ่เลื่อนไปตามคะแนน
           // หน้าเปลี่ยนรูปแบบ morph (ยิ้ม → เฉย → ปวด) และสีไล่ตามคะแนน
           _PainFaceSlider(
             value: cur,
             quiet: _qVsPlain,
+            guide: _qVsPlain ? null : _triPainGuide,
+            zones: !_qVsPlain,
             // แจ้งค่าเมื่อปล่อย/แตะเท่านั้น (ลากไม่ rebuild ทั้งหน้า)
             onChanged: (v) {
               if (v != _triPain) setState(() => _triPain = v);
             },
           ),
-          // แถบช่วงใต้ปุ่ม กว้างตามจำนวนปุ่มในช่วง (แผงแคบไม่มี ค่าอยู่หัวแถวแล้ว)
-          if (!_qVsPlain) const SizedBox(height: 8.0),
-          if (!_qVsPlain)
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              for (final (k, b) in _painBands.indexed) ...[
-                if (k > 0) const SizedBox(width: 6.0),
-                Expanded(
-                  flex: b.$2 - b.$1 + 1,
-                  child: Column(children: [
-                    // แผงแคบ (กิจกรรมสังเกตอาการ): ไม่มีขีดช่วง เหลือชื่อช่วงอย่างเดียว
-                    if (!_qVsPlain) ...[
-                      Container(
-                        height: 4.0,
-                        decoration: BoxDecoration(
-                          color: band == b
-                              ? (b.$1 >= 7 ? _red : _blue)
-                              : b.$1 >= 7
-                                  ? _red.withValues(alpha: 0.25)
-                                  : _ink3.withValues(alpha: 0.25),
-                          borderRadius: BorderRadius.circular(2.0),
-                        ),
-                      ),
-                      const SizedBox(height: 4.0),
-                    ],
-                    // แผงแคบ (กิจกรรมสังเกตอาการ): ชื่อช่วงบรรทัดเดียว ไม่มีเลขช่วง (เลขอยู่เหนือแถบแล้ว)
-                    // ช่วง 0 แคบเกินชื่อ = ไม่มีป้าย (หน้ายิ้มบอกแล้ว)
-                    if (!_qVsPlain || b.$1 != b.$2)
-                      Text(
-                          _qVsPlain
-                              ? b.$3
-                              : b.$1 == b.$2
-                                  ? b.$3
-                                  : '${b.$3} ${b.$1}–${b.$2}',
-                          maxLines: _qVsPlain ? 1 : null,
-                          softWrap: !_qVsPlain,
-                          overflow: _qVsPlain ? TextOverflow.ellipsis : null,
-                          style: _t(11.0,
-                              color: b.$1 >= 7 ? _red : _ink2,
-                              weight: band == b
-                                  ? FontWeight.w700
-                                  : FontWeight.w500)),
-                  ]),
-                ),
-              ],
-            ]),
           // ESI v5: ปวด ≥ 7 "พิจารณา" ESI 2 ไม่ใช่ทุกราย
           // ปวดจากกระดูก/กล้ามเนื้อที่ไม่มีปัญหาเส้นเลือด/ประสาท รอได้
           if ((cur ?? 0) >= 7) ...[
@@ -5981,8 +6526,18 @@ class _EsiGauge3DState extends State<_EsiGauge3D>
 /// สีไล่ เขียว → เหลือง → น้ำตาล → ส้ม → ม่วง · ลากหรือแตะบนแถบเพื่อเลือก
 class _PainFaceSlider extends StatefulWidget {
   const _PainFaceSlider(
-      {required this.value, required this.onChanged, this.quiet = false});
+      {required this.value,
+      required this.onChanged,
+      this.quiet = false,
+      this.zones = false,
+      this.guide});
   final int? value;
+
+  /// มีชื่อระดับใต้ตัวเลข (หน้าคัดกรอง) · false = ตัวเลขอย่างเดียว (แผงแคบ)
+  final bool zones;
+
+  /// 1 = นิ้วอยู่บนแถบ · 0 = ปล่อยแล้ว ให้ tooltip วิธีใช้หลบระหว่างเลื่อน ([ErHowToButton])
+  final ValueNotifier<int>? guide;
 
   /// ไม่เล่นเสียงตอนเลื่อน/แตะ (กิจกรรมสังเกตอาการ)
   final bool quiet;
@@ -6026,6 +6581,20 @@ class _PainFaceSliderState extends State<_PainFaceSlider>
     ..addListener(_tick);
   double _from = 0.0, _to = 0.0, _prevPos = 0.0;
   bool _dragging = false;
+
+  /// ป้ายคะแนนลอยเหนือวงหน้าระหว่างเลื่อน (ผู้ใช้ 2026-12-25) · ปล่อยแล้วค้างครู่หนึ่งให้อ่าน
+  final _tag = ValueNotifier<bool>(false);
+  Timer? _tagT;
+
+  void _tagFor([int? ms]) {
+    _tagT?.cancel();
+    _tag.value = true;
+    if (ms == null) return;
+    _tagT = Timer(Duration(milliseconds: ms), () {
+      if (mounted) _tag.value = false;
+    });
+  }
+
   int? _step;
 
   @override
@@ -6042,6 +6611,53 @@ class _PainFaceSliderState extends State<_PainFaceSlider>
       _step = widget.value;
       _animTo(widget.value! / 10.0);
     }
+  }
+
+  /// ตัวเลข 0–10 และชื่อระดับใต้ตัวเลขของช่วงนั้น ตัวหนังสือล้วน (ผู้ใช้ 2026-12-25: เส้นสี่ท่อน "ไม่เลิศ"
+  /// กล่องสี่ช่อง "ผู้ใช้จะงงว่าต้องกดตรงไหน") สิ่งเดียวที่ดูกดได้คือแถบ · ระดับที่อยู่ = เข้ม สีตามหน้าอีโมจิ
+  Widget _scaleText(double x0, double x1, bool has) {
+    const bands = _TriagePagePart._painBands;
+    double x(double v) => x0 + (x1 - x0) * v / 10;
+    return SizedBox(
+      height: 44.0,
+      child: ValueListenableBuilder<double>(
+        valueListenable: _pos,
+        builder: (context, t, _) {
+          final f = t.clamp(0.0, 1.0), on = has ? (f * 10).round() : -1;
+          final ink = Color.lerp(colorAt(f), Colors.black, 0.5)!;
+          return Stack(clipBehavior: Clip.none, children: [
+            for (var i = 0; i <= 10; i++)
+              Positioned(
+                left: x(i.toDouble()) - 14.0,
+                width: 28.0,
+                top: 0.0,
+                height: 22.0,
+                child: Center(
+                  child: Text('$i',
+                      style: _pt(on == i ? 16.0 : 14.0,
+                          color: on == i ? _inkTitle : _ink2,
+                          weight: on == i ? FontWeight.w700 : FontWeight.w500)),
+                ),
+              ),
+            for (final b in bands)
+              Positioned(
+                left: x((b.$1 + b.$2) / 2) - 60.0,
+                width: 120.0,
+                top: 23.0,
+                child: Text(b.$3,
+                    maxLines: 1,
+                    softWrap: false,
+                    textAlign: TextAlign.center,
+                    style: _pt(13.0,
+                        color: on >= b.$1 && on <= b.$2 ? ink : _ink3,
+                        weight: on >= b.$1 && on <= b.$2
+                            ? FontWeight.w700
+                            : FontWeight.w500)),
+              ),
+          ]);
+        },
+      ),
+    );
   }
 
   void _tick() {
@@ -6071,6 +6687,8 @@ class _PainFaceSliderState extends State<_PainFaceSlider>
 
   @override
   void dispose() {
+    _tagT?.cancel();
+    _tag.dispose();
     _settleC?.dispose();
     _land.dispose();
     _pos.dispose();
@@ -6094,6 +6712,7 @@ class _PainFaceSliderState extends State<_PainFaceSlider>
         _settle.stop();
         _land.value = 0.0;
         if (!_dragging) setState(() => _dragging = true);
+        _tagFor();
         _pos.value = frac(dx);
       }
 
@@ -6115,17 +6734,23 @@ class _PainFaceSliderState extends State<_PainFaceSlider>
         _dragging = false;
         _step = s;
         _animTo(s / 10.0);
+        _tagFor(1000);
         widget.onChanged(s);
       }
 
-      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        GestureDetector(
+      // จับหรือแตะได้ทั้งแถบ ตัวเลข และชื่อระดับ
+      return Listener(
+        onPointerDown: (_) => widget.guide?.value = 1,
+        onPointerUp: (_) => widget.guide?.value = 0,
+        onPointerCancel: (_) => widget.guide?.value = 0,
+        child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapUp: (d) {
             final s = (frac(d.localPosition.dx) * 10).round();
             if (!widget.quiet) ErFeedback.pain(s);
             _step = s;
             _animTo(s / 10.0);
+            _tagFor(1300);
             widget.onChanged(s);
           },
           onHorizontalDragStart: (d) => startDrag(d.localPosition.dx),
@@ -6133,124 +6758,309 @@ class _PainFaceSliderState extends State<_PainFaceSlider>
               moveDrag(d.localPosition.dx, d.delta.dx),
           onHorizontalDragEnd: (_) => endDrag(),
           onHorizontalDragCancel: endDrag,
-          child: SizedBox(
-            height: knob + 4.0,
-            child: Stack(clipBehavior: Clip.none, children: [
-              // แถบ + หน้าจาง: นิ่ง วาดครั้งเดียว
-              Positioned.fill(
-                child: RepaintBoundary(
-                  child: Stack(clipBehavior: Clip.none, children: [
-                    Positioned(
-                      left: 0.0,
-                      right: 0.0,
-                      top: (knob + 4.0 - trackH) / 2,
-                      height: trackH,
-                      child: const DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: Color(0xFFF1F2F4),
-                          borderRadius:
-                              BorderRadius.all(Radius.circular(100.0)),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SizedBox(
+              height: knob + 4.0,
+              child: Stack(clipBehavior: Clip.none, children: [
+                // แถบ + หน้าจาง: นิ่ง วาดครั้งเดียว
+                Positioned.fill(
+                  child: RepaintBoundary(
+                    child: Stack(clipBehavior: Clip.none, children: [
+                      Positioned(
+                        left: 0.0,
+                        right: 0.0,
+                        top: (knob + 4.0 - trackH) / 2,
+                        height: trackH,
+                        child: const DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Color(0xFFF1F2F4),
+                            borderRadius:
+                                BorderRadius.all(Radius.circular(100.0)),
+                          ),
+                        ),
+                      ),
+                      for (var k = 0; k <= 5; k++)
+                        Positioned(
+                          left: x0 + (x1 - x0) * k / 5 - face / 2,
+                          top: (knob + 4.0) / 2 - face / 2,
+                          width: face,
+                          height: face,
+                          child: CustomPaint(
+                              painter: _PainFacePainter(
+                                  k / 5,
+                                  const Color(0x00000000),
+                                  const Color(0xFFB4B8BE))),
+                        ),
+                    ]),
+                  ),
+                ),
+                // วงหน้า: ชั้นแยก ฟังแค่ตำแหน่ง/ทิศหัน
+                if (has)
+                  ValueListenableBuilder<double>(
+                    valueListenable: _pos,
+                    builder: (context, t, child) => Positioned(
+                      left: x0 + (x1 - x0) * t.clamp(-0.03, 1.03) - knob / 2,
+                      top: 2.0,
+                      width: knob,
+                      height: knob,
+                      child: child!,
+                    ),
+                    // ปรากฏครั้งแรก: โผล่จากเล็กแบบสปริง
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0.0, end: 1.0),
+                      duration: const Duration(milliseconds: 420),
+                      curve: Curves.easeOutBack,
+                      builder: (context, a, child) =>
+                          Transform.scale(scale: a, child: child),
+                      child: RepaintBoundary(
+                        child: AnimatedBuilder(
+                          animation: Listenable.merge([_pos, _turn, _land]),
+                          builder: (context, _) {
+                            final t = _pos.value.clamp(0.0, 1.0);
+                            final c = colorAt(t);
+                            final sq = _land.value;
+                            return Transform(
+                                alignment: Alignment.bottomCenter,
+                                transform: Matrix4.diagonal3Values(
+                                    1.0 + 0.12 * sq, 1.0 - 0.10 * sq, 1.0),
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: c,
+                                    boxShadow: [
+                                      BoxShadow(
+                                          color: c.withValues(alpha: 0.35),
+                                          blurRadius: 12.0,
+                                          offset: const Offset(0.0, 4.0)),
+                                    ],
+                                  ),
+                                  child: _PainFaceIdle(
+                                      t: t,
+                                      ink: Color.lerp(c, Colors.black, 0.55)!,
+                                      turn: _turn.value),
+                                ));
+                          },
                         ),
                       ),
                     ),
-                    for (var k = 0; k <= 5; k++)
-                      Positioned(
-                        left: x0 + (x1 - x0) * k / 5 - face / 2,
-                        top: (knob + 4.0) / 2 - face / 2,
-                        width: face,
-                        height: face,
-                        child: CustomPaint(
-                            painter: _PainFacePainter(
-                                k / 5,
-                                const Color(0x00000000),
-                                const Color(0xFFB4B8BE))),
-                      ),
-                  ]),
+                  ),
+                if (has)
+                  ValueListenableBuilder<double>(
+                    valueListenable: _pos,
+                    builder: (context, v, _) {
+                      final f = v.clamp(0.0, 1.0);
+                      return Positioned(
+                        left: x0 + (x1 - x0) * f - 40.0,
+                        width: 80.0,
+                        top: -44.0,
+                        height: 44.0,
+                        child: IgnorePointer(
+                          child: ValueListenableBuilder<bool>(
+                            valueListenable: _tag,
+                            // โผล่และหุบที่ปลายลูกศร เหมือนงอกจากวงหน้า
+                            builder: (_, on, c) => AnimatedOpacity(
+                              opacity: on ? 1.0 : 0.0,
+                              duration: const Duration(milliseconds: 120),
+                              child: AnimatedScale(
+                                scale: on ? 1.0 : 0.5,
+                                alignment: Alignment.bottomCenter,
+                                duration:
+                                    Duration(milliseconds: on ? 220 : 140),
+                                curve: on ? Curves.easeOutBack : Curves.easeIn,
+                                child: c,
+                              ),
+                            ),
+                            child: Center(
+                              child: CustomPaint(
+                                painter: _ScoreDropPainter(colorAt(f)),
+                                child: SizedBox(
+                                  width: 48.0,
+                                  height: 44.0,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(bottom: 8.0),
+                                    child: _RollNumber((f * 10).round(),
+                                        style: _pt(24.0,
+                                            color: Colors.white,
+                                            weight: FontWeight.w700)),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+              ]),
+            ),
+            SizedBox(height: widget.zones ? 6.0 : 4.0),
+            if (widget.zones)
+              _scaleText(x0, x1, has)
+            else
+              // ตัวเลข 0–10 ใต้แถบ (ตัวที่ใกล้วงที่สุดหนา)
+              SizedBox(
+                height: 18.0,
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _pos,
+                  builder: (context, t, _) {
+                    final on = has ? (t * 10).round() : -1;
+                    return Stack(children: [
+                      for (var i = 0; i <= 10; i++)
+                        Positioned(
+                          left: x0 + (x1 - x0) * i / 10 - 12.0,
+                          width: 24.0,
+                          child: Text('$i',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                  fontFamily: _fontFam,
+                                  fontFamilyFallback: _fontFb,
+                                  fontSize: (narrow ? 12.0 : 12.5) * _txtScale,
+                                  color: on == i ? _inkTitle : _ink3,
+                                  fontWeight: on == i
+                                      ? FontWeight.w700
+                                      : FontWeight.w500)),
+                        ),
+                    ]);
+                  },
                 ),
               ),
-              // วงหน้า: ชั้นแยก ฟังแค่ตำแหน่ง/ทิศหัน
-              if (has)
-                ValueListenableBuilder<double>(
-                  valueListenable: _pos,
-                  builder: (context, t, child) => Positioned(
-                    left: x0 + (x1 - x0) * t.clamp(-0.03, 1.03) - knob / 2,
-                    top: 2.0,
-                    width: knob,
-                    height: knob,
-                    child: child!,
-                  ),
-                  // ปรากฏครั้งแรก: โผล่จากเล็กแบบสปริง
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween(begin: 0.0, end: 1.0),
-                    duration: const Duration(milliseconds: 420),
-                    curve: Curves.easeOutBack,
-                    builder: (context, a, child) =>
-                        Transform.scale(scale: a, child: child),
-                    child: RepaintBoundary(
-                      child: AnimatedBuilder(
-                        animation: Listenable.merge([_pos, _turn, _land]),
-                        builder: (context, _) {
-                          final t = _pos.value.clamp(0.0, 1.0);
-                          final c = colorAt(t);
-                          final sq = _land.value;
-                          return Transform(
-                              alignment: Alignment.bottomCenter,
-                              transform: Matrix4.diagonal3Values(
-                                  1.0 + 0.12 * sq, 1.0 - 0.10 * sq, 1.0),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: c,
-                                  boxShadow: [
-                                    BoxShadow(
-                                        color: c.withValues(alpha: 0.35),
-                                        blurRadius: 12.0,
-                                        offset: const Offset(0.0, 4.0)),
-                                  ],
-                                ),
-                                child: _PainFaceIdle(
-                                    t: t,
-                                    ink: Color.lerp(c, Colors.black, 0.55)!,
-                                    turn: _turn.value),
-                              ));
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-            ]),
-          ),
+          ]),
         ),
-        const SizedBox(height: 4.0),
-        // ตัวเลข 0–10 ใต้แถบ (ตัวที่ใกล้วงที่สุดหนา)
-        SizedBox(
-          height: 18.0,
-          child: ValueListenableBuilder<double>(
-            valueListenable: _pos,
-            builder: (context, t, _) {
-              final on = has ? (t * 10).round() : -1;
-              return Stack(children: [
-                for (var i = 0; i <= 10; i++)
-                  Positioned(
-                    left: x0 + (x1 - x0) * i / 10 - 12.0,
-                    width: 24.0,
-                    child: Text('$i',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                            fontFamily: _fontFam,
-                            fontFamilyFallback: _fontFb,
-                            fontSize: (narrow ? 12.0 : 12.5) * _txtScale,
-                            color: on == i ? _inkTitle : _ink3,
-                            fontWeight:
-                                on == i ? FontWeight.w700 : FontWeight.w500)),
-                  ),
-              ]);
-            },
-          ),
-        ),
-      ]);
+      );
     });
   }
+}
+
+/// ภาพสาธิตใน tooltip วิธีใช้ของแถบความเจ็บปวด ([ErHowToButton]) · [t] = 0–1 หนึ่งรอบ
+/// จับที่ 0 → ลากไป 7 หยุด → ลากกลับมา 3 หยุด → ปล่อย → กลับที่เดิม · วาดด้วยหน้าและสีชุดเดียวกับแถบจริง
+double _painDemoEase(double t, double a, double b) =>
+    Curves.easeInOutSine.transform(((t - a) / (b - a)).clamp(0.0, 1.0));
+
+double _painDemoPath(double t) => t < 0.46
+    ? 0.7 * _painDemoEase(t, 0.14, 0.44)
+    : t < 0.80
+        ? 0.7 - 0.4 * _painDemoEase(t, 0.54, 0.76)
+        : 0.3 - 0.3 * _painDemoEase(t, 0.90, 1.0);
+
+Widget _painDemo(double t) {
+  const w = 216.0, h = 56.0, knob = 36.0, face = 17.0, cy = 25.0;
+  final v = _painDemoPath(t);
+  final c = _PainFaceSliderState.colorAt(v);
+  final a = _painDemoEase(t, 0.0, 0.08) * (1.0 - _painDemoEase(t, 0.84, 0.92));
+  double x(double f) => 6.0 + knob / 2 + (w - 12.0 - knob) * f;
+  return SizedBox(
+    width: w,
+    height: h,
+    child: Stack(clipBehavior: Clip.none, children: [
+      Positioned(
+        left: 6.0,
+        right: 6.0,
+        top: cy - 12.0,
+        height: 24.0,
+        child: const DecoratedBox(
+          decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.all(Radius.circular(100.0))),
+        ),
+      ),
+      for (var k = 0; k <= 5; k++)
+        Positioned(
+          left: x(k / 5) - face / 2,
+          top: cy - face / 2,
+          width: face,
+          height: face,
+          child: CustomPaint(
+              painter: _PainFacePainter(
+                  k / 5, const Color(0x00000000), const Color(0xFFB4B8BE))),
+        ),
+      Positioned(
+        left: x(v) - knob / 2,
+        top: cy - knob / 2,
+        width: knob,
+        height: knob,
+        child: DecoratedBox(
+          decoration: BoxDecoration(shape: BoxShape.circle, color: c),
+          child: CustomPaint(
+              painter: _PainFacePainter(v, const Color(0x00000000),
+                  Color.lerp(c, Colors.black, 0.55)!,
+                  sphere: true)),
+        ),
+      ),
+      Positioned(
+        left: x(v) + 3.0,
+        top: cy + 5.0,
+        child: Opacity(
+          opacity: a,
+          child: const Icon(Icons.touch_app_rounded,
+              size: 28.0,
+              color: _blue,
+              shadows: [Shadow(color: Colors.white, blurRadius: 4.0)]),
+        ),
+      ),
+    ]),
+  );
+}
+
+/// พื้นป้ายคะแนนเหนือวงหน้า สีเดียวกับหน้าอีโมจิ ลูกศรชี้ลง
+class _ScoreDropPainter extends CustomPainter {
+  const _ScoreDropPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const tail = 7.0;
+    final b = size.height - tail - 1.0, x = size.width / 2;
+    final path = Path.combine(
+        PathOperation.union,
+        Path()
+          ..addRRect(RRect.fromLTRBR(
+              0.0, 0.0, size.width, b, const Radius.circular(14.0))),
+        Path()
+          ..moveTo(x - 8.0, b - 1.0)
+          ..lineTo(x + 8.0, b - 1.0)
+          ..lineTo(x + 1.5, b + tail - 1.5)
+          ..quadraticBezierTo(x, b + tail, x - 1.5, b + tail - 1.5)
+          ..close());
+    canvas..drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_ScoreDropPainter old) => old.color != color;
+}
+
+/// ตัวเลขวิ่งแบบมิเตอร์: เลขเดิมเลื่อนออก เลขใหม่เลื่อนเข้า ขึ้นเมื่อเพิ่ม ลงเมื่อลด
+/// เลื่อนเร็วข้ามหลายขั้น = วิ่งผ่านเลขระหว่างทางไม่กระโดด
+class _RollNumber extends StatelessWidget {
+  const _RollNumber(this.value, {required this.style});
+  final int value;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(end: value.toDouble()),
+        duration: Duration(
+            milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 200),
+        curve: Curves.easeOutCubic,
+        builder: (_, v, __) => LayoutBuilder(builder: (_, box) {
+          final h = box.maxHeight, lo = v.floor(), f = v - lo;
+          Widget digit(int n, double dy, double a) => Positioned(
+                left: 0.0,
+                right: 0.0,
+                top: dy,
+                height: h,
+                child: Opacity(
+                    opacity: a.clamp(0.0, 1.0),
+                    child: Center(child: Text('$n', style: style))),
+              );
+          return ClipRect(
+            child: Stack(children: [
+              digit(lo, -f * h, 1.0 - f * 1.2),
+              if (f > 0.001) digit(lo + 1, (1.0 - f) * h, f * 1.2),
+            ]),
+          );
+        }),
+      );
 }
 
 /// หน้าอีโมจิ morph ต่อเนื่องตาม t (0 ไม่ปวด … 1 ปวดมากที่สุด)
@@ -6916,3 +7726,828 @@ class _VsAuraPainter extends CustomPainter {
 /// สร้างฟอร์มซ้อนสองชุด key ซ้ำ = จอแดง (ผู้ใช้ 2026-12-16 "ทำไมเป็นอยู่เรื่อยเลย")
 /// ระดับบนสุด (ไม่ใช่ฟิลด์ใน State) = hot reload ได้ · ตั้ง/คืนค่ารอบการเรียก _triAssessCards แบบ _qFlat
 bool _qNoKeys = false;
+
+/// รูม่านตาในหน้าคัดกรอง: banner ↔ แผงประเมิน เป็นของชิ้นเดียวกัน
+///
+/// ย่อ = ภาพหุ่นหันข้าง ไฟฉายส่องตา รูม่านตาหดหนึ่งครั้งตอนเลื่อนมาเห็น
+/// กาง = แผงขยายพร้อมหน้าหันมาตรง จังหวะเดียวตั้งแต่กด จบใน 350 ms (ผู้ใช้ 2026-12-25)
+/// ภาพระหว่างหันเป็นเฟรมที่เรนเดอร์จากฉาก [ErFace3D] ตัวเดียวกัน (assets/images/pupil/)
+/// หน้าตรงแล้วฉาก 3D ที่โหลดรอไว้หลังพื้น banner มารับต่อในท่าเดียวกัน
+class _PupilPanel extends StatefulWidget {
+  const _PupilPanel({
+    required this.open,
+    required this.onOpen,
+    required this.female,
+    required this.values,
+    required this.focus,
+    required this.sliderR,
+    required this.sliderL,
+    required this.link,
+    required this.reactR,
+    required this.reactL,
+    required this.text,
+    required this.number,
+  });
+
+  final bool open;
+  final ValueChanged<bool> onOpen;
+  final bool female;
+
+  /// 'R' 'L' = ขนาด (mm) · 'Rr' 'Lr' = ปฏิกิริยาต่อแสง
+  final Map<String, String> values;
+  final String? focus;
+  final Widget sliderR, sliderL, link, reactR, reactL;
+
+  /// สไตล์ข้อความ / ตัวเลขของหน้า (_t / _num)
+  final TextStyle Function(double size, {Color color, FontWeight weight}) text,
+      number;
+
+  @override
+  State<_PupilPanel> createState() => _PupilPanelState();
+}
+
+class _PupilPanelState extends State<_PupilPanel>
+    with TickerProviderStateMixin {
+  // กาง 0 → 1
+  late final AnimationController _c = AnimationController(
+      vsync: this,
+      value: widget.open ? 1.0 : 0.0,
+      duration: const Duration(milliseconds: 350),
+      reverseDuration: const Duration(milliseconds: 320))
+    ..addStatusListener((_) => _meet());
+  // ออกตัวทันทีที่กด แล้วนุ่มตอนจบ · ขาย่อใช้โค้งกลับด้าน (ออกตัวทันทีเหมือนกัน)
+  static const Curve _ease = Cubic(0.3, 0.0, 0.15, 1.0);
+  late final CurvedAnimation _t =
+      CurvedAnimation(parent: _c, curve: _ease, reverseCurve: _ease.flipped);
+  // ไฟฉายส่อง → รูม่านตาหด (เล่นครั้งเดียว)
+  late final AnimationController _light = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1300));
+  ScrollPosition? _pos;
+  Timer? _lightT;
+
+  // ฉาก 3D: _warm = มีฉาก (หลังพื้น banner) · _ready = โหลดครบ วาดหน้าตรงแล้ว
+  // _veil = พื้นทับฉากไว้ · _reveal = ถอดเฟรมภาพ เห็นฉากจริง
+  late bool _warm = widget.open;
+  bool _ready = false, _reveal = false, _veil = true, _loaded = false;
+  int _run = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final p = Scrollable.maybeOf(context)?.position;
+    if (p != _pos) {
+      _pos?.removeListener(_seen);
+      _pos = p?..addListener(_seen);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _seen());
+  }
+
+  @override
+  void didUpdateWidget(_PupilPanel old) {
+    super.didUpdateWidget(old);
+    if (old.open != widget.open) widget.open ? _expand() : _collapse();
+  }
+
+  // หน้ากำลังถูกถอดหรือย้าย (สลับเมนูย่อย): เลิกฟังการเลื่อนทันที ไม่ไปถามตำแหน่งของชิ้นที่ไม่อยู่บนจอแล้ว
+  bool _live = true;
+
+  @override
+  void deactivate() {
+    _live = false;
+    _pos?.removeListener(_seen);
+    _pos = null;
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _live = true;
+  }
+
+  @override
+  void dispose() {
+    _pos?.removeListener(_seen);
+    _lightT?.cancel();
+    _t.dispose();
+    _c.dispose();
+    _light.dispose();
+    super.dispose();
+  }
+
+  /// banner เลื่อนเข้ามาเห็นทั้งใบ = ไฟฉายส่องตาหนึ่งครั้ง
+  void _seen() {
+    if (!mounted || !_live || _lightT != null || _light.value > 0) return;
+    final b = context.findRenderObject();
+    if (b is! RenderBox || !b.attached || !b.hasSize) return;
+    final y = b.localToGlobal(Offset(0.0, b.size.height / 2)).dy;
+    if (y < 120.0 || y > MediaQuery.sizeOf(context).height - 90.0) return;
+    _loadTurn();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _light.value = 1.0;
+      setState(() => _warm = true);
+      return;
+    }
+    _lightT = Timer(const Duration(milliseconds: 380), () {
+      if (!mounted) return;
+      // โหลดหุ่นหลังไฟส่องจบ ไม่แย่งเครื่องตอนกำลังขยับ
+      _light.forward().whenComplete(() {
+        if (mounted && !_warm) setState(() => _warm = true);
+      });
+    });
+  }
+
+  /// เฟรมตอนหันหน้า: ถอดรหัสรอไว้ก่อนกด
+  void _loadTurn() {
+    if (_loaded) return;
+    _loaded = true;
+    for (var k = 1; k <= _turnN; k++) {
+      precacheImage(AssetImage(_turnImg(k)), context);
+    }
+  }
+
+  void _expand() {
+    ++_run;
+    _lightT?.cancel();
+    _light.animateTo(1.0, duration: const Duration(milliseconds: 200));
+    _loadTurn();
+    _scrollTo();
+    setState(() => _warm = true);
+    _c.forward();
+  }
+
+  /// หน้าตรงแล้วและฉากพร้อม: เปิดพื้นที่ทับฉาก รอฉากขึ้นจอจริง แล้วค่อยถอดเฟรมภาพ
+  Future<void> _meet() async {
+    if (!mounted || !widget.open || !_veil || !_ready || !_c.isCompleted) {
+      return;
+    }
+    final run = _run;
+    setState(() => _veil = false);
+    await Future<void>.delayed(const Duration(milliseconds: 160));
+    if (mounted && run == _run) setState(() => _reveal = true);
+  }
+
+  /// เฟรมหน้าตรงเหมือนฉากทุกอย่าง จึงสลับกลับแล้วหันพร้อมย่อได้ทันทีที่กด
+  void _collapse() {
+    ++_run;
+    setState(() {
+      _reveal = false;
+      _veil = true;
+    });
+    _c.reverse();
+  }
+
+  /// เลื่อนหน้าไปพร้อมการกาง ให้เห็นแผงครบถึงแถบปฏิกิริยาต่อแสง
+  void _scrollTo() {
+    final p = _pos;
+    final b = context.findRenderObject();
+    if (p == null || b is! RenderBox || !b.hasSize) return;
+    final view = p.context.storageContext.findRenderObject();
+    if (view is! RenderBox) return;
+    final top = b.localToGlobal(Offset.zero, ancestor: view).dy;
+    final bottom = top +
+        _earH +
+        _headH +
+        _openH(b.size.width - 2 * _pad) +
+        _footH +
+        _pad +
+        16.0;
+    final by = math.min(bottom - view.size.height, top - 12.0);
+    if (by <= 0.0) return;
+    p.animateTo(p.pixels + by, duration: _c.duration!, curve: _ease);
+  }
+
+  static const double _headH = 44.0, _footH = 92.0, _pad = 16.0;
+
+  /// ความสูงส่วนหูแฟ้ม (ป้าย) เหนือหัวข้อตอนกาง
+  static const double _earH = 40.0;
+  static bool _narrowAt(double w) => w < 2 * 236.0 + 48.0;
+  static double _openH(double w) => _narrowAt(w) ? 268.0 : 320.0;
+
+  // ---- ภาพหุ่นหันข้าง 1800 × 600 · ตาซ้ายของผู้ป่วยอยู่กลางภาพพอดี
+  static const double _ar = 3.0, _patchW = 140 / 1800, _patchH = 140 / 600;
+
+  /// กลางม่านตาในภาพ (สัดส่วน): ตาซ้าย (ใกล้) · ตาขวา (ไกล)
+  Offset _eyeAt(int row) => widget.female
+      ? (row == 0 ? const Offset(0.4833, 0.5033) : const Offset(0.3206, 0.4750))
+      : (row == 0
+          ? const Offset(0.4833, 0.5150)
+          : const Offset(0.3200, 0.4800));
+
+  String get _sex => widget.female ? 'f' : 'm';
+  String get _img => 'assets/images/pupil/side_$_sex';
+
+  // ---- เฟรมตอนหัน 990 × 450 · k = 1–15 (0 = ภาพหันข้าง)
+  // ความสูงที่กล้องเห็น (เมตร): หันข้าง 0.084 → หน้าตรงตามสัดส่วนช่อง · เฟรมเผื่อขอบไว้ถึง 1.45 เท่า
+  static const int _turnN = 15;
+  static const double _sideM = 0.084, _frontM = 0.1233, _turnAr = 990 / 450;
+  static const Offset _nearM = Offset(0.0329, 0.0040);
+  String _turnImg(int k) =>
+      'assets/images/pupil/turn_$_sex${'$k'.padLeft(2, '0')}.webp';
+  static double _span(double end, double e) =>
+      _sideM * math.pow(end / _sideM, e).toDouble();
+
+  /// ม่านตาหนึ่งข้างจากแผ่นรวม 9 ช่อง (0 = ยังไม่ประเมิน · 1–8 = มม.)
+  Widget _iris(int row, int col, double w, double h, double opacity) {
+    final c = _eyeAt(row);
+    final pw = _patchW * w, ph = _patchH * h;
+    return Positioned(
+      left: c.dx * w - pw / 2,
+      top: c.dy * h - ph / 2,
+      width: pw,
+      height: ph,
+      child: ClipRect(
+        child: OverflowBox(
+          alignment: Alignment(-1.0 + 2.0 * col / 8, row == 0 ? -1.0 : 1.0),
+          minWidth: pw * 9,
+          maxWidth: pw * 9,
+          minHeight: ph * 2,
+          maxHeight: ph * 2,
+          child: Image.asset('${_img}_eyes.webp',
+              fit: BoxFit.fill,
+              gaplessPlayback: true,
+              filterQuality: FilterQuality.medium,
+              opacity: AlwaysStoppedAnimation(opacity)),
+        ),
+      ),
+    );
+  }
+
+  /// หน้าหุ่นเฟรมที่ [k] (1–[_turnN]) สูง [h] · รูม่านตาวาดทับตามค่าที่บันทึก
+  Widget _turn(int k, double h, double e) {
+    double? mm(String s) => double.tryParse(widget.values[s] ?? '');
+    return SizedBox(
+      width: h * _turnAr,
+      height: h,
+      child: CustomPaint(
+        foregroundPainter: _PupilDots(
+            row: (widget.female ? _turnF : _turnM)[k - 1],
+            mmR: mm('R'),
+            mmL: mm('L'),
+            e: e),
+        child: Image.asset(_turnImg(k),
+            fit: BoxFit.fill,
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.medium),
+      ),
+    );
+  }
+
+  /// ภาพหันข้าง (ย่ออยู่) สูง [h]
+  Widget _face(double h) {
+    final w = h * _ar;
+    final lit = const Interval(0.0, 0.34, curve: Curves.easeOut)
+        .transform(_light.value);
+    // รูม่านตาหดหลังไฟมาถึงเล็กน้อย เหมือนตาจริง
+    final react = const Interval(0.22, 0.86, curve: Curves.easeInOutCubic)
+        .transform(_light.value);
+    Iterable<Widget> eye(int row, String side) sync* {
+      final v = double.tryParse(widget.values[side] ?? '');
+      final mm = (v ?? 6.0 - 3.0 * react).clamp(1.0, 8.0);
+      final lo = mm.floor(), f = mm - lo;
+      yield _iris(row, lo, w, h, 1.0);
+      if (f > 0.02) yield _iris(row, lo + 1, w, h, f);
+    }
+
+    return SizedBox(
+      width: w,
+      height: h,
+      child: Stack(children: [
+        Positioned.fill(
+            child: Image.asset('${_img}_dim.webp',
+                fit: BoxFit.fill, gaplessPlayback: true)),
+        if (lit > 0.0)
+          Positioned.fill(
+              child: Image.asset('$_img.webp',
+                  fit: BoxFit.fill,
+                  gaplessPlayback: true,
+                  opacity: AlwaysStoppedAnimation(lit))),
+        ...eye(1, 'R'),
+        ...eye(0, 'L'),
+        // ประกายไฟฉายบนตา (หุ่นหญิงมีมาในภาพแล้ว · หุ่นชายจุดนั้นอยู่ใต้เปลือกตา)
+        if (!widget.female && lit > 0.0)
+          Positioned(
+            left: (0.4852 - 0.0027) * w,
+            top: 0.4856 * h - 0.0027 * w,
+            width: 0.0054 * w,
+            height: 0.0054 * w,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.95 * lit),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+
+  /// ปุ่มเปิดแบบประเมิน มุมขวาบน (ที่เดียวกับปุ่มย่อตอนกาง) · แตะทั้ง banner ก็เปิด
+  Widget _openBtn() {
+    final done = widget.values.isNotEmpty;
+    return _Press(
+      radius: 100.0,
+      child: Container(
+        height: 40.0,
+        padding: const EdgeInsets.symmetric(horizontal: 18.0),
+        decoration: BoxDecoration(
+          color: _panel,
+          borderRadius: BorderRadius.circular(100.0),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(done ? 'แก้ไขค่า' : 'เปิดแบบประเมิน',
+              style: widget.text(13.0, color: _blue, weight: FontWeight.w700)),
+        ]),
+      ),
+    );
+  }
+
+  Widget _words(bool narrow) {
+    String? mm(String s) =>
+        widget.values[s] == null ? null : '${widget.values[s]} mm';
+    final done = widget.values.isNotEmpty;
+    final off = widget.values['R'] != null &&
+        widget.values['L'] != null &&
+        (double.parse(widget.values['R']!) - double.parse(widget.values['L']!))
+                .abs() >=
+            1;
+    Widget side(String name, String s) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(name,
+                  style:
+                      widget.text(12.0, color: _ink2, weight: FontWeight.w600)),
+              Text(mm(s) ?? '–',
+                  style: widget.number(20.0,
+                      color: off ? _red : _inkTitle, weight: FontWeight.w700)),
+              Text(widget.values['${s}r'] ?? 'ยังไม่ระบุปฏิกิริยา',
+                  style: widget.text(12.0,
+                      color: widget.values['${s}r'] == null ? _ink3 : _ink2,
+                      weight: FontWeight.w600)),
+            ]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (done)
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            side('รูม่านตาขวา', 'R'),
+            const SizedBox(width: 28.0),
+            side('รูม่านตาซ้าย', 'L'),
+          ])
+        else ...[
+          Text('เริ่มประเมินรูม่านตา',
+              style: widget.text(narrow ? 18.0 : 22.0,
+                  color: _inkTitle, weight: FontWeight.w700)),
+          const SizedBox(height: 2.0),
+          Text('ขนาดและปฏิกิริยาต่อแสงของตาทั้งสองข้าง',
+              maxLines: 2,
+              style: widget.text(13.0, color: _ink2, weight: FontWeight.w500)),
+        ],
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, box) {
+      // กางแล้ว = การ์ดของตัวเอง เนื้อในเว้นขอบ [_pad] · ย่อ = banner เต็มกว้าง
+      final wOpen = box.maxWidth - 2 * _pad;
+      final narrow = _narrowAt(wOpen);
+      const shutH = 140.0;
+      final openH = _openH(wOpen);
+      // หัวแฟ้มแบบการ์ด GCS (ผู้ใช้ 2026-12-25): ป้ายอยู่ในหู · ยังไม่ประเมิน = หากมี (ไม่บังคับ)
+      final done = widget.values.isNotEmpty;
+      final label = done ? 'ประเมินแล้ว' : 'หากมี';
+      final tagStyle = widget.text(14.0,
+          color: done ? _inkTitle : Colors.white, weight: FontWeight.w700);
+      final tagW = (TextPainter(
+                  text: TextSpan(text: label, style: tagStyle),
+                  textDirection: TextDirection.ltr,
+                  textScaler: MediaQuery.textScalerOf(context),
+                  maxLines: 1)
+                ..layout())
+              .width +
+          28.0;
+      final tab = 18.0 + tagW + 14.0;
+      return AnimatedBuilder(
+        animation: Listenable.merge([_c, _light]),
+        builder: (context, _) {
+          final t = _t.value;
+          double mix(double a, double b) => a + (b - a) * t;
+          final pad = _pad * t, w = box.maxWidth - 2 * pad;
+          // ฉาก 3D อยู่กับที่บนจอตลอดการกาง (ขอบเว้นเข้ามาเท่าไร เลื่อนกลับเท่านั้น)
+          final faceR = Rect.fromLTRB(
+              72.0 + _pad - pad, 10.0, wOpen - 72.0 + _pad - pad, openH - 10.0);
+          // ภาพ: banner = เห็นหน้าข้างครบถึงใบหู ชิดขวา ปุ่มเปิดทับได้ · กาง = ตาอยู่กลางช่อง สูงเท่าฉาก 3D พอดี
+          const shutFace = 142.0;
+          final viewH = mix(shutFace, faceR.height);
+          final eyeX = mix(w - (narrow ? 92.0 : 176.0), faceR.center.dx);
+          final eyeY = mix(80.0, faceR.center.dy);
+          // หันหน้า: เฟรมใกล้สุด แล้วขยาย/เลื่อนชดเชยให้ต่อเนื่องกว่าจำนวนเฟรม
+          final k = (t * _turnN).round(), ek = k / _turnN;
+          final endM = math.max(
+              2 * (narrow ? 0.08 : 0.12) * faceR.height / faceR.width, 0.07);
+          final ppm = viewH / _span(endM, t);
+          final faceH = ppm * _span(_frontM, ek) * (1.0 + 0.45 * ek);
+          final faceW = faceH * (k == 0 ? _ar : _turnAr);
+          final yaw = 42.0 * math.pi / 180.0 * (1.0 - t);
+          final dx = _nearM.dx * (t - ek) * math.cos(yaw) * ppm,
+              dy = -_nearM.dy * (t - ek) * ppm;
+          final clip = Rect.lerp(Rect.fromLTWH(0.0, 0.0, w, shutH), faceR, t)!;
+          final wordsOn = (1.0 - _c.value * 3.2).clamp(0.0, 1.0);
+          final toolsOn = ((_c.value - 0.62) / 0.38).clamp(0.0, 1.0);
+          final ground = LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [
+              Color.lerp(const Color(0xFFE9F0FC), const Color(0xFFF7F8F9), t)!,
+              Color.lerp(const Color(0xFFC9DBF7), const Color(0xFFF7F8F9), t)!,
+            ],
+          );
+          // ย่อ = ภาพเต็มรูปแฟ้ม · กาง = หูกับไหล่ยุบ เหลือช่องสี่เหลี่ยมในการ์ดแฟ้ม
+          final scene = ClipPath(
+            clipper: _PupilFolderClip(tab, t),
+            child: Container(
+              height: mix(shutH, openH),
+              decoration: BoxDecoration(gradient: ground),
+              child: Stack(clipBehavior: Clip.none, children: [
+                if (_warm)
+                  Positioned.fromRect(
+                    rect: faceR,
+                    child: ClipRRect(
+                      clipper: _PupilSceneClip(
+                          _veil ? mix(shutH, openH) - 12.0 : double.infinity),
+                      child: ErFace3D(
+                        key: const ValueKey('face3d-front'),
+                        mmR: double.tryParse(widget.values['R'] ?? ''),
+                        mmL: double.tryParse(widget.values['L'] ?? ''),
+                        female: widget.female,
+                        span: narrow ? 0.08 : 0.12,
+                        focus: widget.focus,
+                        intro: false,
+                        onShown: () {
+                          _ready = true;
+                          _meet();
+                        },
+                      ),
+                    ),
+                  ),
+                if (_warm && _veil)
+                  Positioned.fill(
+                      child: DecoratedBox(
+                          decoration: BoxDecoration(gradient: ground))),
+                Positioned.fromRect(
+                  rect: clip,
+                  child: IgnorePointer(
+                    child: AnimatedOpacity(
+                      opacity: _reveal ? 0.0 : 1.0,
+                      duration: Duration(milliseconds: _reveal ? 0 : 90),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(mix(16.0, 10.0)),
+                        child: Stack(clipBehavior: Clip.none, children: [
+                          Positioned(
+                            left: eyeX + dx - clip.left - faceW / 2,
+                            top: eyeY + dy - clip.top - faceH / 2,
+                            child: k == 0 ? _face(faceH) : _turn(k, faceH, t),
+                          ),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+                if (wordsOn > 0.0)
+                  Positioned(
+                    left: narrow ? 16.0 : 24.0,
+                    top: 48.0,
+                    height: shutH - 48.0,
+                    width: narrow ? w - 16.0 - 150.0 : w - 24.0 - 370.0,
+                    child: Opacity(opacity: wordsOn, child: _words(narrow)),
+                  ),
+                if (wordsOn > 0.0)
+                  Positioned(
+                    right: 16.0,
+                    top: _QFolderTabClip.notch + 14.0,
+                    child: Opacity(opacity: wordsOn, child: _openBtn()),
+                  ),
+                if (_c.value > 0.0) ...[
+                  for (final (left, s) in [
+                    (8.0, widget.sliderR),
+                    (w - 72.0, widget.sliderL)
+                  ])
+                    Positioned(
+                      left: left,
+                      top: 10.0,
+                      width: 64.0,
+                      height: openH - 20.0,
+                      child: Opacity(opacity: toolsOn, child: s),
+                    ),
+                  Positioned(
+                    left: 72.0,
+                    right: 72.0,
+                    top: openH - 50.0,
+                    height: 40.0,
+                    child: Opacity(
+                        opacity: toolsOn, child: Center(child: widget.link)),
+                  ),
+                ],
+              ]),
+            ),
+          );
+          return Stack(children: [
+            if (_c.value > 0.0)
+              Positioned.fill(
+                child: Opacity(
+                  opacity: t,
+                  child: CustomPaint(
+                    foregroundPainter: _QFolderTabEdge(tab),
+                    child: ClipPath(
+                      clipper: _QFolderTabClip(tab),
+                      child: const Column(children: [
+                        SizedBox(
+                          height: 100.0,
+                          width: double.infinity,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [Color(0xFFEEF1F5), _panel]),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                            child: SizedBox(
+                                width: double.infinity,
+                                child: ColoredBox(color: _panel))),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(pad, _earH * t, pad, pad),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_c.value > 0.0)
+                    ClipRect(
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        heightFactor: t,
+                        child: Opacity(
+                          opacity: toolsOn,
+                          child: SizedBox(
+                            height: _headH,
+                            child: Row(children: [
+                              Expanded(
+                                child: Text('รูม่านตา (Pupils)',
+                                    style: widget.text(21.0,
+                                        color: _inkTitle,
+                                        weight: FontWeight.w600)),
+                              ),
+                              _Press(
+                                radius: 100.0,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    widget.onOpen(false);
+                                  },
+                                  child: SizedBox(
+                                    height: 44.0,
+                                    child: Row(children: [
+                                      const SizedBox(width: 12.0),
+                                      Text('ย่อ',
+                                          style: widget.text(13.0,
+                                              color: _blue,
+                                              weight: FontWeight.w600)),
+                                      Icon(Icons.keyboard_arrow_up_rounded,
+                                          size: 20.0, color: _blue),
+                                    ]),
+                                  ),
+                                ),
+                              ),
+                            ]),
+                          ),
+                        ),
+                      ),
+                    ),
+                  // ทั้ง banner กดได้ ไม่ต้องเล็งปุ่ม
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.open
+                        ? null
+                        : () {
+                            HapticFeedback.mediumImpact();
+                            widget.onOpen(true);
+                          },
+                    child: scene,
+                  ),
+                  if (_c.value > 0.0)
+                    ClipRect(
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        heightFactor: t,
+                        child: Opacity(
+                          opacity: toolsOn,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const SizedBox(height: 10.0),
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                    bottom: 4.0, left: 2.0),
+                                child: Text('ปฏิกิริยาต่อแสง',
+                                    style: widget.text(11.5,
+                                        color: _ink3, weight: FontWeight.w600)),
+                              ),
+                              Row(children: [
+                                Expanded(child: widget.reactR),
+                                const SizedBox(width: 8.0),
+                                Expanded(child: widget.reactL),
+                              ]),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Positioned(
+              left: 18.0,
+              top: 12.0,
+              child: Container(
+                height: 28.0,
+                width: tagW,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: done ? _panel : _blue,
+                  borderRadius: BorderRadius.circular(100.0),
+                  border: Border.all(color: done ? _ink3 : _blue, width: 1.0),
+                ),
+                child: Text(label, maxLines: 1, style: tagStyle),
+              ),
+            ),
+          ]);
+        },
+      );
+    });
+  }
+}
+
+/// รูปของภาพในแผงรูม่านตา: [t] 0 = รูปแฟ้มเต็มใบ · 1 = ช่องสี่เหลี่ยมมุมมน (หูกับไหล่ยุบลงพร้อมกัน)
+class _PupilFolderClip extends CustomClipper<Path> {
+  const _PupilFolderClip(this.tab, this.t);
+  final double tab, t;
+
+  @override
+  Path getClip(Size size) {
+    if (t <= 0.0) return _qFolderPath(size, tab);
+    final n = _QFolderTabClip.notch * (1.0 - t), r = 22.0 - 10.0 * t;
+    const c = 18.0;
+    final w = size.width, h = size.height;
+    return Path()
+      ..moveTo(0.0, r)
+      ..quadraticBezierTo(0.0, 0.0, r, 0.0)
+      ..lineTo(tab - c, 0.0)
+      ..cubicTo(tab - c * 0.25, 0.0, tab - c * 0.15, n, tab + c * 0.6, n)
+      ..lineTo(w - r, n)
+      ..quadraticBezierTo(w, n, w, n + r)
+      ..lineTo(w, h - r)
+      ..quadraticBezierTo(w, h, w - r, h)
+      ..lineTo(r, h)
+      ..quadraticBezierTo(0.0, h, 0.0, h - r)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(_PupilFolderClip old) => old.tab != tab || old.t != t;
+}
+
+/// เส้นขอบของหูดัชนี: เส้นล่างเต็มการ์ด วิ่งขึ้นโอบข้อที่เปิดอยู่ ([at] เลื่อนได้ระหว่างข้อ)
+/// หูเริ่มแนวเดียวกับตัวเลือก ([side]) โคนบานออก
+class _NeuroTabPainter extends CustomPainter {
+  const _NeuroTabPainter(this.at, this.n);
+  final double at;
+  final int n;
+  static const double inset = 8.0, side = 24.0, _r = 14.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = (size.width - 2 * side) / n, h = size.height - 0.5;
+    final a = side + at * w, b = a + w;
+    canvas.clipRect(Offset.zero & size);
+    canvas.drawPath(
+        Path()
+          ..moveTo(0.0, h)
+          ..lineTo(a - _r, h)
+          ..quadraticBezierTo(a, h, a, h - _r)
+          ..lineTo(a, inset + _r)
+          ..quadraticBezierTo(a, inset, a + _r, inset)
+          ..lineTo(b - _r, inset)
+          ..quadraticBezierTo(b, inset, b, inset + _r)
+          ..lineTo(b, h - _r)
+          ..quadraticBezierTo(b, h, b + _r, h)
+          ..lineTo(size.width, h),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0
+          ..color = const Color(0xFFC3CBD8));
+  }
+
+  @override
+  bool shouldRepaint(_NeuroTabPainter old) => old.at != at;
+}
+
+/// ช่องของฉาก 3D ในแผงรูม่านตา · ตอนยังทับไว้ ตัดให้จบก่อนขอบล่างของ banner
+/// ฉากจะได้ไม่แลบเป็นเส้นบาง ๆ ใต้ขอบ
+class _PupilSceneClip extends CustomClipper<RRect> {
+  const _PupilSceneClip(this.maxH);
+  final double maxH;
+
+  @override
+  RRect getClip(Size size) => RRect.fromRectAndRadius(
+      Rect.fromLTWH(0.0, 0.0, size.width, math.min(size.height, maxH)),
+      const Radius.circular(10.0));
+
+  @override
+  bool shouldReclip(_PupilSceneClip old) => old.maxH != maxH;
+}
+
+/// ตำแหน่งตาในเฟรมหันหน้า 1–15 (วัดจากฉากตอนเรนเดอร์ ต่อเฟรม: ตาขวาแล้วตาซ้าย)
+/// ข้างละ 6 ค่า: กลางลูกตา x y · ระยะไปผิวตาด้านที่มอง x y · รัศมีแนวนอน/ตั้ง (หน่วยความสูงภาพ)
+List<List<double>> _turnRows(String s) => [
+      for (final l in s.trim().split('\n'))
+        [for (final v in l.trim().split(' ')) double.parse(v)]
+    ];
+final List<List<double>> _turnM = _turnRows('''
+.2892 .4790 -.0323 -.0012 .1036 .1225 .5088 .4977 -.0261 -.0004 .1399 .1494
+.2958 .4801 -.0298 -.0011 .1020 .1184 .5174 .4955 -.0226 -.0004 .1352 .1422
+.3032 .4809 -.0274 -.0010 .1005 .1143 .5257 .4933 -.0194 -.0005 .1304 .1353
+.3113 .4815 -.0251 -.0009 .0988 .1104 .5336 .4912 -.0163 -.0005 .1254 .1288
+.3200 .4818 -.0228 -.0009 .0970 .1066 .5411 .4893 -.0135 -.0006 .1204 .1224
+.3291 .4818 -.0205 -.0009 .0950 .1028 .5481 .4874 -.0109 -.0007 .1154 .1164
+.3386 .4817 -.0183 -.0009 .0930 .0992 .5545 .4856 -.0085 -.0007 .1103 .1105
+.3483 .4815 -.0162 -.0009 .0908 .0956 .5603 .4841 -.0063 -.0008 .1053 .1050
+.3582 .4811 -.0142 -.0009 .0885 .0921 .5655 .4826 -.0043 -.0009 .1003 .0997
+.3682 .4806 -.0122 -.0009 .0861 .0886 .5701 .4814 -.0026 -.0009 .0954 .0946
+.3781 .4800 -.0103 -.0009 .0835 .0853 .5741 .4803 -.0010 -.0009 .0906 .0897
+.3880 .4794 -.0085 -.0009 .0809 .0820 .5774 .4794 .0004 -.0010 .0859 .0851
+.3977 .4788 -.0068 -.0010 .0782 .0788 .5801 .4786 .0017 -.0010 .0813 .0807
+.4071 .4782 -.0052 -.0010 .0754 .0756 .5822 .4780 .0028 -.0010 .0768 .0765
+.4163 .4776 -.0037 -.0010 .0725 .0725 .5837 .4776 .0037 -.0010 .0725 .0725
+''');
+final List<List<double>> _turnF = _turnRows('''
+.2898 .4790 -.0322 -.0012 .1035 .1225 .5087 .4977 -.0261 -.0004 .1399 .1494
+.2964 .4801 -.0298 -.0011 .1020 .1183 .5173 .4955 -.0226 -.0004 .1352 .1422
+.3038 .4809 -.0274 -.0010 .1004 .1143 .5256 .4934 -.0194 -.0005 .1304 .1354
+.3118 .4814 -.0250 -.0009 .0987 .1103 .5335 .4913 -.0163 -.0005 .1254 .1288
+.3204 .4817 -.0227 -.0009 .0969 .1065 .5410 .4893 -.0135 -.0006 .1204 .1224
+.3295 .4818 -.0205 -.0009 .0950 .1028 .5480 .4874 -.0109 -.0007 .1154 .1164
+.3389 .4817 -.0183 -.0009 .0929 .0991 .5544 .4856 -.0085 -.0007 .1104 .1106
+.3486 .4814 -.0162 -.0009 .0908 .0955 .5602 .4841 -.0063 -.0008 .1053 .1050
+.3584 .4811 -.0141 -.0009 .0885 .0920 .5655 .4826 -.0043 -.0009 .1004 .0997
+.3684 .4806 -.0122 -.0009 .0860 .0886 .5701 .4814 -.0026 -.0009 .0954 .0946
+.3783 .4800 -.0103 -.0009 .0835 .0852 .5740 .4803 -.0010 -.0009 .0906 .0897
+.3881 .4794 -.0085 -.0009 .0809 .0819 .5774 .4794 .0004 -.0010 .0859 .0851
+.3978 .4788 -.0068 -.0010 .0782 .0787 .5801 .4786 .0017 -.0010 .0813 .0807
+.4072 .4782 -.0052 -.0010 .0754 .0756 .5822 .4780 .0028 -.0010 .0769 .0765
+.4163 .4776 -.0037 -.0010 .0725 .0725 .5837 .4776 .0037 -.0010 .0726 .0726
+''');
+
+/// รูม่านตาบนเฟรมหันหน้า: วงรีตามมุมที่ตาหัน ขนาดตามมิลลิเมตร (สูตรเดียวกับ shader ของ [ErFace3D])
+class _PupilDots extends CustomPainter {
+  _PupilDots(
+      {required this.row,
+      required this.mmR,
+      required this.mmL,
+      required this.e});
+  final List<double> row;
+  final double? mmR, mmL;
+
+  /// 0 = หันข้าง · 1 = หน้าตรง (ยังไม่มีค่า = ค่อย ๆ จางเป็นสีเดียวกับฉาก)
+  final double e;
+
+  @override
+  void paint(Canvas canvas, Size s) {
+    for (final (o, mm) in [(0, mmR), (6, mmL)]) {
+      final a = math.acos(0.84) * (mm ?? 3.0) / 11.0;
+      final c = Offset((row[o] + row[o + 2] * math.cos(a)) * s.width,
+          (row[o + 1] + row[o + 3] * math.cos(a)) * s.height);
+      canvas.drawOval(
+          Rect.fromCenter(
+              center: c,
+              width: 2 * row[o + 4] * math.sin(a) * s.height,
+              height: 2 * row[o + 5] * math.sin(a) * s.height),
+          Paint()
+            ..color = Color.lerp(const Color(0xFF080504),
+                const Color(0xFF594538), mm == null ? e : 0.0)!);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PupilDots o) =>
+      o.row != row || o.mmR != mmR || o.mmL != mmL || o.e != e;
+}

@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'er_ai.dart' show ErAi, ErAiPart;
 import 'er_speech_input.dart';
 
-export 'er_speech_input.dart' show ErSpeechInput, ErSpeechState, erMicLevel;
+export 'er_speech_input.dart'
+    show ErSpeechInput, ErSpeechState, ErPauseDetector, erMicLevel;
+export 'er_voice_edit.dart' show ErVoiceEdit;
 
 /// Shared voice editor. Speech never maps fields or invokes AI extraction.
 class ErSpeechDialog extends StatefulWidget {

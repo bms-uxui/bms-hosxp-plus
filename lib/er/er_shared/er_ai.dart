@@ -429,6 +429,9 @@ class ErAi {
         .replaceAll(
             RegExp(r'[\u3000-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uFF00-\uFFEF]'),
             '')
+        // คำขึ้นต้นที่พยาบาลใช้ทุกครั้ง โมเดลฟังเพี้ยนเป็น "พูดป่วยแจ้งว่า"
+        .replaceAll(
+            RegExp('(?:พูด|ผู้|ผุ้)\\s?(?:ป่วย|ปวย)\\s?แจ้ง'), 'ผู้ป่วยแจ้ง')
         .replaceAll(RegExp(r'[ \t]{2,}'), ' ')
         .trim();
   }

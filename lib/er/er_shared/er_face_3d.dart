@@ -16,6 +16,12 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import 'er_web_frame.dart';
 
+// ใบประเมิน GCS พลิกหน้าได้ (ใช้คู่กันในการ์ดประเมินระบบประสาท)
+export 'er_gcs_paper.dart';
+export 'er_gcs_quick.dart' show ErGcsQuick;
+export 'er_how_to.dart' show ErHowToButton;
+export 'er_text_diff.dart' show ErTextDiff;
+
 class ErFace3D extends StatefulWidget {
   const ErFace3D({
     super.key,
@@ -24,6 +30,8 @@ class ErFace3D extends StatefulWidget {
     this.female = false,
     this.span = 0.15,
     this.focus,
+    this.intro = true,
+    this.onShown,
   });
 
   /// ขนาดรูม่านตา (มม.) ขวา/ซ้ายของผู้ป่วย · null = ยังไม่ประเมิน (แสดง 3 มม. จาง ๆ)
@@ -36,6 +44,12 @@ class ErFace3D extends StatefulWidget {
 
   /// เน้นตาข้างเดียว ('R' / 'L' ของผู้ป่วย) กล้องซูมเข้าหาลูกตานั้น · null = มุมปกติ
   final String? focus;
+
+  /// false = ขึ้นหน้าตรงทันที ไม่มีกล้องเลื่อนเข้าตอนเปิด (banner รูม่านตาเล่นท่าหันหน้าเองแล้ว)
+  final bool intro;
+
+  /// ใช้กับ [intro] = false: หุ่นและผิวโหลดครบ วาดเฟรมแรกแล้ว
+  final VoidCallback? onShown;
 
   @override
   State<ErFace3D> createState() => _ErFace3DState();
@@ -104,16 +118,25 @@ class _ErFace3DState extends State<ErFace3D> {
     super.dispose();
   }
 
+  void _onMsg(String m) {
+    if (mounted && m == 'shown') widget.onShown?.call();
+  }
+
+  String get _page => widget.intro
+      ? _html
+      : _html.replaceFirst('const INTRO = true;', 'const INTRO = false;');
+
   Future<void> _boot() async {
     if (kIsWeb) {
       setState(() => _frame = ErWebFrame(
-            html: _html,
+            html: _page,
             channel: 'ErFace',
             routes: [
               for (final e in _files.entries)
                 ('^${RegExp.escape(e.key)}\$', e.value[0], e.value[1]),
             ],
-            onMessage: (_) {
+            onMessage: (m) {
+              if (m == 'shown') return _onMsg(m);
               _ready = true;
               _push();
             },
@@ -126,7 +149,7 @@ class _ErFace3DState extends State<ErFace3D> {
         req.response.headers.contentType = ContentType.html;
         // ไม่ให้ WebView เก็บ cache หน้า (แก้ HTML แล้วเห็นผลทันที)
         req.response.headers.set('cache-control', 'no-store');
-        req.response.write(_html);
+        req.response.write(_page);
         await req.response.close();
         return;
       }
@@ -149,6 +172,8 @@ class _ErFace3DState extends State<ErFace3D> {
     final controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(const Color(0x00000000))
+      ..addJavaScriptChannel('ErFace',
+          onMessageReceived: (m) => _onMsg(m.message))
       ..setNavigationDelegate(NavigationDelegate(onPageFinished: (_) {
         _ready = true;
         _push();
@@ -207,7 +232,15 @@ scene.add(key, fill, rim, lightAt);
 // ม่านตาราว 11 มม. → มุมขอบม่านตาบนลูกตา (cos = 0.84) · รูม่านตาย่อตามสัดส่วน
 const IRIS_A = Math.acos(0.84);
 const want = { key: 'm', r: null, l: null, span: 0.15, focus: null };
-let introDone = false;
+const INTRO = true;
+let introDone = !INTRO, firstDone = INTRO;
+// ไม่มีกล้องเลื่อนเข้า: บอกแอปเมื่อหุ่นและผิวครบ เฟรมแรกขึ้นแล้ว
+if (!INTRO) THREE.DefaultLoadingManager.onLoad = function () {
+  draw();
+  requestAnimationFrame(function () {
+    if (window.ErFace) window.ErFace.postMessage('shown');
+  });
+};
 const loaded = {};
 let cur = null;
 
@@ -388,6 +421,14 @@ function apply() {
       step();
       return;
     }
+    if (!firstDone) {
+      firstDone = true;
+      lookNow.copy(look);
+      cam.position.copy(end);
+      cam.lookAt(look);
+      draw();
+      return;
+    }
     camGo(look, end);
     } catch (e) {}
   });
@@ -436,7 +477,8 @@ size(); addEventListener('resize', size);
 document.addEventListener('visibilitychange', function () { if (!document.hidden) draw(); });
 addEventListener('pageshow', draw);
 renderer.domElement.addEventListener('webglcontextrestored', function () { draw(); });
-apply();
+// ไม่มีกล้องเลื่อนเข้า = รอแอปบอกเพศก่อน ไม่โหลดหุ่นผิดตัว
+if (INTRO) apply();
 if (window.ErFace) window.ErFace.postMessage('ready');
 </script>
 </body>

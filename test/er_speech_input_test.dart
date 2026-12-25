@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:h_o_sx_p_plus_v5/er/er_shared/er_ai.dart';
 import 'package:h_o_sx_p_plus_v5/er/er_shared/er_speech_input.dart';
 import 'package:h_o_sx_p_plus_v5/er/er_shared/er_speech_dialog.dart';
 
@@ -19,6 +20,8 @@ class Capture implements ErAudioCapture {
   @override
   Future<Uint8List> stop() async => bytes;
   @override
+  Uint8List cut() => bytes;
+  @override
   Future<void> dispose() async {
     disposed = true;
   }
@@ -30,6 +33,19 @@ void main() {
     expect(String.fromCharCodes(wav.take(4)), 'RIFF');
     expect(ByteData.sublistView(wav).getUint32(24, Endian.little), 16000);
     expect(wav.sublist(44), [1, 2, 3, 4]);
+  });
+  test('a segment is transcribed while the microphone keeps listening',
+      () async {
+    var n = 0;
+    final input = ErSpeechInput(
+        capture: Capture(), transcribe: (_) async => 'ท่อน ${++n}');
+    await input.toggle();
+    expect(await Future.wait([input.segment(), input.segment()]),
+        ['ท่อน 1', 'ท่อน 2']);
+    expect(input.state, ErSpeechState.listening);
+    await input.cancel();
+    expect(await input.segment(), '');
+    input.dispose();
   });
   test('real state sequence and no transcription on denied permission',
       () async {
@@ -77,7 +93,30 @@ void main() {
     await input.toggle();
     await input.toggle();
     expect(input.state, ErSpeechState.error);
-    expect(calls, 1);
+    // ลองซ้ำเองหนึ่งครั้ง ไม่วนไม่จบ
+    expect(calls, 2);
+    input.dispose();
+  });
+  test('the usual opening of a nurse is spelled right', () {
+    expect(ErAi.cleanTranscript('พูดป่วยแจ้งว่ากินยาแล้วไม่ดีขึ้น'),
+        'ผู้ป่วยแจ้งว่ากินยาแล้วไม่ดีขึ้น');
+    expect(ErAi.cleanTranscript('พูดไม่ชัด ป่วยมาสองวัน'),
+        'พูดไม่ชัด ป่วยมาสองวัน');
+  });
+  test('one hiccup of the service does not lose what was said', () async {
+    var calls = 0;
+    final input = ErSpeechInput(
+        capture: Capture(),
+        transcribe: (_) async {
+          if (++calls % 2 == 1) throw StateError('network');
+          return 'เจ็บขาซ้าย';
+        });
+    await input.toggle();
+    expect(await input.segment(), 'เจ็บขาซ้าย');
+    await input.toggle();
+    expect(input.state, ErSpeechState.success);
+    expect(input.transcript, 'เจ็บขาซ้าย');
+    expect(calls, 4);
     input.dispose();
   });
   test('closing while processing discards a late result', () async {
