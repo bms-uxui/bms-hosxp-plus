@@ -18195,7 +18195,11 @@ final Map<String, String> _ptAiDraftTab = {};
 /// พื้นแผ่นแชตใบเตย: mesh gradient เรียบ ๆ จากจานสีของตัวใบเตย (เขียวใบเตยเป็นสีเด่น)
 /// เข้มด้านบนรอบตัวละคร จางเป็นขาวด้านล่าง ไม่รบกวนตัวหนังสือ · นิ่ง ไม่ขยับ
 class _AiMeshBg extends StatelessWidget {
-  const _AiMeshBg();
+  const _AiMeshBg({this.card = false});
+
+  /// การ์ดเตี้ย (หน้าตั้งค่า ผู้ช่วย AI): สีชุดเดียวกันแต่เต็มใบ ไม่จางเป็นขาวด้านล่าง
+  /// ให้แถบสวิตช์สีขาวแยกจากพื้น (ผู้ใช้ 2026-12-25 "ปรับสีการ์ดนี้ตามสีใน ai chat")
+  final bool card;
   @override
   Widget build(BuildContext context) {
     Widget blob(Alignment at, Color c, double r) => Positioned.fill(
@@ -18209,6 +18213,27 @@ class _AiMeshBg extends StatelessWidget {
             ),
           ),
         );
+    if (card) {
+      // เส้นไล่เดียว ไม่ซ้อนวงสี: วงซ้อนกันบนการ์ดเล็กแล้วออกเทาขุ่น
+      return const IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xFFD3EFD2),
+                Color(0xFFF4F5E2),
+                Color(0xFFFCEEE2),
+                Color(0xFFF0EFF8),
+                Color(0xFFD8E5FC),
+              ],
+              stops: [0.0, 0.32, 0.56, 0.74, 1.0],
+            ),
+          ),
+        ),
+      );
+    }
     return IgnorePointer(
       child: Stack(children: [
         const Positioned.fill(child: ColoredBox(color: _ptWhite)),

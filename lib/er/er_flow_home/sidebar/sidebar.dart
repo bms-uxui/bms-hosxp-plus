@@ -1109,6 +1109,7 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
       if (_recording) _stopRecord(send: false);
       _robot.stop();
       _erSpeakStop();
+      _qCcFixReset();
       _agentGen++;
       _agentBusy = false;
     }
@@ -1244,137 +1245,59 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
               // ตัวเอกของหน้า = ใบหม่อน + สวิตช์หลัก (ผู้ใช้ 2026-12-24 "ไม่เลิศ": เจ็ดแถวหน้าตาเท่ากันหมด
               // ครึ่งขวาว่าง) · ปิด AI = ใบหม่อนพัก: นิ่ง สีซีด · ยืนหลังแถบสวิตช์แบบการ์ด SBAR
               Widget aiHero(double h, {required bool wide}) {
-                // แบบเตี้ย: 256 = ขอบกระดาษที่ถืออยู่หลังแถบพอดี ไม่โผล่เป็นเศษที่มุม
-                final figH = wide ? h - 64.0 : 256.0;
-                return Container(
+                return _AiHeroCard(
+                  on: aiOn,
+                  wide: wide,
                   height: h,
-                  clipBehavior: Clip.antiAlias,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(phone ? 20.0 : 16.0),
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Color(0xFFDCE8FC), Color(0xFFE9E1FB)],
+                  radius: phone ? 20.0 : 16.0,
+                  text: Column(
+                      key: ValueKey(aiOn),
+                      crossAxisAlignment: wide
+                          ? CrossAxisAlignment.center
+                          : CrossAxisAlignment.start,
+                      children: [
+                        Text(aiOn ? 'ใบหม่อนพร้อมช่วยค่ะ' : 'ใบหม่อนพักอยู่ค่ะ',
+                            maxLines: 1,
+                            style: _t(wide ? 22.0 : 17.0,
+                                color: _inkTitle, weight: FontWeight.w700)),
+                        const SizedBox(height: 2.0),
+                        Text(
+                            aiOn
+                                ? 'ร่างให้แล้ว ตรวจก่อนบันทึกนะคะ'
+                                : 'ไม่มีข้อมูลส่งไปให้ AI เลยค่ะ',
+                            textAlign:
+                                wide ? TextAlign.center : TextAlign.start,
+                            style: _t(wide ? 14.0 : 13.0, color: _ink2)),
+                      ]),
+                  bar: MergeSemantics(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => set(() => _setAi(!aiOn)),
+                      child: Container(
+                        padding:
+                            const EdgeInsets.fromLTRB(18.0, 0.0, 12.0, 0.0),
+                        decoration: BoxDecoration(
+                          color: _panel,
+                          borderRadius: BorderRadius.circular(14.0),
+                        ),
+                        child: Row(children: [
+                          Expanded(
+                            child: Text('เปิดใช้ AI',
+                                style: _t(16.0,
+                                    color: _inkTitle, weight: FontWeight.w600)),
+                          ),
+                          Switch(
+                            value: aiOn,
+                            activeThumbColor: Colors.white,
+                            activeTrackColor: _blue,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            onChanged: (v) => set(() => _setAi(v)),
+                          ),
+                        ]),
+                      ),
                     ),
                   ),
-                  child: Stack(children: [
-                    Positioned(
-                      top: wide ? 92.0 : 16.0,
-                      right: wide ? 0.0 : 20.0,
-                      left: wide ? 0.0 : null,
-                      width: wide ? null : figH / 2,
-                      // จบกลางแถบสวิตช์ = ยืนอยู่หลังแถบ ขาไม่โผล่ใต้แถบ
-                      bottom: 42.0,
-                      child: TweenAnimationBuilder<double>(
-                        tween: Tween(end: aiOn ? 1.0 : 0.0),
-                        duration: const Duration(milliseconds: 320),
-                        curve: Curves.easeOutCubic,
-                        builder: (_, v, child) {
-                          // ความอิ่มสี 1 → 0 และจางลงครึ่งหนึ่ง
-                          double m(double lum, bool own) =>
-                              lum * (1 - v) + (own ? v : 0.0);
-                          return ColorFiltered(
-                            colorFilter: ColorFilter.matrix([
-                              m(0.213, true),
-                              m(0.715, false),
-                              m(0.072, false),
-                              0,
-                              0,
-                              m(0.213, false),
-                              m(0.715, true),
-                              m(0.072, false),
-                              0,
-                              0,
-                              m(0.213, false),
-                              m(0.715, false),
-                              m(0.072, true),
-                              0,
-                              0,
-                              0,
-                              0,
-                              0,
-                              0.5 + 0.5 * v,
-                              0,
-                            ]),
-                            child: child,
-                          );
-                        },
-                        child: ClipRect(
-                          child: OverflowBox(
-                            alignment: Alignment.topCenter,
-                            minWidth: 0.0,
-                            minHeight: 0.0,
-                            maxHeight: figH,
-                            // หยุดเฉพาะท่าทางของใบหม่อน · ตัวไล่สีต้องเดินต่อ ไม่งั้นกดปิดแล้วไม่ซีด
-                            child: TickerMode(
-                                enabled: aiOn, child: _BmFigure(height: figH)),
-                          ),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      left: wide ? 20.0 : 16.0,
-                      right: wide ? 20.0 : 148.0,
-                      top: wide ? 22.0 : 24.0,
-                      child: Column(
-                          crossAxisAlignment: wide
-                              ? CrossAxisAlignment.center
-                              : CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                                aiOn
-                                    ? 'ใบหม่อนพร้อมช่วยค่ะ'
-                                    : 'ใบหม่อนพักอยู่ค่ะ',
-                                maxLines: 1,
-                                style: _t(wide ? 22.0 : 17.0,
-                                    color: _inkTitle, weight: FontWeight.w700)),
-                            const SizedBox(height: 2.0),
-                            Text(
-                                aiOn
-                                    ? 'ร่างให้แล้ว ตรวจก่อนบันทึกนะคะ'
-                                    : 'ไม่มีข้อมูลส่งไปให้ AI เลยค่ะ',
-                                textAlign:
-                                    wide ? TextAlign.center : TextAlign.start,
-                                style: _t(wide ? 14.0 : 13.0, color: _ink2)),
-                          ]),
-                    ),
-                    Positioned(
-                      left: 12.0,
-                      right: 12.0,
-                      bottom: 12.0,
-                      height: 60.0,
-                      child: MergeSemantics(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => set(() => _setAi(!aiOn)),
-                          child: Container(
-                            padding:
-                                const EdgeInsets.fromLTRB(18.0, 0.0, 12.0, 0.0),
-                            decoration: BoxDecoration(
-                              color: _panel,
-                              borderRadius: BorderRadius.circular(14.0),
-                            ),
-                            child: Row(children: [
-                              Expanded(
-                                child: Text('เปิดใช้ AI',
-                                    style: _t(16.0,
-                                        color: _inkTitle,
-                                        weight: FontWeight.w600)),
-                              ),
-                              Switch(
-                                value: aiOn,
-                                activeThumbColor: Colors.white,
-                                activeTrackColor: _blue,
-                                materialTapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
-                                onChanged: (v) => set(() => _setAi(v)),
-                              ),
-                            ]),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ]),
                 );
               }
 
@@ -1421,7 +1344,9 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                 ),
               ];
               Widget aiList({required bool fill}) => AnimatedOpacity(
-                    duration: const Duration(milliseconds: 200),
+                    // สว่างขึ้นช้ากว่าการ์ดนิดหนึ่ง = ต่อจากคลื่นสีที่เต็มการ์ดแล้ว
+                    duration: Duration(milliseconds: aiOn ? 700 : 260),
+                    curve: Curves.easeInOutCubic,
                     opacity: aiOn ? 1.0 : 0.4,
                     child: Container(
                       decoration: fill
@@ -1463,6 +1388,8 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                       child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            // ที่ให้หมวกใบหม่อนล้น
+                            const SizedBox(height: 22.0),
                             aiHero(188.0, wide: false),
                             const SizedBox(height: 12.0),
                             aiList(fill: false),
@@ -1470,46 +1397,56 @@ extension _SidebarSidebarPart on _ErFlowHomeWidgetState {
                             phCaption('มีผลกับทุกคนที่ใช้เครื่องนี้'),
                           ]),
                     )
-                  : Padding(
-                      padding:
-                          const EdgeInsets.fromLTRB(28.0, 24.0, 28.0, 24.0),
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text('ผู้ช่วย AI',
-                                style: _t(17.0,
-                                    color: _inkTitle, weight: FontWeight.w700)),
-                            const SizedBox(height: 4.0),
-                            phCaption(
-                                'เลือกเรื่องที่ให้ AI ช่วย มีผลกับทุกคนที่ใช้เครื่องนี้'),
-                            const SizedBox(height: 16.0),
-                            Expanded(
-                              child: LayoutBuilder(builder: (_, c) {
-                                // จอแคบ (แท็บเล็ตแนวตั้ง) หรือเตี้ย = เรียงลง เลื่อนได้
-                                if (c.maxWidth < 760.0 || c.maxHeight < 440.0) {
-                                  return SingleChildScrollView(
-                                    child: Column(children: [
-                                      aiHero(188.0, wide: false),
-                                      const SizedBox(height: 12.0),
-                                      aiList(fill: false),
-                                    ]),
-                                  );
-                                }
-                                return Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      SizedBox(
-                                          width: 340.0,
-                                          child:
-                                              aiHero(c.maxHeight, wide: true)),
-                                      const SizedBox(width: 16.0),
-                                      Expanded(child: aiList(fill: true)),
-                                    ]);
-                              }),
-                            ),
-                          ]),
-                    );
+                  : LayoutBuilder(builder: (_, c) {
+                      const pad = EdgeInsets.fromLTRB(28.0, 24.0, 28.0, 24.0);
+                      final head = [
+                        Text('ผู้ช่วย AI',
+                            style: _t(17.0,
+                                color: _inkTitle, weight: FontWeight.w700)),
+                        const SizedBox(height: 4.0),
+                        phCaption(
+                            'เลือกเรื่องที่ให้ AI ช่วย มีผลกับทุกคนที่ใช้เครื่องนี้'),
+                        const SizedBox(height: 16.0),
+                      ];
+                      // จอแคบ (แท็บเล็ตแนวตั้ง) หรือเตี้ย = เรียงลง เลื่อนทั้งหน้ารวมหัวข้อ
+                      // (หมวกใบหม่อนล้นขึ้นมาข้างหัวข้อ ต้องไม่โดนขอบรายการตัด)
+                      if (c.maxWidth < 816.0 || c.maxHeight < 540.0) {
+                        return SingleChildScrollView(
+                          padding: pad,
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                ...head,
+                                aiHero(188.0, wide: false),
+                                const SizedBox(height: 12.0),
+                                aiList(fill: false),
+                              ]),
+                        );
+                      }
+                      return Padding(
+                        padding: pad,
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              ...head,
+                              Expanded(
+                                child: LayoutBuilder(
+                                  builder: (_, b) => Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        SizedBox(
+                                            width: 340.0,
+                                            child: aiHero(b.maxHeight,
+                                                wide: true)),
+                                        const SizedBox(width: 16.0),
+                                        Expanded(child: aiList(fill: true)),
+                                      ]),
+                                ),
+                              ),
+                            ]),
+                      );
+                    });
 
               // โปรไฟล์ผู้ใช้ที่ login อยู่ (ผู้ใช้จำลอง ไม่ใช่ Provider ID จริง)
               final me = ErSession.instance.user;
@@ -2945,4 +2882,380 @@ class _GaugeGlyph extends CustomPainter {
   @override
   bool shouldRepaint(_GaugeGlyph old) =>
       old.color != color || old.filled != filled;
+}
+
+/// การ์ดใบหม่อน + สวิตช์หลักของ AI (ตั้งค่า > ผู้ช่วย AI)
+/// เปิด = สีชุดแชตใบหม่อนไหลออกจากตัวสวิตช์จนเต็มการ์ด ผ่านตัวใบหม่อนแล้วใบหม่อนมีสี เด้งรับ มีประกาย
+/// ปิด = สีไหลกลับเข้าสวิตช์ เหลือการ์ดเทากับใบหม่อนพัก
+/// (ผู้ใช้ 2026-12-25 "ตอนกดเปิดใช้ AI ผมต้องการ fill color card effect แบบเลิศ ๆ")
+/// แบบเตี้ย หมวกล้นพ้นขอบบน ("เอาให้ตัวละครล้นการ์ดบนได้") ผู้เรียกเว้นที่เหนือการ์ดราว 30
+class _AiHeroCard extends StatefulWidget {
+  const _AiHeroCard(
+      {required this.on,
+      required this.wide,
+      required this.height,
+      required this.radius,
+      required this.text,
+      required this.bar});
+  final bool on, wide;
+  final double height, radius;
+  final Widget text, bar;
+  @override
+  State<_AiHeroCard> createState() => _AiHeroCardState();
+}
+
+class _AiHeroCardState extends State<_AiHeroCard>
+    with TickerProviderStateMixin {
+  /// ระยะที่สีแผ่ไปแล้ว 0 = อยู่ในสวิตช์ · 1 = เต็มการ์ด (จังหวะเดียวคุมพื้น ตัวละคร และขอบคลื่น)
+  late final AnimationController _fill = AnimationController(
+      vsync: this,
+      value: widget.on ? 1.0 : 0.0,
+      duration: const Duration(milliseconds: 1150),
+      reverseDuration: const Duration(milliseconds: 520))
+    ..addStatusListener((_) {
+      if (mounted) setState(() {});
+    });
+
+  /// ใบหม่อนเด้งรับ + ประกาย (เฉพาะตอนเปิด)
+  late final AnimationController _joy = AnimationController(
+      vsync: this,
+      value: 1.0,
+      duration: Duration(milliseconds: (1500 * (1.0 + _lead)).round()));
+
+  /// การ์ดสูง (แนวนอน): หัวอยู่ไกลสวิตช์ รอคลื่นสีไปถึงก่อนค่อยเด้งและมีประกาย (ส่วนของ 1.5 วิ)
+  double get _lead => widget.wide ? 0.18 : 0.0;
+
+  /// ที่เผื่อเหนือการ์ดให้หมวกและท่าเด้ง
+  static const double _up = 56.0;
+
+  @override
+  void didUpdateWidget(_AiHeroCard old) {
+    super.didUpdateWidget(old);
+    if (old.on == widget.on) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _fill.value = widget.on ? 1.0 : 0.0;
+    } else if (widget.on) {
+      _fill.forward();
+      _joy.forward(from: 0.0);
+    } else {
+      _joy.value = 1.0;
+      _fill.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _fill.dispose();
+    _joy.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = widget.wide, h = widget.height;
+    final figH = wide ? h - 64.0 : 256.0;
+    final figTop = wide ? 92.0 : -34.0;
+    return SizedBox(
+      height: h,
+      child: LayoutBuilder(builder: (_, c) {
+        final w = c.maxWidth;
+        // กลางสวิตช์ = จุดที่สีไหลออก
+        final from = Offset(w - 48.0, h - 42.0);
+        final figX = wide ? (w - figH / 2) / 2 : w - 20.0 - figH / 2;
+        // ตัวเดียวกันสองชั้น (เทา/สี) เดินเฟรมพร้อมกัน ภาพจึงทับกันพอดีตอนคลื่นผ่าน
+        Widget figure() => ClipRect(
+              // จบกลางแถบสวิตช์ = ยืนหลังแถบ ขาไม่โผล่ใต้แถบ · ด้านบนไม่ตัด
+              clipper: const _AiFigClip(),
+              child: OverflowBox(
+                alignment: Alignment.topCenter,
+                minWidth: 0.0,
+                minHeight: 0.0,
+                maxHeight: figH,
+                child: AnimatedBuilder(
+                  animation: _joy,
+                  builder: (_, child) {
+                    final t =
+                        ((_joy.value * (1.0 + _lead) - _lead - 0.13) / 0.5)
+                            .clamp(0.0, 1.0);
+                    final y = -figH *
+                        0.075 *
+                        math.exp(-4.2 * t) *
+                        math.sin(2.0 * math.pi * t);
+                    return Transform.translate(
+                        offset: Offset(0.0, y), child: child);
+                  },
+                  child: TickerMode(
+                      enabled: widget.on || !_fill.isDismissed,
+                      child: _BmFigure(height: figH)),
+                ),
+              ),
+            );
+        return Stack(clipBehavior: Clip.none, children: [
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xFFE3E8EF),
+                borderRadius: BorderRadius.circular(widget.radius),
+              ),
+            ),
+          ),
+          Positioned(
+            left: figX,
+            width: figH / 2,
+            top: figTop,
+            bottom: 42.0,
+            child: Offstage(
+              offstage: _fill.isCompleted,
+              child: ColorFiltered(
+                // เทาผสมขาว ยังทึบ (ลดความทึบแล้วเห็นขอบการ์ดทะลุหมวก)
+                colorFilter: const ColorFilter.matrix([
+                  0.1065, 0.3575, 0.036, 0.0, 122.0, //
+                  0.1065, 0.3575, 0.036, 0.0, 122.0, //
+                  0.1065, 0.3575, 0.036, 0.0, 122.0, //
+                  0.0, 0.0, 0.0, 1.0, 0.0,
+                ]),
+                child: figure(),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 0.0,
+            right: 0.0,
+            top: -_up,
+            bottom: 0.0,
+            child: IgnorePointer(
+              child: AnimatedBuilder(
+                animation: _fill,
+                builder: (_, child) => ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (_) => _AiWave.at(_fill.value, from, h)
+                      .mask(from.translate(0.0, _up)),
+                  child: child,
+                ),
+                child: Stack(clipBehavior: Clip.none, children: [
+                  Positioned(
+                    left: 0.0,
+                    right: 0.0,
+                    top: _up,
+                    bottom: 0.0,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(widget.radius),
+                      child: Stack(children: [
+                        const Positioned.fill(child: _AiMeshBg(card: true)),
+                        Positioned.fill(
+                          child:
+                              CustomPaint(painter: _AiWavePainter(_fill, from)),
+                        ),
+                      ]),
+                    ),
+                  ),
+                  Positioned(
+                    left: figX,
+                    width: figH / 2,
+                    top: figTop + _up,
+                    bottom: 42.0,
+                    child: figure(),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: _AiStarPainter(
+                    _joy,
+                    // กลางหัว: x 117 y 95 ในช่องภาพ 225 x 450
+                    Offset(figX + figH * 0.26, figTop + figH * 0.211),
+                    figH / 256.0,
+                    _lead),
+              ),
+            ),
+          ),
+          Positioned(
+            left: wide ? 20.0 : 16.0,
+            right: wide ? 20.0 : 148.0,
+            top: wide ? 22.0 : 24.0,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 320),
+              switchInCurve: const Interval(0.5, 1.0, curve: Curves.easeOut),
+              switchOutCurve: const Interval(0.5, 1.0, curve: Curves.easeIn),
+              layoutBuilder: (now, old) => Stack(
+                  alignment: wide ? Alignment.topCenter : Alignment.topLeft,
+                  children: [...old, if (now != null) now]),
+              child: widget.text,
+            ),
+          ),
+          Positioned(
+              left: 12.0,
+              right: 12.0,
+              bottom: 12.0,
+              height: 60.0,
+              child: widget.bar),
+        ]);
+      }),
+    );
+  }
+}
+
+/// ตัดเฉพาะขอบล่างของใบหม่อน (อยู่หลังแถบสวิตช์)
+class _AiFigClip extends CustomClipper<Rect> {
+  const _AiFigClip();
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(-40.0, -60.0, size.width + 40.0, size.height);
+  @override
+  bool shouldReclip(_AiFigClip old) => false;
+}
+
+/// วงสีที่แผ่จากสวิตช์: รัศมีขอบนอก + ความนุ่มของขอบ
+class _AiWave {
+  const _AiWave(this.r, this.soft, this.f);
+  final double r, soft, f;
+
+  factory _AiWave.at(double v, Offset from, double h) {
+    final f = const Cubic(0.4, 0.0, 0.2, 1.0).transform(v.clamp(0.0, 1.0));
+    // มุมซ้ายบนของการ์ด (รวมหมวกที่ล้น) = จุดไกลสุด
+    final far = Offset(from.dx, from.dy + 40.0).distance;
+    final soft = 18.0 + 46.0 * f;
+    return _AiWave(f * (far + soft), soft, f);
+  }
+
+  Shader mask(Offset c) {
+    const on = Color(0xFFFFFFFF), off = Color(0x00FFFFFF);
+    if (f >= 1.0 || r <= 0.5) {
+      final x = f >= 1.0 ? on : off;
+      return LinearGradient(colors: [x, x])
+          .createShader(const Rect.fromLTWH(0.0, 0.0, 1.0, 1.0));
+    }
+    return RadialGradient(
+        radius: 0.5,
+        colors: const [on, on, off],
+        stops: [0.0, math.max(0.0, 1.0 - soft / r), 1.0]).createShader(
+      Rect.fromCircle(center: c, radius: r),
+    );
+  }
+}
+
+/// ขอบคลื่น: สีสดของชุดเดียวกันนำหน้า ลากหางจางลงเป็นสีพาสเทลของการ์ด + เส้นแสงบางที่หน้าคลื่น
+class _AiWavePainter extends CustomPainter {
+  _AiWavePainter(this.fill, this.from) : super(repaint: fill);
+  final AnimationController fill;
+  final Offset from;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final v = fill.value;
+    if (v <= 0.0 || v >= 1.0) return;
+    final wave = _AiWave.at(v, from, size.height);
+    final front = wave.r - wave.soft * 0.45;
+    if (front < 4.0) return;
+    final back = fill.status == AnimationStatus.reverse;
+    // เข้มตอนออกตัว ค่อย ๆ แห้งเป็นสีการ์ดก่อนถึงมุมไกล
+    final a = (back ? 0.45 : 1.0) *
+        (1.0 - Curves.easeInOut.transform(((v - 0.45) / 0.55).clamp(0.0, 1.0)));
+    if (a <= 0.0) return;
+    final box = Offset.zero & size;
+    final tail = math.max(0.0, 1.0 - 220.0 / front);
+    canvas.saveLayer(box, Paint()..color = Color.fromRGBO(0, 0, 0, a));
+    canvas.drawRect(
+        box,
+        Paint()
+          // แนวไล่เดียวกับสีการ์ด (_AiMeshBg card)
+          ..shader = const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xFF8FDD95),
+                Color(0xFFFFE493),
+                Color(0xFFFFC09B),
+                Color(0xFF8DB9FF),
+              ],
+              stops: [
+                0.0,
+                0.32,
+                0.58,
+                0.92
+              ]).createShader(box));
+    canvas.drawRect(
+        box,
+        Paint()
+          ..blendMode = BlendMode.dstIn
+          ..shader = RadialGradient(radius: 0.5, colors: const [
+            Color(0x00FFFFFF),
+            Color(0x00FFFFFF),
+            Color(0xF2FFFFFF),
+            Color(0xF2FFFFFF),
+          ], stops: [
+            0.0,
+            tail,
+            0.96,
+            1.0
+          ]).createShader(Rect.fromCircle(center: from, radius: front)));
+    canvas.restore();
+    canvas.drawCircle(
+        from,
+        front - 3.0,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 5.0
+          ..color = Color.fromRGBO(255, 255, 255, 0.85 * a)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.0));
+  }
+
+  @override
+  bool shouldRepaint(_AiWavePainter old) => old.from != from;
+}
+
+/// ประกาย AI รอบหัวใบหม่อน ผุดทีละดวงตอนคลื่นสีมาถึง
+class _AiStarPainter extends CustomPainter {
+  _AiStarPainter(this.joy, this.head, this.k, this.lead) : super(repaint: joy);
+  final Animation<double> joy;
+  final Offset head;
+  final double k, lead;
+
+  /// (มุมองศาจากแนวนอน, ระยะปลายทาง, ขนาด, เริ่ม, สี)
+  static const _stars = [
+    (-152.0, 84.0, 8.0, 0.24, Color(0xFF2E9E5B)),
+    (-38.0, 74.0, 10.0, 0.18, Color(0xFF2F6FE0)),
+    (176.0, 90.0, 11.0, 0.34, Color(0xFF2F6FE0)),
+    (-128.0, 70.0, 5.0, 0.40, Color(0xFF7FB2FF)),
+    (-14.0, 72.0, 6.0, 0.36, Color(0xFF2E9E5B)),
+    (154.0, 82.0, 6.0, 0.48, Color(0xFF6CC98C)),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (joy.value >= 1.0) return;
+    final now = joy.value * (1.0 + lead) - lead;
+    // ตัวใหญ่ (แนวนอน): ประกายชิดหัวขึ้น ไม่เลยขอบการ์ด
+    final reach = math.min(k, 1.0 + (k - 1.0) * 0.72);
+    for (final (deg, far, big, start, color) in _stars) {
+      final t = ((now - start) / 0.5).clamp(0.0, 1.0);
+      if (t <= 0.0 || t >= 1.0) continue;
+      final go = Curves.easeOutCubic.transform(t);
+      final a = deg * math.pi / 180.0;
+      final at = head +
+          Offset(math.cos(a), math.sin(a)) * ((far - 20.0 + 20.0 * go) * reach);
+      final r = big * k * math.sin(math.pi * math.pow(t, 0.7));
+      final p = Path()..moveTo(0.0, -r);
+      // ดาวสี่แฉกขอบเว้า ทรงเดียวกับไอคอน AI
+      const q = 0.16;
+      p
+        ..quadraticBezierTo(r * q, -r * q, r, 0.0)
+        ..quadraticBezierTo(r * q, r * q, 0.0, r)
+        ..quadraticBezierTo(-r * q, r * q, -r, 0.0)
+        ..quadraticBezierTo(-r * q, -r * q, 0.0, -r)
+        ..close();
+      canvas
+        ..save()
+        ..translate(at.dx, at.dy)
+        ..rotate((1.0 - go) * -0.6)
+        ..drawPath(p, Paint()..color = color)
+        ..restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_AiStarPainter old) => old.head != head || old.k != k;
 }

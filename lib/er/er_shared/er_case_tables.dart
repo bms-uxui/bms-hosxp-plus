@@ -71,12 +71,13 @@ List<ErTable> erTablesFor(String hn, ErTab tab) {
   if (!c.blank || tab == ErTab.vitals) return all;
   // การส่งตรวจ: บันทึกแล้ว = แสดงเฉพาะค่าที่บันทึกจริง ตัดหมวดที่เป็นค่าตั้งต้นจำลองและช่องที่ยังว่าง
   if (tab == ErTab.triage && (c.added != null || c.times.isNotEmpty)) {
-    const mock = {
+    final mock = {
       'ข้อมูลรับเข้า',
       'ข้อมูลการมา',
       'ประเภทผู้ป่วย',
       'ระดับความเร่งด่วน (ESI)',
-      'ผู้คัดกรอง'
+      // มีชื่อจากบัญชีผู้ใช้ = ข้อมูลจริง
+      if (c.added?.by == null) 'ผู้คัดกรอง'
     };
     final t = all.first;
     final keep = [
@@ -1624,7 +1625,11 @@ ErTable _triage(ErCase c, _Extra x) {
     [
       'ผู้คัดกรอง',
       'พยาบาลคัดกรอง / เวลา',
-      triaged || c.times.isNotEmpty ? '$_n2 · $t น.' : '-'
+      c.added?.by != null
+          ? '${c.added!.by} · $t น.'
+          : triaged || c.times.isNotEmpty
+              ? '$_n2 · $t น.'
+              : '-'
     ],
   ];
   // เซลล์ผิดปกติ (คอลัมน์ค่า = 2)

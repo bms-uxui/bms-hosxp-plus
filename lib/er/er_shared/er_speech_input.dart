@@ -19,10 +19,39 @@ enum ErSpeechState {
 /// ระดับเสียงไมค์ขณะอัด (0–1, RMS ของ PCM ล่าสุด) ใช้วาดไมค์เติมสีตามเสียง · ไม่อัด = 0
 final ValueNotifier<double> erMicLevel = ValueNotifier(0.0);
 
+/// จับจังหวะ "พูดจบประโยค" จากระดับเสียงไมค์ เทียบกับเสียงพื้นหลังของห้อง (ห้อง ER ไม่เคยเงียบจริง)
+/// เกณฑ์เดียวกับผู้ช่วยกรอกฟอร์ม: ดังกว่าพื้นหลัง 12 dB = พูด · พูดราว 0.5 วิ แล้วเงียบ 0.9 วิ = จบ
+class ErPauseDetector {
+  double _floor = 1.0;
+  int _speech = 0, _quiet = 0;
+
+  /// ได้ยินเสียงพูดแล้ว
+  bool get heard => _speech >= 300;
+
+  /// ใส่ระดับเสียงล่าสุด (0–1) ทุก [ms] · true = จบประโยคแล้ว หรือพูดติดกันเกิน 15 วินาที
+  bool add(double level, int ms) {
+    final lv = level < 0.03 ? 0.03 : level;
+    _floor = lv < _floor ? lv : _floor + (lv - _floor) * 0.01;
+    // 12 dB = แรงดัน 4 เท่า · erMicLevel ยกกำลัง 0.6 จึงเป็น 2.3 เท่า
+    if (lv > math.max(0.1, _floor * 2.3)) {
+      _speech += ms;
+      _quiet = 0;
+    } else if (_speech > 0) {
+      _quiet += ms;
+      // เสียงกระแทกสั้น ๆ ไม่ใช่คำพูด
+      if (_speech < 300 && _quiet >= 600) _speech = _quiet = 0;
+    }
+    return (_speech >= 400 && _quiet >= 900) || _speech >= 15000;
+  }
+}
+
 abstract class ErAudioCapture {
   Future<bool> hasPermission();
   Future<void> start();
   Future<Uint8List> stop();
+
+  /// เอาเสียงที่อัดมาถึงตอนนี้ไป แล้วอัดต่อโดยไม่ปิดไมค์
+  Uint8List cut();
   Future<void> dispose();
 }
 
@@ -60,6 +89,9 @@ class ErRecordCapture implements ErAudioCapture {
       _streamError = e;
     });
   }
+
+  @override
+  Uint8List cut() => _bytes.takeBytes();
 
   @override
   Future<Uint8List> stop() async {
@@ -180,6 +212,59 @@ class ErSpeechInput extends ChangeNotifier {
     }
   }
 
+  /// ถอดเสียงที่พูดมาถึงตอนนี้ โดยไมค์ยังเปิดฟังต่อ (คำที่พูดระหว่างประมวลผลไม่หาย)
+  /// ไม่มีเสียงพูด = '' · ถอดไม่สำเร็จ = โยนข้อผิดพลาด
+  Future<String> segment() async {
+    if (_closed || state != ErSpeechState.listening) return '';
+    final pcm = _capture!.cut();
+    seconds = 0;
+    if (_silent(pcm)) return '';
+    return _text(pcm);
+  }
+
+  /// ถอดเสียง ไม่มีคำพูด = '' · บริการสะดุด = ลองซ้ำเองหนึ่งครั้ง (คำที่พูดไปแล้วไม่หาย)
+  Future<String> _text(Uint8List pcm) async {
+    final wav = erPcmToWav(pcm);
+    String raw;
+    try {
+      raw = await _transcribe(wav);
+    } on ErAiOff {
+      rethrow;
+    } on TimeoutException {
+      rethrow;
+    } catch (_) {
+      if (_closed) rethrow;
+      raw = await _transcribe(wav);
+    }
+    final text = ErAi.cleanTranscript(raw).trim();
+    return RegExp(r'[ก-๙A-Za-z0-9]').hasMatch(text) ? text : '';
+  }
+
+  static bool _silent(Uint8List pcm) {
+    final samples = ByteData.sublistView(pcm);
+    double energy = 0;
+    for (var i = 0; i + 1 < pcm.length; i += 2) {
+      final sample = samples.getInt16(i, Endian.little);
+      energy += sample * sample;
+    }
+    return pcm.length < 3200 || math.sqrt(energy / (pcm.length / 2)) < 10;
+  }
+
+  /// ปิดไมค์ทิ้งเสียงที่อัดไว้ ไม่ถอดเสียง
+  Future<void> cancel() async {
+    if (_closed) return;
+    _generation++;
+    _timer?.cancel();
+    final open = state == ErSpeechState.listening;
+    if (_active == this) _active = null;
+    _set(ErSpeechState.idle, 'แตะไมค์เพื่อพูด · ข้อความจะแสดงหลังหยุด');
+    if (open) {
+      try {
+        await _capture?.stop();
+      } catch (_) {}
+    }
+  }
+
   Future<void> _stop() async {
     if (_closed || state != ErSpeechState.listening) return;
     final generation = _generation;
@@ -188,20 +273,13 @@ class ErSpeechInput extends ChangeNotifier {
     try {
       final pcm = await _capture!.stop();
       if (_closed || generation != _generation) return;
-      final samples = ByteData.sublistView(pcm);
-      double energy = 0;
-      for (var i = 0; i + 1 < pcm.length; i += 2) {
-        final sample = samples.getInt16(i, Endian.little);
-        energy += sample * sample;
-      }
-      if (pcm.length < 3200 || math.sqrt(energy / (pcm.length / 2)) < 10) {
+      if (_silent(pcm)) {
         _set(ErSpeechState.noSpeech, 'ไม่ได้ยินเสียงพูด · ลองอีกครั้ง');
         return;
       }
-      final text =
-          ErAi.cleanTranscript(await _transcribe(erPcmToWav(pcm))).trim();
+      final text = await _text(pcm);
       if (_closed || generation != _generation) return;
-      if (!RegExp(r'[ก-๙A-Za-z0-9]').hasMatch(text)) {
+      if (text.isEmpty) {
         _set(ErSpeechState.noSpeech, 'ไม่พบข้อความจากเสียง · ลองอีกครั้ง');
         return;
       }

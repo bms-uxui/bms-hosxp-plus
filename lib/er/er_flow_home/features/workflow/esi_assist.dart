@@ -815,7 +815,7 @@ extension _TriagePhonePart on _ErFlowHomeWidgetState {
     return [
       _admHead('ความรู้สึกตัวและรูม่านตา', first: true),
       box(tri[1]),
-      _admHead('ระดับความปวด'),
+      _admHead('ระดับความเจ็บปวด'),
       box(tri[6]),
     ];
   }

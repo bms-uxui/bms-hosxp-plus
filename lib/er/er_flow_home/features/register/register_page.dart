@@ -77,6 +77,32 @@ mixin _FeaturesRegisterRegisterPageState on State<ErFlowHomeWidget> {
   /// โหมดพิมพ์คำเล่า (ปุ่มกลมคีย์บอร์ดในการ์ดอาการสำคัญ)
   bool _qCcTyping = false;
 
+  /// พูดแก้คำเล่า (ผู้ใช้ 2026-12-25 "ใช้ voice สั่งแก้เฉพาะจุด" · แนวเดียวกับจอซักประวัติของ CIS):
+  /// ไมค์เปิดค้าง พูดจบหนึ่งคำสั่ง = แก้ให้เห็นทันที แล้วฟังคำสั่งต่อไป จนกด "เสร็จ"
+  bool _qCcFix = false;
+
+  /// กำลังแก้ตามคำสั่ง · กด "เสร็จ" แล้วรอคำสั่งสุดท้าย
+  bool _qCcFixBusy = false, _qCcFixEnd = false;
+
+  /// ท่อนเสียงที่ยังทำไม่เสร็จ และคิวที่ลงคำเล่าทีละท่อน
+  int _qCcParts = 0;
+  Future<void> _qCcQueue = Future<void>.value();
+
+  /// คำสั่งที่ได้ยินล่าสุด · แก้ไม่ได้เพราะอะไร
+  String _qCcHeard = '', _qCcFixMsg = '';
+
+  /// คำเล่าก่อนแก้ครั้งล่าสุด (โชว์ขีดฆ่า/พิมพ์ใหม่จนจบ) · เลขรอบให้เล่นใหม่ทุกครั้ง
+  String? _qCcWas;
+  int _qCcWasN = 0;
+
+  /// ย้อนการแก้ทีละครั้ง: คำเล่าก่อนแก้ + สิ่งที่ระบบเลือกไว้ตอนนั้น
+  final List<(String, List<String>)> _qCcBack = [];
+
+  /// คำในคำเล่าที่ AI ยกมายืนยันแต่ละตัวเลือก (คำนั้นหายไป = ถอดตัวเลือกนั้น)
+  final Map<String, String> _qCcWhy = {};
+  Timer? _qCcFixTick;
+  ErPauseDetector _qCcPause = ErPauseDetector();
+
   /// กดบันทึกในโหมดพิมพ์แล้ว รอ AI กรอกเสร็จ (การ์ดพิมพ์ยังเปิด ป้าย/ปุ่มขึ้น loading แล้วค่อยปิด)
   bool _qCcSaving = false;
   String _qInformant = 'ผู้ป่วยเอง';
@@ -206,9 +232,25 @@ mixin _FeaturesRegisterRegisterPageState on State<ErFlowHomeWidget> {
   final Map<String, String> _triPupil = {};
   // ปรับขนาดรูม่านตาสองข้างพร้อมกัน (ส่วนใหญ่เท่ากัน) · ปิด = ปรับแยกข้าง
   bool _triPupilLink = true;
+  // หน้าคัดกรอง: แผงรูม่านตากางอยู่ (ปิด = banner) · ไม่ใช่ทุกคนที่ต้องประเมิน
+  bool _triPupilOpen = false;
+  // หน้าคัดกรอง: ข้อที่กำลังถามในการ์ดความรู้สึกตัว/GCS (0 รู้สึกตัว · 1 E · 2 V · 3 M)
+  int _triNeuroAt = 0;
+  bool _triNeuroFwd = true;
+
+  /// คำตอบเพิ่งมาจากปุ่ม "ปกติทุกค่า" = ป้ายบนแท็บขึ้นไล่จากซ้ายไปขวา
+  bool _triNeuroAll = false;
+  // คำตอบก่อนกด "ปกติทุกค่า" (กดซ้ำ = คืนค่าเดิม)
+  List<String?>? _triNeuroPrev;
   // ตาที่กำลังเลื่อน slider ('R'/'L') กล้องซูมเข้าตานั้น · ปล่อยนิ้วแล้วถอยกลับ
   String? _triPupilFocus;
   Timer? _triPupilFocusT;
+
+  /// เชื่อมแถบระดับความเจ็บปวดกับ tooltip วิธีใช้: 1 = นิ้วอยู่บนแถบ tooltip หลบ ([ErHowToButton])
+  final _triPainGuide = ValueNotifier<int>(0);
+
+  /// วาดทั้งหน้าใหม่หลังการ์ด GCS ขยับจบ ([_neuroSet])
+  Timer? _triNeuroT;
   String? _triLoc;
 
   /// ประเภทผู้ป่วย (เลือกได้หลายอย่าง) เช่น Trauma, Stroke, Sepsis
@@ -396,6 +438,10 @@ extension _FeaturesRegisterRegisterPagePart on _ErFlowHomeWidgetState {
       _qCc.clear();
       _qCcAuto.clear();
       _qCcNo.clear();
+      _qCcWhy.clear();
+      _qCcFixReset();
+      _qCcBack.clear();
+      _qCcWas = null;
       _qCcAiDone = '';
       _qInformant = 'ผู้ป่วยเอง';
       _qFound = false;
@@ -1209,6 +1255,9 @@ const List<(String, IconData)> _qArrivals = [
 /// รอยเว้าปุ่มหลักการ์ดอาการสำคัญ: ปุ่มสูง 44 + ระยะห่าง 8
 const double _qCcNotchH = 52.0;
 
+/// ความสูงแถบผู้ซักประวัติในการ์ดอาการสำคัญ
+const double _qCcByH = 58.0;
+
 const List<String> _qCcTagLabels = [
   'AI ช่วยวิเคราะห์',
   'กำลังฟังอยู่...',
@@ -1616,6 +1665,35 @@ class _QDuoIcon extends StatelessWidget {
       );
 }
 
+/// ไอคอนผู้ใช้อัตโนมัติ (ภาพต้นแบบจากผู้ใช้ 2026-12-25): วงผู้ใช้เลื่อนเข้ามา ทิ้งเงาวงไว้ข้างหลัง
+/// สัดส่วนกว้าง : สูง = 35 : 24 · สีกรมท่าของแอปแทนม่วง
+class _QAutoUserIcon extends CustomPainter {
+  const _QAutoUserIcon();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.height / 2;
+    final c = Offset(size.width - r, r);
+    void dot(double dx, double dy, double k, Color color) => canvas.drawCircle(
+        c + Offset(dx * r, dy * r), k * r, Paint()..color = color);
+    dot(-0.925, 0.0, 1.0, const Color(0xFFA6B4E0));
+    dot(-0.275, 0.0, 1.0, _blue);
+    dot(0.0, 0.0, 1.0, Colors.white);
+    dot(0.0, -0.36, 0.283, _blue);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromCenter(
+                center: c + Offset(0.0, 0.317 * r),
+                width: 1.1 * r,
+                height: 0.45 * r),
+            Radius.circular(0.225 * r)),
+        Paint()..color = _blue);
+  }
+
+  @override
+  bool shouldRepaint(covariant _QAutoUserIcon old) => false;
+}
+
 /// แผงขาวยกลอยในการ์ดอาการสำคัญ: มุมโค้ง 20 · มุมขวาล่างเว้า [bw]×[bh] ร่วมศูนย์กับรอยเว้าของการ์ด
 /// (แผงอยู่ห่างขอบการ์ด 12 → มุมนูนปากรอยเว้า 10 · มุมเว้าด้านใน = รอยเว้าสูง − 10) · เงาขึ้นด้านบน + ขอบดำ 7%
 class _QNotchPanelPaint extends CustomPainter {
@@ -1756,11 +1834,17 @@ class _QStaticSnapState extends State<_QStaticSnap> {
   Timer? _t;
   int _gen = 0;
 
+  /// ทิ้งภาพแล้ว = ของข้างในขึ้นใหม่ตั้งแต่ต้น ต้องรอเต็ม [readyAfter] ทุกครั้ง (ถ่ายก่อน = ได้ภาพเปล่า ดาวหาย)
   void _schedule(Duration after) {
     _t?.cancel();
     final gen = ++_gen;
     _t = Timer(after, () async {
       if (!mounted || gen != _gen) return;
+      // หน้าถูกบังอยู่ = แอนิเมชันหยุด ยังไม่ขึ้นครบ
+      if (!TickerMode.getNotifier(context).value) {
+        _schedule(widget.readyAfter);
+        return;
+      }
       final ro = _key.currentContext?.findRenderObject();
       // (debugNeedsPaint ใช้ไม่ได้ใน release) · ถ่ายหลังขึ้นเสร็จ ภาพนิ่งแล้ว
       if (ro is! RenderRepaintBoundary || !ro.hasSize) {
@@ -1798,7 +1882,7 @@ class _QStaticSnapState extends State<_QStaticSnap> {
   void reassemble() {
     super.reassemble();
     setState(_drop);
-    _schedule(const Duration(milliseconds: 400));
+    _schedule(widget.readyAfter);
   }
 
   @override
@@ -1824,7 +1908,7 @@ class _QStaticSnapState extends State<_QStaticSnap> {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
             setState(_drop);
-            _schedule(const Duration(milliseconds: 300));
+            _schedule(widget.readyAfter);
           });
         }
         return RepaintBoundary(key: _key, child: widget.child);
@@ -1984,7 +2068,7 @@ class _QLiveWave extends StatefulWidget {
 
 class _QLiveWaveState extends State<_QLiveWave> {
   static const _n = 32;
-  final List<double> _lv = List.filled(_n, 0.08);
+  final List<double> _lv = List.filled(_n, 0.08, growable: true);
 
   void _tick() {
     if (!mounted) return;
@@ -2994,13 +3078,14 @@ const Map<String, IconData> _qCcIcons = {
 };
 
 extension _QuickRegisterPart on _ErFlowHomeWidgetState {
+  /// ปฏิเสธ = คำอยู่ถัดจาก "ไม่ / ไม่มี / ไม่ได้ / ปฏิเสธ" (+ "อาการ") ทันที · "ไม่สบาย เจ็บหน้าอก" ยังนับ
+  bool _qCcNegated(String pre) =>
+      const ['ไม่', 'ไม่มี', 'ไม่ได้', 'ปฏิเสธ'].any((w) =>
+          pre.endsWith(w) || pre.endsWith('$wอาการ') || pre.endsWith('$wการ'));
+
   /// กฎคำ: คืนตัวเลือกที่พบในคำเล่า (ข้ามคำที่ถูกปฏิเสธ) + คะแนนปวด "ปวด 7/10"
   List<String> _qCcRulePicks(String text) {
     final t = text.toLowerCase().replaceAll(' ', '');
-    // ปฏิเสธ = คำอยู่ถัดจาก "ไม่ / ไม่มี / ไม่ได้ / ปฏิเสธ" (+ "อาการ") ทันที · "ไม่สบาย เจ็บหน้าอก" ยังนับ
-    const neg = ['ไม่', 'ไม่มี', 'ไม่ได้', 'ปฏิเสธ'];
-    bool negated(String pre) => neg.any((w) =>
-        pre.endsWith(w) || pre.endsWith('$wอาการ') || pre.endsWith('$wการ'));
     bool hit(String w) {
       var i = t.indexOf(w);
       while (i >= 0) {
@@ -3008,7 +3093,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
           final o = c.indexOf(w);
           return i - o >= 0 && t.startsWith(c, i - o);
         });
-        if (!skip && !negated(t.substring((i - 14).clamp(0, i), i))) {
+        if (!skip && !_qCcNegated(t.substring((i - 14).clamp(0, i), i))) {
           return true;
         }
         i = t.indexOf(w, i + w.length);
@@ -3020,10 +3105,26 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       for (final (words, picks) in _qCcRules)
         if (words.any(hit)) ...picks,
     ];
-    final m = RegExp(
-            r'(?:ปวด|เจ็บ|pain)\D{0,8}?(\d{1,2})\s*(?:/\s*10|เต็ม\s*10|คะแนน)')
-        .firstMatch(text);
-    final n = m == null ? null : int.tryParse(m.group(1)!);
+    // มี /10 กำกับ = เว้นตำแหน่งที่ปวดไว้ก่อนตัวเลขได้ ("ปวดท้องด้านขวา 8/10") · ไม่ใช่วันที่ ("ตั้งแต่ 5/10")
+    final m =
+        RegExp(r'(?:ปวด|เจ็บ|pain)(?:(?!ตั้งแต่|วันที่|เมื่อ|gcs)\D){0,40}?(\d{1,2})\s*(?:/\s*10(?![\d/])|เต็ม\s*10)')
+                .firstMatch(text.toLowerCase()) ??
+            RegExp(r'(?:ปวด|เจ็บ|pain)(?:(?!gcs)\D){0,8}?(\d{1,2})\s*คะแนน')
+                .firstMatch(text.toLowerCase());
+    // พูดเป็นคำ: "ปวดแปดเต็มสิบ" ต้องมี เต็มสิบ/คะแนน กำกับ ("ปวดมาตั้งแต่เจ็ดโมง" ไม่ใช่คะแนน)
+    const nums = [
+      'ศูนย์', 'หนึ่ง', 'สอง', 'สาม', 'สี่', 'ห้า', //
+      'หก', 'เจ็ด', 'แปด', 'เก้า', 'สิบ'
+    ];
+    final w =
+        RegExp('(?:ปวด|เจ็บ)(?:ระดับ|ประมาณ|คะแนน|ที่)*(${nums.join('|')})'
+                '(?:(?:เต็ม|จาก|ทับ|/)(?:สิบ|10)|คะแนน)')
+            .firstMatch(t);
+    final n = m != null
+        ? int.tryParse(m.group(1)!)
+        : w == null
+            ? null
+            : nums.indexOf(w.group(1)!);
     if (n != null && n <= 10) out.add('pain:$n');
     // สัญญาณชีพจากคำเล่า (ผู้ใช้ 2026-11-27 "v/s ก็ต้องเลือกให้ด้วยสิ"): ต้องมีชื่อค่าอยู่หน้าตัวเลข · ค่านอกช่วงไม่เอา
     final bp = RegExp(
@@ -3067,27 +3168,103 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     return out;
   }
 
+  /// ประเภทผู้ป่วยตามชิปอาการ: อาการวิกฤตทางอายุรกรรม = ฉุกเฉิน · อุบัติเหตุรุนแรง/สัตว์มีพิษ = อุบัติเหตุ
+  /// (แผล/บาดเจ็บเฉย ๆ ไม่สรุปเป็นอุบัติเหตุ: อาจเป็นแผลกดทับ/แผลผ่าตัด)
+  Set<String> _qCcTypesOf(Iterable<String> picks) {
+    const med = {
+      'cc:หมดสติ',
+      'cc:เจ็บหน้าอก',
+      'cc:หายใจไม่ออก',
+      'cc:แขนขาอ่อนแรง',
+      'cc:ชัก',
+      'cc:เลือดออกมาก'
+    };
+    const tra = {'cc:อุบัติเหตุรุนแรง', 'cc:สัตว์มีพิษกัด'};
+    return {
+      if (picks.any(med.contains)) 'type:ฉุกเฉิน',
+      if (picks.any(tra.contains)) 'type:อุบัติเหตุ',
+    };
+  }
+
+  /// คำเล่าถูกแก้: ถอดเฉพาะสิ่งที่ "ระบบ" เลือกไว้และคำเล่าไม่ได้บอกแล้ว แล้วเลือกตามคำเล่าใหม่
+  /// (เดิม "ปวด 7" แก้เป็น "ปวด 5" แล้วคะแนนค้างที่ 7) · สิ่งที่ผู้ใช้เลือกหรือแก้เองไม่แตะ
+  void _qCcResync(String text) {
+    final now = _qCcRulePicks(text).toSet();
+    // ช่องที่มีได้ค่าเดียว: คะแนนปวด ความรู้สึกตัว E V M สัญญาณชีพแต่ละตัว
+    String slot(String p) => switch (p.substring(0, p.indexOf(':'))) {
+          'pain' => 'pain',
+          'loc' => 'loc',
+          'gcs' => p.substring(0, 5),
+          'vs' => p.substring(0, p.lastIndexOf(':')),
+          _ => p,
+        };
+    final said = {for (final p in now) slot(p): p};
+    final flat = text.toLowerCase().replaceAll(' ', '');
+    bool still(String p) {
+      if (now.contains(p)) return true;
+      if (said[slot(p)] != null) return false;
+      // ตัวเลขที่ AI อ่านให้: ตัวเลขนั้นต้องยังอยู่ในคำเล่า
+      if (p.startsWith('pain:') || p.startsWith('vs:')) {
+        final n = RegExp.escape(p.substring(p.lastIndexOf(':') + 1));
+        return RegExp('(?<![\\d.])$n(?![\\d.]*\\d)').hasMatch(text);
+      }
+      // ตัวเลือกที่ AI เลือก: คำที่ยกมายังอยู่ และไม่ได้กลายเป็นคำปฏิเสธ
+      final why = (_qCcWhy[p] ?? '').toLowerCase().replaceAll(' ', '');
+      if (why.isEmpty) return false;
+      for (var i = flat.indexOf(why); i >= 0; i = flat.indexOf(why, i + 1)) {
+        if (!_qCcNegated(flat.substring((i - 14).clamp(0, i), i))) return true;
+      }
+      return false;
+    }
+
+    final keep = {
+      for (final p in _qCcAuto)
+        if (!p.startsWith('type:') && still(p)) p
+    };
+    final types = _qCcTypesOf({...keep, ...now});
+    final drop = [
+      for (final p in _qCcAuto)
+        if (p.startsWith('type:')
+            ? !types.contains(p) && !still(p)
+            : !keep.contains(p))
+          p
+    ];
+    if (drop.isNotEmpty) {
+      setState(() {
+        for (final p in drop) {
+          _qCcAuto.remove(p);
+          _qCcWhy.remove(p);
+          final v = p.substring(p.indexOf(':') + 1);
+          switch (p.substring(0, p.indexOf(':'))) {
+            case 'type':
+              _triType.remove(v);
+            case 'cc':
+              _qCc.remove(v);
+            // ค่าที่ผู้ใช้แก้ต่อเองแล้วไม่ตรงกับที่ระบบใส่ = ไม่ล้าง
+            case 'pain':
+              if ('$_triPain' == v) _triPain = null;
+            case 'vs':
+              final k = v.indexOf(':');
+              final c = _triCtl(v.substring(0, k));
+              if (c.text.trim() == v.substring(k + 1)) c.clear();
+            case 'gcs':
+              if (v[0] == 'E' && (_triE?.startsWith(v) ?? false)) _triE = null;
+              if (v[0] == 'V' && (_triV?.startsWith(v) ?? false)) _triV = null;
+              if (v[0] == 'M' && (_triM?.startsWith(v) ?? false)) _triM = null;
+            case 'loc':
+              if (_triLoc == v) _triLoc = null;
+          }
+        }
+      });
+    }
+    _qCcApply(now);
+  }
+
   /// เลือกให้แบบเพิ่มเท่านั้น (ไม่ถอดสิ่งที่ผู้ใช้เลือกเอง) · ข้ามสิ่งที่ผู้ใช้เคยเอาออก · จำว่าอันไหนระบบเลือก
   void _qCcApply(Iterable<String> picks) {
     final added = <String>[];
-    // ประเภทผู้ป่วยตามชิปอาการ: อาการวิกฤตทางอายุรกรรม = ฉุกเฉิน · อุบัติเหตุรุนแรง/สัตว์มีพิษ = อุบัติเหตุ
-    // (แผล/บาดเจ็บเฉย ๆ ไม่สรุปเป็นอุบัติเหตุ: อาจเป็นแผลกดทับ/แผลผ่าตัด)
-    const med = {
-      'หมดสติ',
-      'เจ็บหน้าอก',
-      'หายใจไม่ออก',
-      'แขนขาอ่อนแรง',
-      'ชัก',
-      'เลือดออกมาก'
-    };
-    const tra = {'อุบัติเหตุรุนแรง', 'สัตว์มีพิษกัด'};
     final all = picks.toSet();
-    if (all.any((p) => med.contains(p.replaceFirst('cc:', '')))) {
-      all.add('type:ฉุกเฉิน');
-    }
-    if (all.any((p) => tra.contains(p.replaceFirst('cc:', '')))) {
-      all.add('type:อุบัติเหตุ');
-    }
+    all.addAll(_qCcTypesOf(all));
     for (final p in all) {
       if (_qCcNo.contains(p) || _qCcAuto.contains(p)) continue;
       final i = p.indexOf(':');
@@ -3158,11 +3335,19 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       _qCcNo.clear();
       _qCcAiDone = '';
     }
+    // แก้เองแล้ว: ย้อนการพูดแก้ก่อนหน้าไม่ได้อีก
+    _qCcBack.clear();
+    _qCcWas = null;
+    _qCcFixMsg = '';
     setState(() {});
     _qCcApply(_qCcRulePicks(text));
     _qCcTimer?.cancel();
-    if (text.length < 6) return;
-    _qCcTimer = Timer(const Duration(milliseconds: 1400), () => _qCcAi(text));
+    // หยุดพิมพ์แล้วค่อยถอดสิ่งที่คำเล่าไม่ได้บอกแล้ว (ระหว่างลบคำเพื่อพิมพ์ใหม่ยังไม่ถอด)
+    _qCcTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (!mounted) return;
+      _qCcResync(text);
+      if (text.length >= 6) unawaited(_qCcAi(text));
+    });
   }
 
   /// AI (ErAi เร็ว, JSON) เลือกจากตัวเลือกที่มีอยู่เท่านั้น · ผิดพลาด/ช้า = เงียบ (กฎคำยังทำงาน)
@@ -3216,6 +3401,11 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       final j =
           jsonDecode(raw.substring(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
       if (!mounted || _regCtl('cc').text.trim() != text) return;
+      for (final it in (j['items'] as List? ?? const [])) {
+        if (it is Map && '${it['quote'] ?? ''}'.trim().isNotEmpty) {
+          _qCcWhy['${it['pick']}'.trim()] = '${it['quote']}'.trim();
+        }
+      }
       _qCcApply([
         for (final it in (j['items'] as List? ?? const []))
           if (it is Map &&
@@ -3241,7 +3431,14 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     } catch (_) {
       // ไม่มีเน็ต/รูปแบบผิด: ใช้ผลจากกฎคำอย่างเดียว
     } finally {
-      if (mounted) setState(() => _qCcAiBusy = false);
+      if (mounted) {
+        setState(() => _qCcAiBusy = false);
+        // คำเล่าเปลี่ยนระหว่างที่ AI อ่านรอบเก่า (พูดแก้ติด ๆ กัน) = อ่านรอบล่าสุดให้ด้วย
+        final cur = _regCtl('cc').text.trim();
+        if (cur != text && cur.length >= 6 && !_qCcTyping) {
+          unawaited(_qCcAi(cur));
+        }
+      }
     }
   }
 
@@ -3286,24 +3483,185 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     });
   }
 
-  /// ไมค์ในช่องคำเล่า: แตะเพื่อพูด / แตะเพื่อส่ง (ไม่เปิดไมค์เอง) · ได้ข้อความ = ต่อท้ายแล้ววิเคราะห์ทันที
-  Future<void> _qCcMic() async {
+  // ---------------------------------------------------------------- พูดเพิ่มหรือแก้
+  // ปุ่มเดียว (ผู้ใช้ 2026-12-25 "ทำไมต้องแยกปุ่มเป็นปุ่มพูดแก้"): พูดอะไรก็ได้ แอปแยกเองว่าเพิ่มหรือแก้
+  // หน้าเดียวตั้งแต่พูดครั้งแรก ("มันต้องค้างอยู่ในหน้า transcript สิ"): ปิดเมื่อกดหรือพูดว่า "เสร็จ" เท่านั้น
+  // ไมค์เปิดต่อเนื่อง ตัดเป็นท่อนทุกครั้งที่จบประโยค ท่อนก่อนหน้าประมวลผลไปโดยคำที่พูดต่อไม่หาย
+  void _qCcFixStart() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _qCcFix = true;
+      _qCcFixEnd = _qCcFixBusy = false;
+      _qCcHeard = _qCcFixMsg = '';
+      _qCcWas = null;
+      _qCcParts = 0;
+    });
+    unawaited(_qCcFixListen());
+  }
+
+  /// เปิดไมค์ค้างไว้ · จบประโยค = ส่งท่อนนั้นไปถอดเสียง
+  /// เงียบ 25 วินาที = พักไมค์ แต่หน้ายังอยู่ กด "พูดต่อ" ได้ · ออกจากหน้า = ปิด
+  Future<void> _qCcFixListen() async {
     final sp = _qCcSp ??= ErSpeechInput();
-    final before = sp.state;
+    if (sp.busy || sp.state == ErSpeechState.listening) return;
     await sp.toggle();
     if (!mounted) return;
-    if (before == ErSpeechState.listening &&
-        sp.state == ErSpeechState.success &&
-        sp.transcript.trim().isNotEmpty) {
-      final c = _regCtl('cc');
-      final cur = c.text.trim();
-      c.text =
-          cur.isEmpty ? sp.transcript.trim() : '$cur ${sp.transcript.trim()}';
-      _qCcChanged();
-      _qCcTimer?.cancel();
-      unawaited(_qCcAi(c.text.trim()));
+    if (!_qCcFix) return sp.cancel();
+    if (sp.state != ErSpeechState.listening) {
+      // เปิดไมค์ไม่ได้ = บอกเสมอ
+      _triToast(sp.state == ErSpeechState.permissionDenied
+          ? 'ใช้ไมค์ไม่ได้ เปิดสิทธิ์ไมโครโฟนในการตั้งค่าเครื่องก่อน'
+          : 'เปิดไมค์ไม่สำเร็จ ลองอีกครั้ง');
+      setState(_qCcFixReset);
+      return;
     }
+    _qCcPause = ErPauseDetector();
+    var idle = 0;
+    _qCcFixTick?.cancel();
+    _qCcFixTick = Timer.periodic(const Duration(milliseconds: 100), (t) {
+      if (!mounted) return t.cancel();
+      if (!_qCcFix || !_regOpen) {
+        t.cancel();
+        if (_qCcFix) setState(_qCcFixReset);
+        return;
+      }
+      if (sp.state != ErSpeechState.listening) {
+        t.cancel();
+        setState(() {});
+        return;
+      }
+      if (_qCcPause.add(erMicLevel.value, 100)) {
+        idle = 0;
+        _qCcPause = ErPauseDetector();
+        _qCcTake(sp);
+      } else if (!_qCcPause.heard && _qCcParts == 0 && (idle += 100) >= 25000) {
+        t.cancel();
+        unawaited(sp.cancel());
+        setState(() {});
+      }
+    });
     setState(() {});
+  }
+
+  /// เอาท่อนที่เพิ่งพูดจบไปทำ · ถอดเสียงพร้อมกันได้หลายท่อน แต่ลงคำเล่าทีละท่อนตามลำดับที่พูด
+  void _qCcTake(ErSpeechInput sp) {
+    // null = ถอดไม่สำเร็จ
+    final heard = sp
+        .segment()
+        .then<String?>((t) => t.trim(), onError: (Object _) => null);
+    setState(() {
+      _qCcParts++;
+      _qCcFixBusy = true;
+    });
+    _qCcQueue = _qCcQueue.then((_) async {
+      final said = await heard;
+      if (mounted && _qCcFix) await _qCcHear(said);
+    }).whenComplete(() {
+      if (!mounted) return;
+      setState(() {
+        _qCcParts = math.max(0, _qCcParts - 1);
+        _qCcFixBusy = _qCcParts > 0;
+        if (_qCcFix && _qCcFixEnd && _qCcParts == 0) _qCcFixReset();
+      });
+    });
+  }
+
+  /// หนึ่งท่อนที่ได้ยิน: จบ · ย้อน · เพิ่มหรือแก้คำเล่า
+  Future<void> _qCcHear(String? said) async {
+    if (said == null) {
+      setState(() {
+        _qCcHeard = '';
+        _qCcFixMsg = 'ถอดเสียงไม่สำเร็จ ลองพูดอีกครั้ง';
+      });
+      return;
+    }
+    // เสียงรอบข้าง ไม่ใช่คำพูด
+    if (said.isEmpty) return;
+    // ทั้งประโยคเท่านั้น ("เสร็จงานแล้วเริ่มปวดหัว" = คำเล่า)
+    if (RegExp(r'^(?:เสร็จ|พอ|จบ|เรียบร้อย)(?:แล้ว)?(?:ครับ|ค่ะ|คะ)?$')
+        .hasMatch(said.replaceAll(RegExp(r'[\s.!]'), ''))) {
+      _qCcFixEnd = true;
+      return;
+    }
+    if (RegExp(r'^(?:ย้อน|เอาคืน|ยกเลิก(?:อัน|เมื่อกี้|การแก้|ล่าสุด|$))')
+        .hasMatch(said)) {
+      _qCcHeard = said;
+      _qCcBack.isEmpty
+          ? setState(() => _qCcFixMsg = 'ยังไม่มีอะไรให้ย้อน')
+          : _qCcFixUndo();
+      return;
+    }
+    setState(() {
+      _qCcHeard = said;
+      _qCcFixMsg = '';
+    });
+    final was = _regCtl('cc').text.trim();
+    ErVoiceEdit? e;
+    try {
+      e = await ErVoiceEdit.run(was, said);
+    } catch (_) {
+      // ปิดบริการเสียงกลางคัน
+    }
+    if (!mounted || !_qCcFix) return;
+    if (e != null && e.problem == null) {
+      _qCcBack.add((was, [..._qCcAuto]));
+      _qCcFixPut(was, e.text);
+    } else {
+      setState(
+          () => _qCcFixMsg = e?.problem ?? 'บันทึกไม่สำเร็จ ลองพูดอีกครั้ง');
+    }
+  }
+
+  /// ลงคำเล่าใหม่ + เล่นเอฟเฟกต์แก้ เพิ่ม ลบ (ตัวเดียวกับ HPI) + ปรับสิ่งที่ระบบเลือกให้ตรง
+  void _qCcFixPut(String was, String text) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _regCtl('cc').text = text;
+      _qCcWas = was;
+      _qCcWasN++;
+      _qCcFixMsg = '';
+    });
+    _qCcTimer?.cancel();
+    _qCcResync(text);
+    if (text.length >= 6) unawaited(_qCcAi(text));
+  }
+
+  void _qCcFixUndo() {
+    if (_qCcBack.isEmpty) return;
+    final (text, auto) = _qCcBack.removeLast();
+    _qCcFixPut(_regCtl('cc').text.trim(), text);
+    _qCcApply(auto);
+  }
+
+  /// กด "เสร็จ": ยังพูดค้างหรือมีท่อนที่กำลังทำอยู่ = เก็บให้ครบก่อนค่อยปิด
+  void _qCcFixDone() {
+    HapticFeedback.selectionClick();
+    final sp = _qCcSp;
+    if (sp?.state == ErSpeechState.listening) {
+      _qCcFixTick?.cancel();
+      if (_qCcPause.heard) _qCcTake(sp!);
+    }
+    if (_qCcParts > 0) {
+      setState(() => _qCcFixEnd = true);
+      return;
+    }
+    setState(() {
+      _qCcFixReset();
+      // เอฟเฟกต์เล่นในการ์ดไปแล้ว ไม่เล่นซ้ำบนแผง
+      _qCcWas = null;
+    });
+  }
+
+  /// ออกจากโหมดพูดแก้ ปิดไมค์ (เรียกใน setState)
+  void _qCcFixReset() {
+    _qCcFixTick?.cancel();
+    if (_qCcFix) unawaited(_qCcSp?.cancel());
+    _qCcFix = _qCcFixBusy = _qCcFixEnd = false;
+    _qCcHeard = _qCcFixMsg = '';
+    if (!_regOpen) {
+      _qCcBack.clear();
+      _qCcWas = null;
+    }
   }
 
   String _qClock(DateTime t) =>
@@ -4113,7 +4471,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                             pupil('R') == null && pupil('L') == null
                                 ? null
                                 : 'ขวา ${pupil('R') ?? '-'}  ซ้าย ${pupil('L') ?? '-'}'),
-                        kv('ระดับความปวด',
+                        kv('ระดับความเจ็บปวด',
                             _triPain == null ? null : '$_triPain/10',
                             red: (_triPain ?? 0) >= 7),
                       ]),
@@ -11018,7 +11376,8 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
             ])
           else if (showTitle || trailing != null)
             Row(
-                crossAxisAlignment: action != null
+                // ไม่มีคำอธิบาย = ชื่อบรรทัดเดียว กึ่งกลางเดียวกับปุ่มขวา
+                crossAxisAlignment: action != null || count == null
                     ? CrossAxisAlignment.center
                     : CrossAxisAlignment.start,
                 children: [
@@ -11028,7 +11387,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                       children: [
                         if (showTitle)
                           Text(title,
-                              style: _t(16.0,
+                              style: _t(_ptPhone ? 16.0 : 21.0,
                                   color: _inkTitle, weight: FontWeight.w600)),
                         if (count != null) ...[
                           const SizedBox(height: 2.0),
@@ -11085,7 +11444,8 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
         final rec = st == ErSpeechState.listening;
         final busy =
             st == ErSpeechState.processing || st == ErSpeechState.permission;
-        final live = rec || busy;
+        // พูดแก้ = การ์ดอัดเสียงค้างไว้ตลอด (ระหว่างแก้และเปิดไมค์รอบใหม่)
+        final live = rec || busy || _qCcFix;
         final text = _regCtl('cc').text.trim();
         // คำเล่าในแผง 16 สีหัวข้อ (ผู้ใช้ 2026-11-27 ดำ 20 "ใหญ่ หนา ไป") · น้ำหนักต่ำสุด w500 ตามกฎแอป
         final big =
@@ -11173,14 +11533,14 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
         // กำลังฟังจริง = ฟองขยับตามเสียงไมค์แทน (listening)
         final play = !live;
         return GestureDetector(
-          // กำลังฟัง: แตะที่การ์ด = หยุดและบันทึก (เฟรมกำลังฟังไม่มีปุ่ม)
           behavior: HitTestBehavior.translucent,
-          onTap: rec ? _qCcMic : null,
           child: LayoutBuilder(builder: (context, box) {
             final w = box.maxWidth;
             // การ์ดแคบ (แผงขวาของ workflow ~350): ภาพเล็กลง หัวข้อเล็กลงอยู่ซ้ายภาพไม่ทับกัน
             // ซ่อนคำอธิบาย (ไม่งั้นตัดลงไปทับปุ่มในรอยเว้า) · การ์ดกว้าง = เหมือนเดิม
             final narrow = w < 460.0;
+            // การ์ดกว้างมีแถบผู้ซักประวัติสองบรรทัดใต้คำอธิบาย
+            final emptyH = stageH + (narrow ? 16.0 : 34.0);
             final gearD = narrow ? 112.0 : 150.0;
             // ชิดขวา ใหญ่ขึ้น ล้นขอบบน (ผู้ใช้ "make it bigger" "move right")
             final gx = w - gearD - 24.0, gy = 62.0 - gearD / 2;
@@ -11286,7 +11646,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                       listening: rec,
                       floor: (showField
                               ? panelTop - (live ? 10.0 : 0.0)
-                              : stageH + 16.0) -
+                              : emptyH) -
                           gy),
                 ),
               // การ์ดอัดเสียงขึ้นบังหัวข้อ (ผู้ใช้ 2026-11-27 "ให้มันขึ้นบัง headline ไปเลย") อยู่ชั้นบนสุดเหนือภาพ hero
@@ -11314,13 +11674,32 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                     ),
                   ),
                   child: KeyedSubtree(
-                    key: ValueKey(
-                        !showField ? 0 : (live ? 1 : (_qCcTyping ? 3 : 2))),
+                    key: ValueKey(!showField
+                        ? 0
+                        : _qCcFix
+                            ? 4
+                            : (live ? 1 : (_qCcTyping ? 3 : 2))),
                     child: !showField
-                        ? const SizedBox(
-                            width: double.infinity, height: stageH + 16.0)
-                        : live
-                            ? _qCcSheet(rec, busy, text, 60.0)
+                        ? SizedBox(
+                            width: double.infinity,
+                            height: emptyH,
+                            child: narrow
+                                ? null
+                                : Align(
+                                    alignment: Alignment.bottomLeft,
+                                    child: Padding(
+                                      padding: EdgeInsets.fromLTRB(
+                                          // ขอบแถบตรงกับหัวข้อ
+                                          28.0,
+                                          0.0,
+                                          nw + 12.0,
+                                          16.0),
+                                      child: _qCcBy(),
+                                    ),
+                                  ),
+                          )
+                        : _qCcFix
+                            ? _qCcFixSheet(rec, text, 60.0)
                             // โหมดพิมพ์ = การ์ดซ้อนบังหัวข้อแบบโหมดอัดเสียง (ผู้ใช้ 2026-11-27 เลือก "ทำแบบโหมดอัดเสียง")
                             : _qCcTyping
                                 ? _qCcTypeCard(60.0)
@@ -11353,10 +11732,23 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                                                         HitTestBehavior.opaque,
                                                     onTap: () => setState(() =>
                                                         _qCcTyping = true),
-                                                    child: body,
+                                                    child: _qCcWas != null
+                                                        ? _qCcDiffText(
+                                                            text, big)
+                                                        : body,
                                                   ),
+                                                  ..._qCcAfterFix(),
+                                                  if (!narrow)
+                                                    const SizedBox(
+                                                        height: _qCcByH + 10.0),
                                                 ]),
                                           ),
+                                          if (!narrow)
+                                            Positioned(
+                                                left: 22.0,
+                                                right: nw + 10.0,
+                                                bottom: 14.0,
+                                                child: _qCcBy()),
                                           // มุมขวาบนของช่อง: AI กรอกให้กี่ช่อง / กำลังกรอก (ผู้ใช้ 2026-11-27)
                                           Positioned(
                                             top: 14.0,
@@ -12016,7 +12408,8 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       animation: sp0 ?? const AlwaysStoppedAnimation(0),
       builder: (context, _) {
         final st0 = sp0?.state ?? ErSpeechState.idle;
-        final live0 = st0 == ErSpeechState.listening ||
+        final live0 = _qCcFix ||
+            st0 == ErSpeechState.listening ||
             st0 == ErSpeechState.processing ||
             st0 == ErSpeechState.permission;
         // อัดเสียง = รอยเว้าค่อย ๆ ปิด ปุ่มในรอยเว้าจางหาย (ปุ่มหยุดอยู่ในแผ่นล่างแทน)
@@ -12151,7 +12544,16 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                                 if (ErAi.can(ErAiPart.voice)) ...[
                                   _qCcKb(),
                                   const SizedBox(width: 8.0),
-                                  Expanded(child: _qCcCta()),
+                                  // มีคำเล่าแล้ว = ปุ่มเดียว พูดเพิ่มหรือแก้ก็ได้ แอปแยกเอง
+                                  Expanded(
+                                      child:
+                                          _regCtl('cc').text.trim().isNotEmpty
+                                              ? _qCcPill('พูดเพิ่มหรือแก้',
+                                                  Icons.mic_rounded,
+                                                  solid: true,
+                                                  height: 44.0,
+                                                  onTap: _qCcFixStart)
+                                              : _qCcCta()),
                                 ] else
                                   Expanded(child: _qCcTypeCta()),
                               ]),
@@ -12199,74 +12601,220 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
         _t(16.0, color: _inkTitle, weight: FontWeight.w500, height: 1.5);
     final n = _regCtl('cc').text.characters.length;
     final nw = _qCcNotchW;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(8.0, top - 10.0, 8.0, 8.0),
-      // การ์ดซ้อนเว้ามุมขวาล่างร่วมศูนย์กับรอยเว้าของการ์ด (ปุ่ม "บันทึก" อยู่ในรอยเว้า)
-      child: CustomPaint(
-        painter: _QNotchNestPaint(nw, _qCcNotchH),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20.0, 18.0, 20.0, 0.0),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              const _QDuoIcon(Icons.keyboard_alt_rounded, size: 20.0),
-              const SizedBox(width: 8.0),
-              Text('พิมพ์คำเล่า',
-                  style: _t(14.0, color: _blue, weight: FontWeight.w600)),
-              const Spacer(),
-              // กดบันทึกแล้ว: loading เริ่มที่นี่ ตำแหน่งเดียวกับป้ายบนแผงคำเล่า (ปิดการ์ดแล้วกลายเป็น ✓ ที่เดิม)
-              if (_qCcSaving) _qCcFillBadge(),
-            ]),
-            const SizedBox(height: 12.0),
-            TextField(
-              controller: _regCtl('cc'),
-              autofocus: true,
-              readOnly: _qCcSaving,
-              minLines: 3,
-              maxLines: 6,
-              maxLength: 300,
-              // เล่าอาการ = เลือกประเภทผู้ป่วย/อาการ/คะแนนปวดให้ (knowledge ข้อ 78)
-              onChanged: (_) => _qCcChanged(),
-              style: big,
-              decoration: InputDecoration(
-                isDense: true,
-                border: InputBorder.none,
-                counterText: '',
-                hintText:
-                    'พิมพ์คำเล่าอาการ เช่น ขี่มอเตอร์ไซค์ล้ม แผลที่ขา ปวด 7/10',
-                hintMaxLines: 2,
-                hintStyle:
-                    big.copyWith(color: Colors.black.withValues(alpha: 0.25)),
-                contentPadding: EdgeInsets.zero,
-              ),
+    return LayoutBuilder(builder: (context, box) {
+      final slim = box.maxWidth < 460.0;
+      return Padding(
+        padding: EdgeInsets.fromLTRB(8.0, top - 10.0, 8.0, 8.0),
+        // การ์ดซ้อนเว้ามุมขวาล่างร่วมศูนย์กับรอยเว้าของการ์ด (ปุ่ม "บันทึก" อยู่ในรอยเว้า)
+        child: CustomPaint(
+          painter: _QNotchNestPaint(nw, _qCcNotchH),
+          child: Stack(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20.0, 18.0, 20.0, 0.0),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(children: [
+                      const _QDuoIcon(Icons.keyboard_alt_rounded, size: 20.0),
+                      const SizedBox(width: 8.0),
+                      Text('พิมพ์คำเล่า',
+                          style:
+                              _t(14.0, color: _blue, weight: FontWeight.w600)),
+                      const Spacer(),
+                      // กดบันทึกแล้ว: loading เริ่มที่นี่ ตำแหน่งเดียวกับป้ายบนแผงคำเล่า (ปิดการ์ดแล้วกลายเป็น ✓ ที่เดิม)
+                      if (_qCcSaving)
+                        _qCcFillBadge()
+                      else
+                        Text('$n/300 ตัวอักษร',
+                            style: _num(13.0,
+                                color: _ink3, weight: FontWeight.w500)),
+                    ]),
+                    const SizedBox(height: 12.0),
+                    TextField(
+                      controller: _regCtl('cc'),
+                      autofocus: true,
+                      readOnly: _qCcSaving,
+                      minLines: 3,
+                      maxLines: 6,
+                      maxLength: 300,
+                      // เล่าอาการ = เลือกประเภทผู้ป่วย/อาการ/คะแนนปวดให้ (knowledge ข้อ 78)
+                      onChanged: (_) => _qCcChanged(),
+                      style: big,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        border: InputBorder.none,
+                        counterText: '',
+                        hintText:
+                            'พิมพ์คำเล่าอาการ เช่น ขี่มอเตอร์ไซค์ล้ม แผลที่ขา ปวด 7/10',
+                        hintMaxLines: 2,
+                        hintStyle: big.copyWith(
+                            color: Colors.black.withValues(alpha: 0.25)),
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                    const SizedBox(height: 16.0),
+                    // มุมซ้ายล่าง = แถบผู้ซักประวัติ (พยาบาลมักพิมพ์ชื่อตัวเองต่อท้ายคำเล่า) · แคบ = ไม่มีแถบ
+                    SizedBox(height: slim ? 36.0 : _qCcByH + 14.0),
+                  ]),
             ),
-            const SizedBox(height: 16.0),
-            // แถวล่างซ้ายของรอยเว้า: ตัวนับตัวอักษร
-            SizedBox(
-              height: 36.0,
-              child: Padding(
-                padding: EdgeInsets.only(right: nw - 20.0 + 8.0),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text('$n/300 ตัวอักษร',
-                      style: _num(13.0, color: _ink3, weight: FontWeight.w500)),
-                ),
-              ),
-            ),
+            if (!slim)
+              Positioned(
+                  left: 20.0, right: nw + 10.0, bottom: 14.0, child: _qCcBy()),
           ]),
         ),
+      );
+    });
+  }
+
+  /// แถบมุมซ้ายล่างของการ์ด: ระบบบันทึกชื่อผู้ซักประวัติตามบัญชีที่เข้าใช้งาน
+  /// (ผู้ใช้ 2026-12-25: พยาบาลพิมพ์ชื่อตัวเองในคำเล่าตามความเคยชิน · "simple and clear banner" ข้อความตามที่ผู้ใช้กำหนด)
+  /// ชื่อลงข้อมูลคัดกรองจริงตอนบันทึก ([ErAdded.by])
+  /// บรรทัดบน = ชื่อบัญชี · บรรทัดล่าง = หน้าที่ในงานนี้
+  Widget _qCcBy() {
+    final name = ErSession.instance.user?.name.replaceFirst('. ', '.');
+    // กว้างเท่าเนื้อหา ชิดซ้าย
+    return Align(
+      alignment: Alignment.centerLeft,
+      heightFactor: 1.0,
+      child: Container(
+        height: _qCcByH,
+        padding: const EdgeInsets.fromLTRB(14.0, 0.0, 20.0, 0.0),
+        decoration: BoxDecoration(
+          color: const Color(0xFFE8EFFC),
+          borderRadius: BorderRadius.circular(10.0),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const CustomPaint(size: Size(46.7, 32.0), painter: _QAutoUserIcon()),
+          const SizedBox(width: 12.0),
+          Flexible(
+            child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name ?? 'ระบบจะบันทึกชื่อผู้ใช้อัตโนมัติ',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _t(15.0,
+                          color: _inkTitle,
+                          weight: FontWeight.w700,
+                          height: 1.35)),
+                  if (name != null)
+                    Text('ผู้ซักประวัติ',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _t(13.0,
+                            color: _ink2,
+                            weight: FontWeight.w500,
+                            height: 1.4)),
+                ]),
+          ),
+        ]),
       ),
     );
   }
 
-  /// การ์ดอัดเสียง (ผู้ใช้ 2026-11-27 "เพิ่ม bottom sheet inside this card" → "เอาเป็น nested card") ขยายขึ้นในการ์ด
-  /// ป้าย "กำลังฟังอยู่" (จุดเต้นตามเสียง) + เวลา · คำเล่าตัวใหญ่
-  /// คลื่นเสียงจริงแถวใหญ่ · ปุ่มหลักเต็มกว้าง "หยุดและบันทึก" (ถอดเสียง = ปุ่มเทา วงหมุน กดไม่ได้)
-  Widget _qCcSheet(bool rec, bool busy, String text, double top) {
-    final secs = _qCcSp?.seconds ?? 0;
+  /// คำเล่าที่เพิ่งพูดแก้: เพิ่ม = เขียวลอยขึ้น · แก้ = ขีดฆ่าแล้วคำใหม่มาแทน · ลบ = แดง ([ErTextDiff])
+  Widget _qCcDiffText(String text, TextStyle style) => ErTextDiff(
+        key: ValueKey('ccfix$_qCcWasN'),
+        before: _qCcWas ?? text,
+        after: text,
+        style: style,
+        onDone: () {
+          if (mounted) setState(() => _qCcWas = null);
+        },
+      );
+
+  /// ใต้คำเล่าหลังออกจากโหมดพูดแก้: ย้อนการแก้ · เหตุที่เปิดไมค์ไม่ได้
+  List<Widget> _qCcAfterFix() => [
+        if (_qCcFixMsg.isNotEmpty) ...[
+          const SizedBox(height: 8.0),
+          Text(_qCcFixMsg,
+              style: _t(13.0, color: _ink2, weight: FontWeight.w500)),
+        ],
+        if (_qCcBack.isNotEmpty) ...[
+          const SizedBox(height: 10.0),
+          Align(
+              alignment: Alignment.centerLeft,
+              child: SizedBox(
+                  width: 96.0,
+                  child: _qCcPill('ย้อน', Icons.undo_rounded,
+                      height: 40.0, onTap: _qCcFixUndo))),
+        ],
+      ];
+
+  /// ปุ่มขอบบางพื้นขาว / ทึบกรมท่าของการ์ดคำเล่า
+  Widget _qCcPill(String label, IconData? icon,
+          {bool solid = false,
+          bool busy = false,
+          double height = 48.0,
+          double size = 14.0,
+          VoidCallback? onTap}) =>
+      _Press(
+        radius: 100.0,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            height: height,
+            decoration: BoxDecoration(
+              color: busy
+                  ? const Color(0xFFF1F3F4)
+                  : solid
+                      ? _blue
+                      : Colors.white,
+              borderRadius: BorderRadius.circular(100.0),
+              border: solid || busy
+                  ? null
+                  : Border.all(color: const Color(0xFFDADCE0)),
+            ),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              if (busy)
+                const SizedBox(
+                    width: 18.0,
+                    height: 18.0,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2.0, color: _blue))
+              else if (icon != null)
+                Icon(icon, size: 18.0, color: solid ? Colors.white : _blue),
+              if (busy || icon != null) const SizedBox(width: 6.0),
+              Text(label,
+                  style: _t(size,
+                      color: busy
+                          ? _ink2
+                          : solid
+                              ? Colors.white
+                              : _blue,
+                      weight: FontWeight.w700)),
+            ]),
+          ),
+        ),
+      );
+
+  /// การ์ดพูดเพิ่มหรือแก้: โครงเดียวกับการ์ดอัดเสียง · คำเล่าเปลี่ยนให้เห็นสดระหว่างที่ไมค์ยังเปิด
+  /// บรรทัดใต้คำเล่า = ตัวอย่างคำสั่ง → ที่ได้ยินล่าสุด / แก้ไม่ได้เพราะอะไร · ล่าง = ย้อน | เสร็จ
+  Widget _qCcFixSheet(bool rec, String text, double top) {
     final big = _t(20.0, color: Colors.black, weight: FontWeight.w500);
-    // การ์ดซ้อนในการ์ด (ผู้ใช้ 2026-11-27 "bottom sheet recording เอาเป็น nested card"):
-    // พื้นขาว ขอบ 0.5 #DADCE0 ไม่มีเงา · ห่างขอบการ์ดนอก 8 (น้อยกว่าระยะหัวข้อ) · มุม 14 ร่วมศูนย์กับการ์ดนอก 22
+    // ไมค์เปิดตลอด พูดต่อได้แม้ท่อนก่อนยังทำไม่เสร็จ
+    final live = rec && !_qCcFixEnd;
+    // เปิดไมค์อยู่ / พักไมค์เพราะเงียบนาน: หน้าค้างไว้ คำเล่าไม่หาย
+    final open = _qCcSp?.busy ?? false;
+    final held = !live && !open && !_qCcFixEnd;
+    final head = live
+        ? (text.isEmpty ? 'กำลังฟังอยู่' : 'พูดเพิ่มหรือแก้ได้เลย')
+        : open
+            ? 'กำลังเปิดไมค์'
+            : held
+                ? 'พักไมค์แล้ว'
+                : 'กำลังบันทึก';
+    final heard = _qCcHeard.isEmpty ? '' : 'ได้ยินว่า "$_qCcHeard"';
+    final note = _qCcFixMsg.isNotEmpty
+        ? [heard, _qCcFixMsg].where((x) => x.isNotEmpty).join('\n')
+        : heard.isNotEmpty
+            ? heard
+            : text.isEmpty
+                ? 'เช่น "ผู้ป่วยแจ้งว่าปวดท้องมาตั้งแต่ตีสาม"'
+                : 'เช่น "ปวดหัวด้วย"  "แก้ขาซ้ายเป็นขาขวา"  "ลบมีไข้ออก"';
     return Padding(
       padding: EdgeInsets.fromLTRB(8.0, top - 10.0, 8.0, 8.0),
       child: Container(
@@ -12279,87 +12827,83 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            // จุดบอกว่ากำลังฟัง: โตตามระดับเสียงจริง
             ValueListenableBuilder<double>(
               valueListenable: erMicLevel,
-              builder: (context, v, _) => Container(
-                width: 10.0,
-                height: 10.0,
-                alignment: Alignment.center,
-                child: Container(
-                  width: rec ? 6.0 + 4.0 * v.clamp(0.0, 1.0) : 6.0,
-                  height: rec ? 6.0 + 4.0 * v.clamp(0.0, 1.0) : 6.0,
-                  decoration: BoxDecoration(
-                    color: rec ? _blue : _ink3,
-                    shape: BoxShape.circle,
+              builder: (context, v, _) => SizedBox.square(
+                dimension: 10.0,
+                child: Center(
+                  child: Container(
+                    width: live ? 6.0 + 4.0 * v.clamp(0.0, 1.0) : 6.0,
+                    height: live ? 6.0 + 4.0 * v.clamp(0.0, 1.0) : 6.0,
+                    decoration: BoxDecoration(
+                        color: live ? _blue : _ink3, shape: BoxShape.circle),
                   ),
                 ),
               ),
             ),
             const SizedBox(width: 8.0),
-            Text(rec ? 'กำลังฟังอยู่' : 'กำลังถอดเสียง',
+            Text(head,
                 style: _t(14.0,
-                    color: rec ? _blue : _ink2, weight: FontWeight.w600)),
+                    color: live ? _blue : _ink2, weight: FontWeight.w600)),
             const Spacer(),
-            if (rec)
-              Text('${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}',
-                  style: _num(16.0, color: _ink2, weight: FontWeight.w600)),
+            // ท่อนที่เพิ่งพูดจบกำลังถอดเสียง ไมค์ยังฟังต่อ
+            AnimatedOpacity(
+              opacity: _qCcParts > 0 && !_qCcFixEnd ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 160),
+              child: Text('กำลังถอดเสียง…',
+                  style: _t(13.0, color: _ink2, weight: FontWeight.w500)),
+            ),
           ]),
           const SizedBox(height: 12.0),
-          Text.rich(TextSpan(children: [
-            TextSpan(text: text, style: big),
-            TextSpan(
-                text: text.isEmpty
-                    ? (rec ? 'พูดได้เลย…' : 'กำลังถอดเสียง…')
-                    : (rec ? ' พูดต่อได้…' : ' …'),
-                style:
-                    big.copyWith(color: Colors.black.withValues(alpha: 0.25))),
-          ])),
-          const SizedBox(height: 16.0),
+          if (_qCcWas != null)
+            _qCcDiffText(text, big)
+          else
+            Text(text.isEmpty ? 'พูดได้เลย…' : text,
+                style: text.isEmpty
+                    ? big.copyWith(color: Colors.black.withValues(alpha: 0.25))
+                    : big),
+          const SizedBox(height: 12.0),
+          // สองบรรทัดเสมอ: ข้อความเปลี่ยนแล้วปุ่มไม่กระโดด
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 42.0),
+            child: Text(note,
+                style: _t(14.0,
+                    color: _qCcFixMsg.isNotEmpty ? _inkTitle : _ink2,
+                    weight: FontWeight.w500,
+                    height: 1.45)),
+          ),
+          const SizedBox(height: 8.0),
           SizedBox(
-            height: 56.0,
-            child: rec
-                ? const _QLiveWave(color: _blue, height: 56.0)
-                : const SizedBox(),
+            height: 48.0,
+            child: live
+                ? const _QLiveWave(color: _blue, height: 48.0)
+                : held
+                    ? Align(
+                        alignment: Alignment.centerLeft,
+                        child: SizedBox(
+                            width: 120.0,
+                            child: _qCcPill('พูดต่อ', Icons.mic_rounded,
+                                height: 44.0,
+                                onTap: () => unawaited(_qCcFixListen()))))
+                    : const SizedBox(),
           ),
           const SizedBox(height: 18.0),
-          _Press(
-            radius: 100.0,
-            child: GestureDetector(
-              onTap: busy ? null : _qCcMic,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                height: 48.0,
-                decoration: BoxDecoration(
-                  color: busy ? const Color(0xFFF1F3F4) : _blue,
-                  borderRadius: BorderRadius.circular(100.0),
-                ),
-                child:
-                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  if (busy)
-                    const SizedBox(
-                        width: 18.0,
-                        height: 18.0,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2.0, color: _blue))
-                  else
-                    Container(
-                      width: 13.0,
-                      height: 13.0,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(3.0),
-                      ),
-                    ),
-                  const SizedBox(width: 10.0),
-                  Text(busy ? 'กำลังถอดเสียง…' : 'หยุดและบันทึก',
-                      style: _t(15.0,
-                          color: busy ? _ink2 : Colors.white,
-                          weight: FontWeight.w700)),
-                ]),
+          Row(children: [
+            if (_qCcBack.isNotEmpty) ...[
+              Expanded(
+                child: _qCcPill('ย้อน', Icons.undo_rounded,
+                    size: 15.0, onTap: _qCcFixBusy ? null : _qCcFixUndo),
               ),
+              const SizedBox(width: 8.0),
+            ],
+            Expanded(
+              child: _qCcPill(_qCcFixEnd ? 'กำลังบันทึก…' : 'เสร็จ', null,
+                  solid: true,
+                  busy: _qCcFixEnd,
+                  size: 15.0,
+                  onTap: _qCcFixEnd ? null : _qCcFixDone),
             ),
-          ),
+          ]),
         ]),
       ),
     );
@@ -12574,71 +13118,9 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
         ),
       );
 
-  /// ปุ่มหลักในรอยเว้า: บันทึกด้วยเสียงพูด (ไมค์ขาว) → กำลังฟัง = หยุดและบันทึก (สี่เหลี่ยมขาว)
-  /// → กำลังถอดเสียง = ปุ่มเทา วงหมุน กดไม่ได้
-  Widget _qCcCta() {
-    final sp = _qCcSp;
-    return AnimatedBuilder(
-      animation: sp ?? const AlwaysStoppedAnimation(0),
-      builder: (context, _) {
-        final st = sp?.state ?? ErSpeechState.idle;
-        final rec = st == ErSpeechState.listening;
-        final busy =
-            st == ErSpeechState.processing || st == ErSpeechState.permission;
-        return _Press(
-          radius: 100.0,
-          child: GestureDetector(
-            onTap: busy ? null : _qCcMic,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              height: 44.0,
-              padding: const EdgeInsets.symmetric(horizontal: 22.0),
-              decoration: BoxDecoration(
-                color: busy ? const Color(0xFFF1F3F4) : _blue,
-                borderRadius: BorderRadius.circular(100.0),
-              ),
-              child:
-                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                SizedBox(
-                  width: 22.0,
-                  height: 22.0,
-                  child: Center(
-                    child: busy
-                        ? const SizedBox(
-                            width: 18.0,
-                            height: 18.0,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2.0, color: _blue))
-                        : rec
-                            ? Container(
-                                width: 13.0,
-                                height: 13.0,
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(3.0),
-                                ),
-                              )
-                            : const Icon(Icons.mic_rounded,
-                                size: 22.0, color: Colors.white),
-                  ),
-                ),
-                const SizedBox(width: 8.0),
-                Text(
-                    rec
-                        ? 'หยุดและบันทึก'
-                        : busy
-                            ? 'กำลังถอดเสียง…'
-                            : 'บันทึกด้วยเสียงพูด',
-                    style: _t(14.0,
-                        color: busy ? _ink2 : Colors.white,
-                        weight: FontWeight.w700)),
-              ]),
-            ),
-          ),
-        );
-      },
-    );
-  }
+  /// ปุ่มหลักในรอยเว้าตอนยังไม่มีคำเล่า: เปิดหน้าฟัง (หน้าเดียวกับพูดเพิ่มหรือแก้)
+  Widget _qCcCta() => _qCcPill('บันทึกด้วยเสียงพูด', Icons.mic_rounded,
+      solid: true, height: 44.0, onTap: _qCcFixStart);
 
   /// header แบบโปรไฟล์ผู้ป่วย (เหมือนหน้ารายละเอียดผู้ป่วย): รูป + เพศ
   /// ชื่อ อายุ HN | แพ้ยา โรคประจำตัว · ยังไม่ระบุตัวตน = รูปว่าง + คำแนะนำ
@@ -12821,7 +13303,6 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
     'ผู้แจ้งข้อมูล': 'ใครเป็นผู้ให้ข้อมูลอาการและประวัติ',
     'อาการสำคัญ': 'อาการหลักที่ทำให้ผู้ป่วยมาห้องฉุกเฉิน',
     'สัญญาณชีพ': 'ค่าที่เกินเกณฑ์จะเป็นสีแดง',
-    'ความรู้สึกตัว GCS และรูม่านตา': 'เลือก E V M ระบบรวมคะแนน GCS ให้',
     'NEWS2': 'คำนวณจากสัญญาณชีพที่กรอก',
     '1  จะเสียชีวิต ต้องช่วยทันที': 'ใช่ข้อใดข้อหนึ่ง = ESI 1',
     '2  เสี่ยง ซึม ปวด': 'ใช่ข้อใดข้อหนึ่ง = ESI 2',
@@ -12894,7 +13375,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
           _triVal('gcs') != null || _triGcsClosed() != null,
           tri[1]
         ),
-        ('ระดับความปวด', _triPain != null, tri[6]),
+        ('ระดับความเจ็บปวด', _triPain != null, tri[6]),
         // NEWS2: แสดงเป็น banner ใต้การ์ดสัญญาณชีพแล้ว ไม่มีการ์ดแยก (tri[2])
         ('ต้องช่วยชีวิตทันที', adv != null, tri[3]),
         ('เสี่ยง ซึม ปวด', adv != null, tri[4]),
@@ -12914,7 +13395,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       'Fast track': 'อาการ',
       'สัญญาณชีพ': 'สัญญาณชีพ',
       'ความรู้สึกตัว GCS': 'สัญญาณชีพ',
-      'ระดับความปวด': 'สัญญาณชีพ',
+      'ระดับความเจ็บปวด': 'สัญญาณชีพ',
       'ต้องช่วยชีวิตทันที': 'ระดับ ESI',
       'เสี่ยง ซึม ปวด': 'ระดับ ESI',
       'กิจกรรมที่ต้องทำ': 'ระดับ ESI',
@@ -12991,7 +13472,7 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
           'ความรู้สึกตัว GCS' => [
               ('ความรู้สึกตัว', _triLoc != null, null),
               ('GCS', vs('gcs') || _triGcsClosed() != null, 'pick:การลืมตา'),
-              ('รูม่านตา', _triPupil.isNotEmpty, null),
+              ('รูม่านตา', _triPupil.isNotEmpty, 'pupil'),
             ],
           _ => const [],
         };
@@ -12999,6 +13480,10 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       void go() {
         final c = (field == null ? null : _qFieldKeys[field]?.currentContext) ??
             _qSecKeys['$_qTab|$sec']?.currentContext;
+        // รูม่านตาอยู่ใน banner: แตะจากสารบัญ = กางแผงให้ด้วย (แผงเลื่อนตัวเองให้เห็นครบ)
+        if (field == 'pupil' && c != null && !_triPupilOpen) {
+          setState(() => _triPupilOpen = true);
+        }
         if (c != null) {
           Scrollable.ensureVisible(c,
               duration: const Duration(milliseconds: 380),
