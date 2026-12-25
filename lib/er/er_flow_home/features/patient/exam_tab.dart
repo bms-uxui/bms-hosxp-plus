@@ -1153,7 +1153,13 @@ extension _FeaturesPatientExamTabPart on _ErFlowHomeWidgetState {
                 'Template การตรวจ', Icons.bookmarks_rounded, _openPeTemplates,
                 primary: false),
             const SizedBox(width: 8.0),
-            _uiButton('บันทึกครั้งใหม่ด้วยเสียง', Icons.mic_rounded,
+            _uiButton(
+                ErAi.can(ErAiPart.voice)
+                    ? 'บันทึกครั้งใหม่ด้วยเสียง'
+                    : 'บันทึกครั้งใหม่',
+                ErAi.can(ErAiPart.voice)
+                    ? Icons.mic_rounded
+                    : Icons.add_rounded,
                 () => _openSpeech(step: _peStep)),
           ],
         ]),

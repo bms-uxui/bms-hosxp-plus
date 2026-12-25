@@ -14,13 +14,110 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:posthog_flutter/posthog_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 export 'er_so_import.dart';
 export 'er_pdf_view.dart';
 export 'er_baimon_figure.dart';
 
+/// บริการ AI ที่เปิดปิดแยกได้ (ตั้งค่า > ผู้ช่วย AI)
+/// ทุกจุดที่ใช้ AI ต้องอยู่ในบริการใดบริการหนึ่ง: ปุ่มบนจอเช็ก [ErAi.can] และคำขอส่ง part ชุดเดียวกัน
+enum ErAiPart {
+  /// สรุปเคสบนหน้าภาพรวม และการ์ดสรุปในแชต
+  overview,
+
+  /// สรุปและร่างเอกสาร: อาการสำคัญ HPI งานพยาบาล SBAR สรุปจำหน่าย
+  draft,
+
+  /// แนะนำให้เลือก: อาการ วินิจฉัย ICD-10 ชุดคำสั่ง แผนการพยาบาล ฟอร์มอุบัติเหตุ แผนกที่ปรึกษา
+  suggest,
+
+  /// พูดแทนพิมพ์ และฟังข้อความ
+  voice,
+
+  /// อ่านจากรูป: จอวัดสัญญาณชีพ ใบ Standing order ภาพวาดตรวจร่างกาย
+  scan,
+
+  /// แชตใบหม่อน
+  chat,
+}
+
+/// บริการนี้ถูกปิดไว้ (ตั้งค่า > ผู้ช่วย AI): ไม่มีคำขอออกจากเครื่อง
+class ErAiOff implements Exception {
+  const ErAiOff();
+
+  @override
+  String toString() => 'ปิดบริการ AI นี้อยู่ เปิดได้ที่ตั้งค่า ผู้ช่วย AI';
+}
+
 class ErAi {
   ErAi._();
+
+  // ---------------------------------------------------------------- เปิด/ปิด
+  /// สวิตช์หลักของ AI ทุกตัว (จำในเครื่อง) · ปิด = หน้าจอซ่อนปุ่ม AI ทุกจุด
+  /// และ [chat] [vision] [transcribe] [speak] ไม่ส่งอะไรออกไปเลย แม้มีจุดที่ลืมซ่อน
+  static bool _on = true;
+  static bool get on => _on;
+
+  /// บริการที่ผู้ใช้ปิดแยกไว้ (จำไว้แม้ปิดสวิตช์หลัก เปิดกลับแล้วได้ชุดเดิม)
+  static Set<ErAiPart> _off = {};
+
+  /// ผู้ใช้เลือกบริการนี้ไว้ไหม (ไม่ดูสวิตช์หลัก)
+  static bool picked(ErAiPart p) => !_off.contains(p);
+
+  /// ใช้บริการนี้ได้ตอนนี้ไหม · ทุกปุ่ม AI บนจอเช็กตัวนี้
+  static bool can(ErAiPart p) => _on && picked(p);
+
+  static const String _prefKey = 'er_ai_enabled';
+  static const String _offKey = 'er_ai_off_parts';
+
+  /// ค่าเดิมก่อนแยกบริการ (สวิตช์ AI Overview อย่างเดียว)
+  static const String _oldOverviewKey = 'er_ai_overview';
+  static Future<void>? _loading;
+  // ค่าที่ผู้ใช้เพิ่งเลือกต้องไม่ถูกค่าเก่าที่กำลังอ่านทับ
+  static bool _onSet = false, _offSet = false;
+
+  /// อ่านค่าที่จำไว้ (ครั้งเดียวต่อการเปิดแอป) · อ่านไม่ได้ = ใช้ค่าเดิม
+  static Future<void> load() => _loading ??= () async {
+        try {
+          final p = await SharedPreferences.getInstance();
+          if (!_onSet) _on = p.getBool(_prefKey) ?? _on;
+          if (_offSet) return;
+          final off = p.getStringList(_offKey);
+          if (off != null) {
+            _off = {
+              for (final x in ErAiPart.values)
+                if (off.contains(x.name)) x
+            };
+          } else if (p.getBool(_oldOverviewKey) == false) {
+            _off = {ErAiPart.overview};
+          }
+        } catch (_) {}
+      }();
+
+  static Future<void> setEnabled(bool v) async {
+    _onSet = true;
+    _on = v;
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setBool(_prefKey, v);
+    } catch (_) {}
+  }
+
+  static Future<void> setPart(ErAiPart part, bool v) async {
+    _offSet = true;
+    _off = v ? ({..._off}..remove(part)) : {..._off, part};
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setStringList(_offKey, [for (final x in _off) x.name]);
+    } catch (_) {}
+  }
+
+  /// ด่านก่อนส่งทุกคำขอ: รออ่านค่าที่จำไว้ก่อน แล้วค่อยตัดสิน
+  static Future<void> _gate(ErAiPart part) async {
+    await load();
+    if (!can(part)) throw const ErAiOff();
+  }
 
   static const String llmBase = 'https://vllm-gemma.bmscloud.in.th';
   static const String llmFastBase = 'https://vllm-qwen.bmscloud.in.th';
@@ -90,11 +187,13 @@ class ErAi {
   /// คุยกับ LLM คืนข้อความคำตอบล้วน ๆ
   static Future<String> chat(
     List<Map<String, String>> messages, {
+    required ErAiPart part,
     bool fast = false,
     bool json = false,
     double temperature = 0.2,
     int maxTokens = 700,
   }) async {
+    await _gate(part);
     final base = fast ? llmFastBase : llmBase;
     final model = fast ? 'vllm-qwen' : 'vllm-gemma';
     final traceId = _newTraceId();
@@ -158,7 +257,10 @@ class ErAi {
 
   /// ถามโมเดลพร้อมรูป (Gemma รองรับภาพ) คืนข้อความคำตอบ · ใช้อ่านตัวเลขจากจอ monitor
   static Future<String> vision(String prompt, Uint8List image,
-      {String mime = 'image/jpeg', int maxTokens = 300}) async {
+      {String mime = 'image/jpeg',
+      int maxTokens = 300,
+      ErAiPart part = ErAiPart.scan}) async {
+    await _gate(part);
     final traceId = _newTraceId();
     final startedAt = DateTime.now();
     // Retain the textual instruction but not the source image itself: image
@@ -292,6 +394,7 @@ class ErAi {
   /// ถอดเสียงจากไฟล์ WAV (16 kHz mono) — ไม่ระบุภาษาให้โมเดลเดาเอง
   /// เพราะหมอพูดไทยปนอังกฤษ
   static Future<String> transcribe(Uint8List wav) async {
+    await _gate(ErAiPart.voice);
     final req = http.MultipartRequest(
         'POST', Uri.parse('$asrBase/v1/audio/transcriptions'))
       ..files
@@ -332,6 +435,7 @@ class ErAi {
 
   /// สังเคราะห์เสียงพูดไทย คืนไบต์ MP3
   static Future<Uint8List> speak(String text, {String voice = 'female'}) async {
+    await _gate(ErAiPart.voice);
     final res = await http
         .post(
           Uri.parse('$ttsBase/v1/audio/speech'),

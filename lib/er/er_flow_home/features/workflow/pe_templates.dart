@@ -171,7 +171,10 @@ extension _FeaturesWorkflowPeTemplatesPart on _ErFlowHomeWidgetState {
                         style: _t(14.0,
                             color: _inkTitle, weight: FontWeight.w700)),
                     const SizedBox(height: 2.0),
-                    Text('ชุดระบบที่ตรวจบ่อย เรียกใช้ตอนบันทึกด้วยเสียง',
+                    Text(
+                        ErAi.can(ErAiPart.voice)
+                            ? 'ชุดระบบที่ตรวจบ่อย เรียกใช้ตอนบันทึกด้วยเสียง'
+                            : 'ชุดระบบที่ตรวจบ่อย เรียกใช้ตอนบันทึกผลตรวจ',
                         style: _t(10.0, color: _ink3)),
                     const SizedBox(height: 12.0),
                     _uiButton(
@@ -2688,7 +2691,7 @@ $list
 ตอบ JSON เท่านั้น: {"items":[{"i":0,"kind":"skin|bone|organ","organ":"","label":"คำสั้น ๆ เช่น แผลถลอก กระดูกหัก"}]}''';
     final j = ErAi.extractJson(await ErAi.chat([
       {'role': 'user', 'content': prompt}
-    ], fast: true, json: true, maxTokens: 400));
+    ], part: ErAiPart.scan, fast: true, json: true, maxTokens: 400));
     return {
       for (final raw in (j?['items'] as List?) ?? const [])
         if (raw is Map && raw['i'] is num)
@@ -3349,8 +3352,9 @@ class _PeFullEditorState extends State<_PeFullEditor> {
       final out = img == null
           ? await ErAi.chat([
               {'role': 'user', 'content': prompt}
-            ], json: true, maxTokens: 700)
-          : await ErAi.vision(prompt, img, mime: mime, maxTokens: 700);
+            ], part: ErAiPart.voice, json: true, maxTokens: 700)
+          : await ErAi.vision(prompt, img,
+              mime: mime, maxTokens: 700, part: ErAiPart.voice);
       final j = ErAi.extractJson(out);
       final shapes = (j?['shapes'] as List?) ?? const [];
       // พิกัดภาพ → พิกัดกรอบ (กรอบกว้าง 1 สูง 4/3 ในหน่วยสัดส่วน)
@@ -3682,7 +3686,7 @@ class _PeFullEditorState extends State<_PeFullEditor> {
         icon(Icons.layers_clear_outlined, 'ล้างเส้นทั้งหมด',
             _d.strokes.isEmpty ? null : _clearAll),
         const SizedBox(width: 4.0),
-        _micPill(),
+        if (ErAi.can(ErAiPart.voice)) _micPill(),
         const SizedBox(width: 8.0),
         _attachMenu(
           Container(
@@ -4002,7 +4006,7 @@ class _PeFullEditorState extends State<_PeFullEditor> {
                       child: Row(children: [
                         _phoneHistory(),
                         const Spacer(),
-                        _micPill(),
+                        if (ErAi.can(ErAiPart.voice)) _micPill(),
                       ]),
                     ),
                   ]),

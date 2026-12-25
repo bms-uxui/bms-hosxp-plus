@@ -5158,7 +5158,8 @@ extension _FeaturesPatientConsultPart on _ErFlowHomeWidgetState {
     d.dept = dept;
     d.urgent = urgent ?? false;
     _openConsultPane();
-    if (dept == null || urgent == null) _csAiPick(d);
+    if (ErAi.can(ErAiPart.suggest) && (dept == null || urgent == null))
+      _csAiPick(d);
   }
 
   /// ใบหม่อนวิเคราะห์เคส + ข้อความ แล้วเลือกแผนกและความเร่งด่วน
@@ -5181,7 +5182,7 @@ ${_caseContext()}
 ตอบ JSON เท่านั้น: {"dept":"<แผนก>","urgent":true หรือ false}'''
         },
         {'role': 'user', 'content': d.q.text},
-      ], json: true, fast: true, maxTokens: 400);
+      ], part: ErAiPart.suggest, json: true, fast: true, maxTokens: 400);
       r = ErAi.extractJson(out);
     } catch (_) {
       // ใช้ AI ไม่ได้ = ฟอร์มยังกรอกเองได้ตามปกติ

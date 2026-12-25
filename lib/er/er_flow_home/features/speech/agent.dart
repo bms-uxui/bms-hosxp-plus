@@ -125,14 +125,20 @@ extension _FeaturesSpeechAgentPart on _ErFlowHomeWidgetState {
       _resetSpeechCase();
       _speechHn = _caseP().hn;
     }
-    if (_reviewJson != null || _reviewJob != null) return;
+    if (!ErAi.can(ErAiPart.voice) || _reviewJson != null || _reviewJob != null)
+      return;
     _reviewJob = () async {
       try {
         await ErFormKb.load();
         final out = await ErAi.chat([
           {'role': 'system', 'content': _agentSystem(0)},
           {'role': 'user', 'content': _greetPrompt(0)},
-        ], fast: true, json: true, maxTokens: 900, temperature: 0.3);
+        ],
+            part: ErAiPart.voice,
+            fast: true,
+            json: true,
+            maxTokens: 900,
+            temperature: 0.3);
         final data = ErAi.extractJson(out);
         if (data == null) return;
         final reply =
@@ -203,6 +209,8 @@ extension _FeaturesSpeechAgentPart on _ErFlowHomeWidgetState {
 
   /// หุ่นทักทายเมื่อเปิดโหมดพูดหรือขึ้นขั้นใหม่ บอกว่ายังขาดช่องไหน
   Future<void> _agentGreet() async {
+    // ปิด AI: เปิดฟอร์มแล้วกรอกเอง ไม่มีผู้ช่วยทักทาย
+    if (!ErAi.can(ErAiPart.voice)) return;
     final gen = ++_agentGen;
     // ขั้นทบทวนเคส: ถ้าเตรียมไว้แล้วพูดได้ทันที
     if (_speechStep == 0 && _filled[0].isEmpty) {
@@ -253,7 +261,12 @@ extension _FeaturesSpeechAgentPart on _ErFlowHomeWidgetState {
         {'role': 'system', 'content': _agentSystem(_speechStep)},
         ..._historyMessages(max: 8),
         {'role': 'user', 'content': _greetPrompt(_speechStep)},
-      ], fast: true, json: true, maxTokens: 800, temperature: 0.4);
+      ],
+          part: ErAiPart.voice,
+          fast: true,
+          json: true,
+          maxTokens: 800,
+          temperature: 0.4);
       if (!mounted || gen != _agentGen) return;
       final data = ErAi.extractJson(out) ?? const {};
       final text = _applyGreet(data);
@@ -303,7 +316,7 @@ extension _FeaturesSpeechAgentPart on _ErFlowHomeWidgetState {
             'พูดว่า: "$userText"\n'
             'ตอบเป็น JSON ตามรูปแบบที่กำหนด',
       },
-    ], json: true, fast: true, maxTokens: 900);
+    ], part: ErAiPart.voice, json: true, fast: true, maxTokens: 900);
     debugPrint('ErAi LLM ${DateTime.now().difference(t0).inMilliseconds} ms');
     if (!mounted || gen != _agentGen) return;
     final data = ErAi.extractJson(out) ?? const {};

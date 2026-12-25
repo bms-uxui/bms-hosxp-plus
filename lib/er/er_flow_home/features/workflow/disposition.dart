@@ -162,7 +162,7 @@ extension _FeaturesWorkflowDispositionPart on _ErFlowHomeWidgetState {
                     border: Border.all(color: cur == opts[i] ? _blue : _line),
                   ),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    if (i == 0) ...[
+                    if (i == 0 && ErAi.can(ErAiPart.suggest)) ...[
                       Icon(Icons.auto_awesome_rounded,
                           size: 11.0,
                           color: cur == opts[i] ? Colors.white : _blue),
@@ -375,14 +375,14 @@ extension _FeaturesWorkflowDispositionPart on _ErFlowHomeWidgetState {
             });
           }
           // ครั้งแรกของเคสและยังไม่ได้เขียนอะไร = ใบหม่อนรวบรวมจากเคสให้เลย
-          if (_sbarAi == null && _sbarEmpty) {
+          if (ErAi.can(ErAiPart.draft) && _sbarAi == null && _sbarEmpty) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (ctx.mounted && _sbarAi == null) _sbarCollect();
             });
           }
           return _dispPhoneTitle('เขียนการส่งต่อ (SBAR)');
         }),
-        _sbarAiLine(),
+        if (ErAi.can(ErAiPart.draft)) _sbarAiLine(),
         _QAiGlow(
           at: _sbarAi?.at,
           radius: 12.0,
@@ -594,7 +594,12 @@ extension _FeaturesWorkflowDispositionPart on _ErFlowHomeWidgetState {
 ตอบ JSON เท่านั้น: {"s":[""],"b":[""],"a":[""],"r":[""]}'''
         },
         {'role': 'user', 'content': 'ข้อมูลเคส:\n$src'},
-      ], json: true, fast: true, temperature: 0.1, maxTokens: 1200)
+      ],
+              part: ErAiPart.draft,
+              json: true,
+              fast: true,
+              temperature: 0.1,
+              maxTokens: 1200)
           .timeout(const Duration(seconds: 45));
       r = ErAi.extractJson(out);
     } catch (e) {

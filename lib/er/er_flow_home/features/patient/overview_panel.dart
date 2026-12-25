@@ -1446,7 +1446,7 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
 - ภาษาไทยสุภาพ กระชับ ไม่มีหัวข้อ ไม่มีสัญลักษณ์นำหน้า'''
           },
           {'role': 'user', 'content': facts.join('\n')},
-        ], fast: true, temperature: 0.1, maxTokens: 300);
+        ], part: ErAiPart.draft, fast: true, temperature: 0.1, maxTokens: 300);
       } catch (_) {}
       final txt = out.trim();
       final src = facts.join(' ').replaceAll(',', '');
@@ -2631,7 +2631,7 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
             _actOrdersLink(),
             const SizedBox(height: 16.0),
           ],
-          if (_actKind == null) _nurseInsight(),
+          if (_actKind == null && ErAi.can(ErAiPart.draft)) _nurseInsight(),
         ]);
   }
 
@@ -3889,8 +3889,9 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
     // หัวแบบการ์ดคำสั่งแพทย์: ชื่อใหญ่ + บรรทัดรอง · ไม่มี avatar ซ้อนบนหัว (ชื่อไม่ถูกตัด)
     // เนื้อหา: อาการล่าสุด (หลายคนบันทึก = สรุป AI) แล้วไทม์ไลน์คอลัมน์เวลาแบบกิจกรรมพยาบาล
     final multi = recs.length > 1;
-    final aiRes = multi ? _ccAi[c.hn] : null;
+    final aiRes = multi && ErAi.can(ErAiPart.draft) ? _ccAi[c.hn] : null;
     if (multi &&
+        ErAi.can(ErAiPart.draft) &&
         aiRes == null &&
         !_ccAiBusy.contains(c.hn) &&
         !_ccAiErr.containsKey(c.hn)) {
@@ -4254,7 +4255,9 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
                                                 'บันทึกล่าสุด',
                                                 _clock(latest.time)
                                               );
-                            final ai = who == null && multi;
+                            final ai = who == null &&
+                                multi &&
+                                ErAi.can(ErAiPart.draft);
                             // สรุป AI เสร็จแล้ว: บรรทัดเดียว ไอคอน i + ข้อความเทา
                             if (ai && aiRes != null) {
                               return Align(
@@ -4553,8 +4556,10 @@ extension _FeaturesPatientOverviewPanelPart on _ErFlowHomeWidgetState {
               ? _hpiWho!.$2
               : (multi || whos.isEmpty ? null : whos.first);
           final cur = sel == null ? null : byWho[sel]!;
-          final aiSum = multi ? _hpiSum[c.hn] : null;
+          final aiSum =
+              multi && ErAi.can(ErAiPart.draft) ? _hpiSum[c.hn] : null;
           if (multi &&
+              ErAi.can(ErAiPart.draft) &&
               aiSum == null &&
               !_hpiSumBusy.contains(c.hn) &&
               !_hpiSumErr.contains(c.hn)) {

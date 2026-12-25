@@ -713,7 +713,7 @@ extension _FeaturesPatientEmrProgressPart on _ErFlowHomeWidgetState {
           'content': '${_caseContext()}\n${_vsText()}\nงานที่ค้าง: '
               '${_allTasks.where((t) => !_isDone(t.title)).map((t) => t.title).join(', ')}'
         },
-      ], fast: true, json: true, maxTokens: 900);
+      ], part: ErAiPart.draft, fast: true, json: true, maxTokens: 900);
       final a = raw.indexOf('{'), b = raw.lastIndexOf('}');
       final j = jsonDecode(raw.substring(a, b + 1)) as Map<String, dynamic>;
       final items = [
@@ -936,7 +936,7 @@ extension _FeaturesPatientEmrProgressPart on _ErFlowHomeWidgetState {
     return ListView(
       padding: const EdgeInsets.all(12.0),
       children: [
-        _pnAiCard(),
+        if (ErAi.can(ErAiPart.draft)) _pnAiCard(),
         Container(
           padding: const EdgeInsets.fromLTRB(12.0, 10.0, 12.0, 12.0),
           decoration: _clyCardDeco,

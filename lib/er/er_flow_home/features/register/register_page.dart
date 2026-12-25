@@ -3167,7 +3167,10 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
 
   /// AI (ErAi เร็ว, JSON) เลือกจากตัวเลือกที่มีอยู่เท่านั้น · ผิดพลาด/ช้า = เงียบ (กฎคำยังทำงาน)
   Future<void> _qCcAi(String text) async {
-    if (!mounted || text == _qCcAiDone || _qCcAiBusy) return;
+    if (!ErAi.can(ErAiPart.suggest) ||
+        !mounted ||
+        text == _qCcAiDone ||
+        _qCcAiBusy) return;
     _qCcAiDone = text;
     setState(() => _qCcAiBusy = true);
     try {
@@ -3203,7 +3206,12 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
               'อาการที่ถูกปฏิเสธ (เช่น ไม่มีไข้) ไม่ต้องเลือก',
         },
         {'role': 'user', 'content': text},
-      ], fast: true, json: true, temperature: 0.0, maxTokens: 450)
+      ],
+              part: ErAiPart.suggest,
+              fast: true,
+              json: true,
+              temperature: 0.0,
+              maxTokens: 450)
           .timeout(const Duration(seconds: 12));
       final j =
           jsonDecode(raw.substring(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
@@ -11088,7 +11096,9 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
             ? _qCcTagLabels[1]
             : busy
                 ? _qCcTagLabels[2]
-                : _qCcTagLabels[0]);
+                : ErAi.can(ErAiPart.suggest)
+                    ? _qCcTagLabels[0]
+                    : 'เลือกอาการให้');
         final critBadge = crit <= 0
             ? null
             : Container(
@@ -11124,7 +11134,10 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
             ),
           );
         } else if (text.isEmpty && !live) {
-          body = Text('แตะ "บันทึกด้วยเสียงพูด" แล้วให้ผู้ป่วยเล่าได้เลย',
+          body = Text(
+              ErAi.can(ErAiPart.voice)
+                  ? 'แตะ "บันทึกด้วยเสียงพูด" แล้วให้ผู้ป่วยเล่าได้เลย'
+                  : 'แตะ "พิมพ์คำเล่า" แล้วพิมพ์ตามที่ผู้ป่วยเล่า',
               style: _t(16.0, color: _ink3, weight: FontWeight.w500));
         } else {
           // คำเล่า (ดำ) + ส่วนที่กำลังฟัง/ถอด (ดำ 20%) แบบเฟรมกำลังฟัง
@@ -11247,7 +11260,9 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                       ]),
                       if (!narrow) ...[
                         const SizedBox(height: 8.0),
-                        Text('พูดหรือพิมพ์ตามที่ผู้ป่วยเล่า AI เลือกอาการให้',
+                        Text(
+                            '${ErAi.can(ErAiPart.voice) ? 'พูดหรือ' : ''}พิมพ์ตามที่ผู้ป่วยเล่า '
+                            '${ErAi.can(ErAiPart.suggest) ? 'AI เลือกอาการให้' : 'ระบบเลือกอาการที่ตรงคำให้'}',
                             style: _t(14.0,
                                 color: _ink2, weight: FontWeight.w500)),
                       ],
@@ -11258,20 +11273,22 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
               // กำลังฟัง = คลื่นเสียงจริง + เวลาที่อัดใต้คำเล่า
               // ยังไม่มีคำเล่า = ไม่ต้องมีช่อง (ผู้ใช้ 2026-11-27 "ตอนก็ยังไม่ต้องมี field สิ") มีแค่ปุ่มในรอยเว้า
               // เริ่มพิมพ์/พูด/มีอาการที่เลือก = ช่องค่อย ๆ ขยายออกมา
-              Positioned(
-                left: gx,
-                top: gy,
-                width: gearD,
-                height: gearD,
-                child: _QVoiceGear(
-                    layer: 2,
-                    play: play,
-                    listening: rec,
-                    floor: (showField
-                            ? panelTop - (live ? 10.0 : 0.0)
-                            : stageH + 16.0) -
-                        gy),
-              ),
+              // ฟองเสียงกับประกาย AI = มีเฉพาะตอนเปิด AI
+              if (ErAi.can(ErAiPart.voice))
+                Positioned(
+                  left: gx,
+                  top: gy,
+                  width: gearD,
+                  height: gearD,
+                  child: _QVoiceGear(
+                      layer: 2,
+                      play: play,
+                      listening: rec,
+                      floor: (showField
+                              ? panelTop - (live ? 10.0 : 0.0)
+                              : stageH + 16.0) -
+                          gy),
+                ),
               // การ์ดอัดเสียงขึ้นบังหัวข้อ (ผู้ใช้ 2026-11-27 "ให้มันขึ้นบัง headline ไปเลย") อยู่ชั้นบนสุดเหนือภาพ hero
               // ช่อง/การ์ดอัดเสียงเปลี่ยนแบบนุ่ม (ผู้ใช้ 2026-11-27 "appear bottom sheet ไม่ smooth เลย"):
               // ความสูงขยาย 320 ms พร้อมเนื้อหาจางเข้าและเลื่อนขึ้นเล็กน้อย · รอยเว้าปิด/เปิดจังหวะเดียวกัน
@@ -12131,9 +12148,12 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
                                 key: const ValueKey('save'),
                                 child: _qCcSaveBtn())
                             : Row(key: const ValueKey('idle'), children: [
-                                _qCcKb(),
-                                const SizedBox(width: 8.0),
-                                Expanded(child: _qCcCta()),
+                                if (ErAi.can(ErAiPart.voice)) ...[
+                                  _qCcKb(),
+                                  const SizedBox(width: 8.0),
+                                  Expanded(child: _qCcCta()),
+                                ] else
+                                  Expanded(child: _qCcTypeCta()),
                               ]),
                       ),
                     ),
@@ -12529,6 +12549,30 @@ extension _QuickRegisterPart on _ErFlowHomeWidgetState {
       },
     );
   }
+
+  /// ปุ่มหลักในรอยเว้าเมื่อปิด AI: พิมพ์คำเล่า (ไม่มีปุ่มพูด)
+  Widget _qCcTypeCta() => _Press(
+        radius: 100.0,
+        child: GestureDetector(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => _qCcTyping = true);
+          },
+          child: Container(
+            height: 44.0,
+            decoration: BoxDecoration(
+                color: _blue, borderRadius: BorderRadius.circular(100.0)),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const Icon(Icons.keyboard_alt_rounded,
+                  size: 20.0, color: Colors.white),
+              const SizedBox(width: 8.0),
+              Text('พิมพ์คำเล่า',
+                  style:
+                      _t(14.0, color: Colors.white, weight: FontWeight.w700)),
+            ]),
+          ),
+        ),
+      );
 
   /// ปุ่มหลักในรอยเว้า: บันทึกด้วยเสียงพูด (ไมค์ขาว) → กำลังฟัง = หยุดและบันทึก (สี่เหลี่ยมขาว)
   /// → กำลังถอดเสียง = ปุ่มเทา วงหมุน กดไม่ได้

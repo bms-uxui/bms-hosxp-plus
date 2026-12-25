@@ -12,6 +12,9 @@ const String _dcNoteLabel = 'สรุปจำหน่าย';
 mixin _FeaturesWorkflowDischargeNoteState on State<ErFlowHomeWidget> {
   /// กำลังร่างอยู่ (HN)
   final Set<String> _dcBusy = {};
+
+  /// เคสที่ข้อความในใบมาจาก AI (ต้องมีคำเตือนให้ตรวจทานเสมอ แม้ปิด AI ทีหลัง)
+  final Set<String> _dcByAi = {};
   String? _dcErr;
 }
 
@@ -82,9 +85,10 @@ extension _FeaturesWorkflowDischargeNotePart on _ErFlowHomeWidgetState {
               'รูปแบบ: หัวข้อขึ้นบรรทัดด้วย "# " รายการขึ้นต้นด้วย "• " ไม่ใส่ชื่อผู้ป่วย กระชับ อ่านง่าย ภาษาไทย'
         },
         {'role': 'user', 'content': data},
-      ], temperature: 0.2, maxTokens: 1100);
+      ], part: ErAiPart.draft, temperature: 0.2, maxTokens: 1100);
       if (!mounted) return;
       setState(() {
+        _dcByAi.add(hn);
         _filled[step][_dcNoteLabel] = out.trim();
         _inlineCtl['$step|$_dcNoteLabel']?.text = out.trim();
       });
@@ -113,15 +117,21 @@ extension _FeaturesWorkflowDischargeNotePart on _ErFlowHomeWidgetState {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(children: [
-            const Icon(Icons.auto_awesome_rounded, size: 18.0, color: _blue),
+            Icon(
+                ErAi.can(ErAiPart.draft)
+                    ? Icons.auto_awesome_rounded
+                    : Icons.description_rounded,
+                size: 18.0,
+                color: _blue),
             const SizedBox(width: 6.0),
             Expanded(
-              child: Text('Dr.Note ร่าง: $title',
+              child: Text(
+                  ErAi.can(ErAiPart.draft) ? 'Dr.Note ร่าง: $title' : title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: _t(13.5, color: _inkTitle, weight: FontWeight.w700)),
             ),
-            if (!busy)
+            if (!busy && ErAi.can(ErAiPart.draft))
               _miniBtn(
                   text.isEmpty
                       ? Icons.edit_note_rounded
@@ -141,7 +151,7 @@ extension _FeaturesWorkflowDischargeNotePart on _ErFlowHomeWidgetState {
                 label: 'Dr.Note กำลังร่าง$title…',
                 style: _t(11.5, color: _ink3),
                 rows: 5)
-          else if (text.isEmpty)
+          else if (text.isEmpty && ErAi.can(ErAiPart.draft))
             Text(
                 _dcErr ??
                     'กด "ร่างให้" แล้ว Dr.Note จะเขียนจากอาการ ผลตรวจ การวินิจฉัย และการรักษาใน ER ให้แพทย์ตรวจแก้',
@@ -157,15 +167,17 @@ extension _FeaturesWorkflowDischargeNotePart on _ErFlowHomeWidgetState {
                 border: Border.all(color: _line),
               ),
               child: _inlineInput(_dcNoteLabel, text,
-                  hint: '',
+                  hint: 'พิมพ์$title',
                   style: _t(12.5, color: _inkTitle, height: 1.5),
                   hintStyle: _t(12.5, color: _ink3),
                   rich: true,
                   maxLines: null),
             ),
-          const SizedBox(height: 8.0),
-          Text('ร่างโดย AI แพทย์ต้องตรวจทานและแก้ไขก่อนใช้',
-              style: _t(9.5, color: _ink3)),
+          if (ErAi.can(ErAiPart.draft) || _dcByAi.contains(_caseP().hn)) ...[
+            const SizedBox(height: 8.0),
+            Text('ร่างโดย AI แพทย์ต้องตรวจทานและแก้ไขก่อนใช้',
+                style: _t(9.5, color: _ink3)),
+          ],
         ],
       ),
     );

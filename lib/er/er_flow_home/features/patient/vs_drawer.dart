@@ -220,7 +220,7 @@ extension _FeaturesPatientVsDrawerPart on _ErFlowHomeWidgetState {
       final raw = await ErAi.chat([
         {'role': 'system', 'content': _vsPrompt},
         {'role': 'user', 'content': text},
-      ], fast: true, json: true, maxTokens: 120);
+      ], part: ErAiPart.voice, fast: true, json: true, maxTokens: 120);
       final m = raw.indexOf('{'), e = raw.lastIndexOf('}');
       final j = jsonDecode(raw.substring(m, e + 1)) as Map<String, dynamic>;
       if (!mounted) return;
@@ -627,7 +627,7 @@ extension _FeaturesPatientVsDrawerPart on _ErFlowHomeWidgetState {
                 : 'ล่าสุด ${c.times.last} น. · เว้นว่าง = ใช้ค่าเดิม',
             style: _t(10.0, color: _ink3)),
         const SizedBox(height: 12.0),
-        _vsMicBar(),
+        if (ErAi.can(ErAiPart.voice)) _vsMicBar(),
         Expanded(
           child: ListView(children: [for (final f in _vsFields) field(f)]),
         ),

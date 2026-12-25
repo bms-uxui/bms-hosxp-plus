@@ -223,6 +223,14 @@ HPI คือเอกสารที่ "โตขึ้นเรื่อย �
   void _hpiUseTemplate((String, String, String) t) {
     final cur = (_filled[_speechStep]['HPI'] ?? '').trim();
     if (_hpiManual && cur.isNotEmpty && !cur.contains('[')) {
+      // ปิด AI: ไม่มีตัวเรียบเรียง จึงต่อ template ท้ายข้อความเดิม ของที่เขียนไว้ไม่หาย
+      if (!ErAi.can(ErAiPart.draft)) {
+        setState(() {
+          _lastFilled = [(_speechStep, 'HPI', cur)];
+          _filled[_speechStep]['HPI'] = '$cur\n\n${_prettyHpi(t.$3)}';
+        });
+        return;
+      }
       _hpiApplyTemplate(t);
       return;
     }
@@ -246,7 +254,7 @@ HPI คือเอกสารที่ "โตขึ้นเรื่อย �
           sub: 'ประวัติอาการปัจจุบัน',
           initial: _filled[_speechStep][label] ?? '',
           hint: 'เช่น ผู้ป่วยหญิง 54 ปี ล้มศีรษะกระแทกพื้น 1 ชั่วโมงก่อนมา รพ.',
-          aiFill: _hpiAiFillFromCase,
+          aiFill: ErAi.can(ErAiPart.draft) ? _hpiAiFillFromCase : null,
           inWorkflow: true);
       if (v == null || !mounted) return;
       _hpiDraft = v;
@@ -456,7 +464,7 @@ HPI คือเอกสารที่ "โตขึ้นเรื่อย �
           hintStyle: _t(16.0, color: _ink3, weight: FontWeight.w400),
           saveStyle: (on) => _t(16.0, color: on ? _blue : _ink3),
           // ✦ = AI เติมจากเคสลงช่องเลย ไม่เปลี่ยนหน้า (ผู้ใช้ 2026-12-10 "ทำไมกดปุ่ม AI แล้วไปอีกหน้า")
-          aiRun: _hpiAiFillFromCase,
+          aiRun: ErAi.can(ErAiPart.draft) ? _hpiAiFillFromCase : null,
         ),
       );
 
@@ -637,7 +645,7 @@ HPI คือเอกสารที่ "โตขึ้นเรื่อย �
                 border: Border.all(color: _line),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                if (rec) ...[
+                if (rec && ErAi.can(ErAiPart.suggest)) ...[
                   const Icon(Icons.auto_awesome_rounded,
                       size: 11.0, color: _blue),
                   const SizedBox(width: 4.0),
@@ -690,7 +698,12 @@ HPI คือเอกสารที่ "โตขึ้นเรื่อย �
             '${_dxCaseText().split('\n').where((l) => l.startsWith('[') && !l.startsWith('[CC]') && !l.startsWith('[HPI]')).join('\n')}'
             '\n\nข้อความเดิมในช่อง HPI:\n${cur.trim().isEmpty ? '(ว่าง)' : cur}'
       },
-    ], fast: true, json: true, temperature: 0.1, maxTokens: 1200);
+    ],
+        part: ErAiPart.draft,
+        fast: true,
+        json: true,
+        temperature: 0.1,
+        maxTokens: 1200);
     final j = ErAi.extractJson(out);
     var v = (j?['hpi'] ?? '').toString().trim();
     // โมเดลวนซ้ำข้อความเดิมท้ายคำตอบ = ตัดตั้งแต่ช่วง 40 ตัวอักษรแรกที่ซ้ำกับก่อนหน้า
@@ -742,7 +755,12 @@ HPI คือเอกสารที่ "โตขึ้นเรื่อย �
           'role': 'user',
           'content': 'template (${t.$2}):\n${t.$3}\n\nที่แพทย์เล่า:\n$old'
         },
-      ], fast: true, json: true, temperature: 0.1, maxTokens: 900);
+      ],
+          part: ErAiPart.draft,
+          fast: true,
+          json: true,
+          temperature: 0.1,
+          maxTokens: 900);
       final v = (ErAi.extractJson(out)?['hpi'] ?? '').toString().trim();
       if (!mounted || v.isEmpty) return;
       setState(() {

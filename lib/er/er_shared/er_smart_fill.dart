@@ -266,7 +266,7 @@ Schema: ${jsonEncode([
             ])}'''
       },
       {'role': 'user', 'content': source},
-    ], json: true, temperature: 0, maxTokens: 2400);
+    ], part: ErAiPart.suggest, json: true, temperature: 0, maxTokens: 2400);
     final data = ErAi.extractJson(response);
     if (data == null || data['suggestions'] is! List) {
       throw const FormatException('Invalid extraction response');

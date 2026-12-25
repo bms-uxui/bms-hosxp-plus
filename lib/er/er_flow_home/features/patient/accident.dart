@@ -725,7 +725,8 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
               alignment: Alignment.topCenter,
               child: child,
             );
-        if (hidden) return anim(const SizedBox(width: double.infinity));
+        if (hidden || !ErAi.can(ErAiPart.suggest))
+          return anim(const SizedBox(width: double.infinity));
         final coins = [
           for (final (l, _) in found) (l, true),
           for (final l in rest) (l, false),
@@ -1127,7 +1128,8 @@ extension _FeaturesPatientAccidentPart on _ErFlowHomeWidgetState {
                                             });
                                           },
                                   ),
-                                if (voiceUseful(label))
+                                if (ErAi.can(ErAiPart.voice) &&
+                                    voiceUseful(label))
                                   IconButton(
                                     tooltip: 'พูดเพื่อกรอก$label',
                                     constraints: const BoxConstraints(
@@ -4436,21 +4438,24 @@ const _accRailSubs = [
 ];
 
 /// หัวข้อในหน้าแนะนำของแต่ละขั้นย่อย (ลำดับเดียวกับ _accRailSubs)
-const _accSubIntro = <List<(String, String)>>[
-  [
-    ('เหตุการณ์', 'เล่าให้ AI ช่วยกรอก วันเวลา สถานที่ ประเภท'),
-    ('ข้อมูลการมา', 'ประเภทการมา หน่วยที่ส่งมา ผู้นำส่ง'),
-    ('ปัจจัยเสี่ยง', 'แอลกอฮอล์ สารเสพติด เข็มขัดและหมวกนิรภัย'),
-  ],
-  [
-    ('AIS', 'ระดับความรุนแรงของแต่ละส่วนของร่างกาย'),
-    ('Trauma Score', 'RTS และ ISS คำนวณให้อัตโนมัติ'),
-  ],
-  [
-    ('การดูแลก่อนมาถึง', 'การดูแลที่ผู้ป่วยได้รับระหว่างนำส่ง ไม่บังคับ'),
-    ('หมายเหตุ', 'ข้อมูลอื่นที่ต้องบันทึกเพิ่ม ไม่บังคับ'),
-  ],
-];
+List<List<(String, String)>> get _accSubIntro => [
+      [
+        (
+          'เหตุการณ์',
+          '${ErAi.can(ErAiPart.suggest) ? 'เล่าให้ AI ช่วยกรอก ' : ''}วันเวลา สถานที่ ประเภท'
+        ),
+        ('ข้อมูลการมา', 'ประเภทการมา หน่วยที่ส่งมา ผู้นำส่ง'),
+        ('ปัจจัยเสี่ยง', 'แอลกอฮอล์ สารเสพติด เข็มขัดและหมวกนิรภัย'),
+      ],
+      [
+        ('AIS', 'ระดับความรุนแรงของแต่ละส่วนของร่างกาย'),
+        ('Trauma Score', 'RTS และ ISS คำนวณให้อัตโนมัติ'),
+      ],
+      [
+        ('การดูแลก่อนมาถึง', 'การดูแลที่ผู้ป่วยได้รับระหว่างนำส่ง ไม่บังคับ'),
+        ('หมายเหตุ', 'ข้อมูลอื่นที่ต้องบันทึกเพิ่ม ไม่บังคับ'),
+      ],
+    ];
 
 /// แถบช่วงความรุนแรง (แบบ _GcsBarPainter): ช่วงสีต่อกันเป็นเส้นหนาปลายมน · จุดค่า = วงขาว + สีระดับ
 /// bands = (เริ่ม, จบ, สี) เป็นสัดส่วน 0..1 · ช่วงที่กว้างเป็นศูนย์ (เช่น RTS ปกติ 7.84) = จุดปลายเส้น

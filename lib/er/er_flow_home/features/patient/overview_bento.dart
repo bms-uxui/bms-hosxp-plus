@@ -113,7 +113,7 @@ extension _FeaturesPatientOverviewBentoPart on _ErFlowHomeWidgetState {
                 // มือถือ: ปุ่มขอสรุป AI อยู่ปุ่มขวาสุดของการ์ดโปรไฟล์ (ผู้ใช้ 2026-12-09)
                 // ยังไม่ได้ขอ = ไม่แสดงแบนเนอร์ · ขอแล้ว = การ์ดสรุปขึ้นตรงนี้
                 // มือถือ: ไม่แสดง AI Overview ไปก่อน (ผู้ใช้ 2026-12-09)
-                if (_aovOn && !_ptPhone) ...[
+                if (ErAi.can(ErAiPart.overview) && !_ptPhone) ...[
                   _bentoSide(_aiOverview()),
                   const SizedBox(height: 10.0),
                 ],

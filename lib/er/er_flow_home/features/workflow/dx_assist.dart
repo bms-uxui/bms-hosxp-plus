@@ -211,7 +211,7 @@ extension _FeaturesWorkflowDxAssistPart on _ErFlowHomeWidgetState {
         {'role': 'system', 'content': sys},
         {'role': 'user', 'content': _dxCaseText()},
         // 2600 ไม่พอ: คำตอบภาษาไทย 3-5 โรคยาว ~8,000 ตัวอักษร ถูกตัดกลาง JSON = อ่านไม่ได้ (2026-12-15)
-      ], json: true, temperature: 0.1, maxTokens: 6000);
+      ], part: ErAiPart.suggest, json: true, temperature: 0.1, maxTokens: 6000);
       final j = ErAi.extractJson(out);
       if (j == null) throw 'อ่านคำตอบไม่ได้';
       List<String> strs(dynamic v) =>
@@ -1304,7 +1304,7 @@ extension _FeaturesWorkflowDxAssistPart on _ErFlowHomeWidgetState {
               '${dx.isEmpty ? '(ยังไม่ได้ลง ใช้ข้อมูลเคส)' : dx.map((d) => '- $d').join('\n')}\n\n'
               'ข้อมูลเคส:\n${_dxCaseText()}'
         },
-      ], json: true, temperature: 0.1, maxTokens: 500);
+      ], part: ErAiPart.suggest, json: true, temperature: 0.1, maxTokens: 500);
       final j = ErAi.extractJson(out);
       if (j == null) throw 'อ่านคำตอบไม่ได้';
       final codes = [
@@ -1332,6 +1332,7 @@ extension _FeaturesWorkflowDxAssistPart on _ErFlowHomeWidgetState {
   /// แถวไล่สีส้ม→ฟ้าจาง · ประกายส้ม · รหัสตัวหนา + ชื่อ · ป้ายหลัก/รอง · ✕ ปฏิเสธ · ✓ ยอมรับ
   /// ใต้รายการ = ปุ่มเส้นประ "ให้ AI ช่วยแนะนำ" (กำลังคิด = หมุน + กำลังให้ AI วิเคราะห์…)
   Widget _icdAiChips(bool big, {bool button = true}) {
+    if (!ErAi.can(ErAiPart.suggest)) return const SizedBox.shrink();
     final key = _icdAiKey;
     final asked = _icdAi.containsKey(key);
     final list = _icdAi[key];

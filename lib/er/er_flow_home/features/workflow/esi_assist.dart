@@ -137,10 +137,15 @@ extension _FeaturesWorkflowEsiAssistPart on _ErFlowHomeWidgetState {
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(children: [
-            const Icon(Icons.auto_awesome_rounded, size: 14.0, color: _blue),
-            const SizedBox(width: 5.0),
+            if (ErAi.can(ErAiPart.suggest)) ...[
+              const Icon(Icons.auto_awesome_rounded, size: 14.0, color: _blue),
+              const SizedBox(width: 5.0),
+            ],
             Expanded(
-              child: Text('สรุปความเร่งด่วนโดย AI',
+              child: Text(
+                  ErAi.can(ErAiPart.suggest)
+                      ? 'สรุปความเร่งด่วนโดย AI'
+                      : 'สรุปความเร่งด่วน',
                   style: _t(12.0, color: _blueHue, weight: FontWeight.w700)),
             ),
             Text('ตรวจทานก่อนยืนยัน', style: _t(9.5, color: _ink3)),

@@ -431,33 +431,37 @@ extension _FeaturesWorkflowWorkflowBlocksPart on _ErFlowHomeWidgetState {
                       style: _t(12.0, color: _ink3)),
                 ),
               const SizedBox(height: 14.0),
-              Material(
-                color: _blue,
-                borderRadius: BorderRadius.circular(100.0),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () {
-                    if (action == 'summary') {
-                      _closeSpeech();
-                      _openSummary();
-                    } else {
-                      _confirmStep();
-                    }
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 22.0, vertical: 10.0),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Text(action == 'summary' ? 'สร้างสรุปเคส' : 'ไปขั้นต่อไป',
-                          style: _t(13.0,
-                              color: Colors.white, weight: FontWeight.w700)),
-                      const SizedBox(width: 6.0),
-                      const Icon(Icons.arrow_forward_rounded,
-                          size: 18.0, color: Colors.white),
-                    ]),
+              if (action != 'summary' || ErAi.can(ErAiPart.overview))
+                Material(
+                  color: _blue,
+                  borderRadius: BorderRadius.circular(100.0),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () {
+                      if (action == 'summary') {
+                        _closeSpeech();
+                        _openSummary();
+                      } else {
+                        _confirmStep();
+                      }
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 22.0, vertical: 10.0),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text(
+                            action == 'summary'
+                                ? 'สร้างสรุปเคส'
+                                : 'ไปขั้นต่อไป',
+                            style: _t(13.0,
+                                color: Colors.white, weight: FontWeight.w700)),
+                        const SizedBox(width: 6.0),
+                        const Icon(Icons.arrow_forward_rounded,
+                            size: 18.0, color: Colors.white),
+                      ]),
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         );

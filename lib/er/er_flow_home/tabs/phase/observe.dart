@@ -4469,7 +4469,12 @@ extension _TabsPhaseObserveNdxPart on _ErFlowHomeWidgetState {
                       '${obs.isEmpty ? '' : '\n${obs.join('\n')}'}'
                       '${orders.isEmpty ? '' : '\n${orders.join('\n')}'}'
             },
-          ], fast: true, json: true, temperature: 0.1, maxTokens: 900);
+          ],
+              part: ErAiPart.suggest,
+              fast: true,
+              json: true,
+              temperature: 0.1,
+              maxTokens: 900);
           final j = ErAi.extractJson(out);
           // ขอไม่สำเร็จ = ไม่เก็บไว้ (กดใหม่ขอใหม่)
           if (j == null) {
@@ -4789,8 +4794,13 @@ extension _TabsPhaseObserveNdxPart on _ErFlowHomeWidgetState {
           inWorkflow: true,
           initial: initial,
           hint: hint,
-          aiFill: fill ?? (ai == null ? null : (_) => aiField(crumb, ai)),
-          aiLabel: ai == null ? null : 'AI ช่วยวิเคราะห์');
+          aiFill: fill ??
+              (ai == null || !ErAi.can(ErAiPart.suggest)
+                  ? null
+                  : (_) => aiField(crumb, ai)),
+          aiLabel: ai == null || !ErAi.can(ErAiPart.suggest)
+              ? null
+              : 'AI ช่วยวิเคราะห์');
       return v?.trim();
     }
 
@@ -5104,7 +5114,7 @@ extension _TabsPhaseObserveNdxPart on _ErFlowHomeWidgetState {
                           style: _t(16.0,
                               color: _inkTitle, weight: FontWeight.w700)),
                     ),
-                    aiBtn(dx, compact: true),
+                    if (ErAi.can(ErAiPart.suggest)) aiBtn(dx, compact: true),
                   ]),
                 ),
                 _phGroup([
@@ -5373,7 +5383,7 @@ extension _TabsPhaseObserveNdxPart on _ErFlowHomeWidgetState {
             ),
             const SizedBox(width: 8.0),
             // AI ช่วยวิเคราะห์จากการสังเกตอาการ อาการสำคัญ คำสั่งแพทย์
-            aiBtn(dx),
+            if (ErAi.can(ErAiPart.suggest)) aiBtn(dx),
           ]),
         ),
         // การ์ดอยู่ในเนื้อหาเอง (ข้อมูลของข้อ · กิจกรรมการพยาบาล) · ผลวิเคราะห์ AI วางตรงในหน้า
