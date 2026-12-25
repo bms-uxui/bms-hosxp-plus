@@ -4339,13 +4339,17 @@ extension _TriagePagePart on _ErFlowHomeWidgetState {
             // แผงแคบ (workflow): ไอคอนเล็กขวามือหัวข้อ ไม่แย่งปุ่มหลักของแผง (P9)
             // แผงแคบ: สแกนจอ / พูด อยู่ที่ปุ่มกลมใน footer ของแผง (_triFillMenu)
             action: null,
-            trailing: _qCardNarrow
+            trailing: _qCardNarrow ||
+                    !(ErAi.can(ErAiPart.scan) || ErAi.can(ErAiPart.voice))
                 ? null
                 : Wrap(spacing: 8.0, runSpacing: 8.0, children: [
-                    _triPill(
-                        Icons.document_scanner_rounded, 'สแกนจอ', _triVsScan,
-                        busy: _triOcrBusy, primary: false),
-                    _triPill(Icons.mic_rounded, 'กรอกโดยใช้เสียง', _triVsSpeak),
+                    if (ErAi.can(ErAiPart.scan))
+                      _triPill(
+                          Icons.document_scanner_rounded, 'สแกนจอ', _triVsScan,
+                          busy: _triOcrBusy, primary: false),
+                    if (ErAi.can(ErAiPart.voice))
+                      _triPill(
+                          Icons.mic_rounded, 'กรอกโดยใช้เสียง', _triVsSpeak),
                   ]),
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               // กลุ่มอายุ (dangerous zone) คำนวณจากอายุผู้ป่วยเอง ไม่ต้องเลือก

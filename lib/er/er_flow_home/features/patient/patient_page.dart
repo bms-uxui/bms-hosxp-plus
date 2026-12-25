@@ -315,7 +315,11 @@ extension _FeaturesPatientPatientPagePart on _ErFlowHomeWidgetState {
                     // โหมดพูดเพื่อบันทึก ทับทุกอย่างรวมถึงปุ่มลัด
                     // แผงผู้ช่วยข้างวงล้อ: เฉพาะสิ่งที่ต้องลงมือทำ (ข้อมูลที่หน้าแสดงอยู่แล้วไม่ซ้ำ)
                     // พยาบาล: ไม่มีแถบงานที่ต้องติดตามด้านล่างแล้ว (ดูในการ์ดภาพรวม)
-                    if (_speechOpen && !_loading && !_clyOn) _agentBar(),
+                    if (ErAi.can(ErAiPart.voice) &&
+                        _speechOpen &&
+                        !_loading &&
+                        !_clyOn)
+                      _agentBar(),
                     // แจ้งเตือน + ประวัติการบันทึก (_detailDock) เอาออกไว้ก่อนตามที่ผู้ใช้สั่ง
                     // ลิ้นชักประวัติการคุยกับผู้ช่วย เลื่อนจากซ้าย ทับแถบพูดได้
                     Positioned(

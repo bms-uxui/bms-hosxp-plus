@@ -1259,6 +1259,8 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
   /// สัญญาณชีพล่าสุด (เกณฑ์ SIRS/qSOFA) ผลแล็บ และคำวินิจฉัย · คืน (ชุด, เหตุผลที่มีค่าจริง)
   /// คะแนนสูงสุดต่ำกว่า 2 = ไม่แนะนำ (ไม่เดา P1)
   (String, String)? _soRecommend() {
+    // ปิด AI = ไม่แนะนำและไม่เลือกรายการให้
+    if (!ErAi.can(ErAiPart.suggest)) return null;
     final c = _case;
     final p = _caseP();
     final text = '${c.cc} ${c.hpi} ${c.dx.map((d) => d.text).join(' ')}';
@@ -6658,7 +6660,8 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
         _dxTiles([
           (Icons.post_add_rounded, 'เทมเพลต', _soPickEnter),
           (Icons.edit_note_rounded, 'สั่งเอง', _soCustomStart),
-          (Icons.auto_awesome_rounded, 'AI แนะนำ', _soRecAsk),
+          if (ErAi.can(ErAiPart.suggest))
+            (Icons.auto_awesome_rounded, 'AI แนะนำ', _soRecAsk),
         ]),
         // แถวรายการแบบการ์ด Diagnosis Text (ไม่มีการ์ดซ้อน ไม่มีปุ่มรองในแถว)
         ...rowWs,
@@ -7266,7 +7269,8 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
                   ),
                   more: [
                     (Icons.edit_note_rounded, 'สั่งเอง', _soCustomStart),
-                    (Icons.auto_awesome_rounded, 'AI แนะนำ', _soRecAsk),
+                    if (ErAi.can(ErAiPart.suggest))
+                      (Icons.auto_awesome_rounded, 'AI แนะนำ', _soRecAsk),
                   ],
                 ),
               )
@@ -7284,7 +7288,8 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
                   (Icons.post_add_rounded, 'เทมเพลต', _soPickEnter),
                   // ไม่ใช้เทมเพลต: เปิดใบเปล่า แล้วเพิ่มรายการเองตามหมวดในหน้า One Day / Continuation
                   (Icons.edit_note_rounded, 'สั่งเอง', _soCustomStart),
-                  (Icons.auto_awesome_rounded, 'AI แนะนำ', _soRecAsk),
+                  if (ErAi.can(ErAiPart.suggest))
+                    (Icons.auto_awesome_rounded, 'AI แนะนำ', _soRecAsk),
                 ]),
               ]),
             ),
@@ -8186,7 +8191,7 @@ extension _FeaturesPatientOrdersTabPart on _ErFlowHomeWidgetState {
           empty: true,
           emptyTitle: 'ยังไม่มีคำสั่งแพทย์',
           emptySub: 'เริ่มสั่งได้ที่ขั้น "สั่งการรักษา" ทางขวา\n'
-              'เลือก Standing Order หรือให้ AI แนะนำ');
+              'เลือก Standing Order${ErAi.can(ErAiPart.suggest) ? 'หรือให้ AI แนะนำ' : 'หรือสั่งเอง'}');
     }
     // ชุดที่เลือก = ดูครั้งล่าสุดของชุดเสมอ (ครั้งก่อนรวมอยู่ในครั้งล่าสุดแล้ว)
     final sel0 = (_soSel[hn] ?? 0).clamp(0, rounds.length - 1);
@@ -17045,21 +17050,23 @@ extension _SoStructPart on _ErFlowHomeWidgetState {
                               _t(14.0, color: _ink2, weight: FontWeight.w500)),
                     ]),
               ),
-              const SizedBox(width: 16.0),
-              FilledButton.icon(
-                onPressed: importSheet,
-                icon: const Icon(Icons.upload_file_rounded,
-                    size: 18.0, color: Colors.white),
-                label: const Text('นำเข้า Standing order'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: _blue,
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(0.0, 40.0),
-                  padding: const EdgeInsets.symmetric(horizontal: 18.0),
-                  shape: const StadiumBorder(),
-                  textStyle: _t(13.5, weight: FontWeight.w600),
+              if (ErAi.can(ErAiPart.scan)) ...[
+                const SizedBox(width: 16.0),
+                FilledButton.icon(
+                  onPressed: importSheet,
+                  icon: const Icon(Icons.upload_file_rounded,
+                      size: 18.0, color: Colors.white),
+                  label: const Text('นำเข้า Standing order'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _blue,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(0.0, 40.0),
+                    padding: const EdgeInsets.symmetric(horizontal: 18.0),
+                    shape: const StadiumBorder(),
+                    textStyle: _t(13.5, weight: FontWeight.w600),
+                  ),
                 ),
-              ),
+              ],
             ]),
             const SizedBox(height: 16.0),
             LayoutBuilder(builder: (_, box) {
@@ -17119,21 +17126,23 @@ extension _SoStructPart on _ErFlowHomeWidgetState {
                     ]),
                   ),
                 ),
-                const SizedBox(width: 12.0),
-                OutlinedButton.icon(
-                  onPressed: classify,
-                  icon: const Icon(Icons.auto_awesome_rounded, size: 18.0),
-                  label: const Text('จำแนกหมวด'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: _ink,
-                    backgroundColor: _panel,
-                    minimumSize: const Size(0.0, 40.0),
-                    padding: const EdgeInsets.symmetric(horizontal: 14.0),
-                    side: const BorderSide(color: Color(0xFFDADCE0)),
-                    shape: const StadiumBorder(),
-                    textStyle: _t(13.5, weight: FontWeight.w600),
+                if (ErAi.can(ErAiPart.scan)) ...[
+                  const SizedBox(width: 12.0),
+                  OutlinedButton.icon(
+                    onPressed: classify,
+                    icon: const Icon(Icons.auto_awesome_rounded, size: 18.0),
+                    label: const Text('จำแนกหมวด'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _ink,
+                      backgroundColor: _panel,
+                      minimumSize: const Size(0.0, 40.0),
+                      padding: const EdgeInsets.symmetric(horizontal: 14.0),
+                      side: const BorderSide(color: Color(0xFFDADCE0)),
+                      shape: const StadiumBorder(),
+                      textStyle: _t(13.5, weight: FontWeight.w600),
+                    ),
                   ),
-                ),
+                ],
               ]),
             ),
           ),
@@ -29279,31 +29288,33 @@ class _FtSheetState extends State<_FtSheet> with TickerProviderStateMixin {
                                             const SizedBox(width: 12.0),
                                             // ไมค์ (แบบภาพอ้างอิง): พร้อม = ไมค์เทาเข้ม · ฟังอยู่ = สีเขียวเติมจากล่างตามระดับเสียง
 // ถอดเสียง = เขียวเต็มกะพริบนุ่ม · ไม่มีสิทธิ์/ใช้ไม่ได้ = เทาจาง + ขีดแดง
-                                            Material(
-                                              color: const Color(0xFFE2EAF8),
-                                              shape: const CircleBorder(),
-                                              child: InkWell(
-                                                customBorder:
-                                                    const CircleBorder(),
-                                                onTap: _sp.busy
-                                                    ? null
-                                                    : () {
-                                                        HapticFeedback
-                                                            .selectionClick();
-                                                        _sp.toggle();
-                                                      },
-                                                child: SizedBox.square(
-                                                  dimension: 46.0,
-                                                  child: Center(
-                                                    child: _FtMic(
-                                                      state: _sp.state,
-                                                      size: 24.0,
+                                            if (ErAi.can(ErAiPart.voice)) ...[
+                                              Material(
+                                                color: const Color(0xFFE2EAF8),
+                                                shape: const CircleBorder(),
+                                                child: InkWell(
+                                                  customBorder:
+                                                      const CircleBorder(),
+                                                  onTap: _sp.busy
+                                                      ? null
+                                                      : () {
+                                                          HapticFeedback
+                                                              .selectionClick();
+                                                          _sp.toggle();
+                                                        },
+                                                  child: SizedBox.square(
+                                                    dimension: 46.0,
+                                                    child: Center(
+                                                      child: _FtMic(
+                                                        state: _sp.state,
+                                                        size: 24.0,
+                                                      ),
                                                     ),
                                                   ),
                                                 ),
                                               ),
-                                            ),
-                                            const SizedBox(width: 12.0),
+                                              const SizedBox(width: 12.0),
+                                            ],
                                             Expanded(
                                               child: FilledButton(
                                                 onPressed: _send,
@@ -31370,7 +31381,7 @@ class _FtPageState extends State<_FtPage> with TickerProviderStateMixin {
             ),
           ),
           _footSideMorph(
-              show: mic,
+              show: mic && ErAi.can(ErAiPart.voice),
               left: false,
               child: _ftRound(
                   null, 'พูดเพื่อพิมพ์', _sp.busy ? null : _sp.toggle,
@@ -32245,20 +32256,20 @@ class _SoOrderHowToState extends State<_SoOrderHowTo>
   static const _slow = 1.6;
 
   /// คำแนะนำของแต่ละขั้น (ใต้ภาพ)
-  static const _howToText = [
-    'ในการ์ด Standing Order แตะ "เทมเพลต" แล้วกด "เลือกใช้" ที่ชุดคำสั่งตามโรค '
-        'หรือ "สั่งเอง" เพื่อเริ่มจากใบเปล่า หรือ "AI แนะนำ"',
-    'ติ๊กวงกลมของรายการที่ทำครั้งเดียววันนี้ทางขวา '
-        'รายการที่ติ๊กขึ้นเป็นแบบร่างในแท็บ One Day ฝั่งซ้าย',
-    'แตะดินสอที่รายการฝั่งซ้าย ฟอร์มรายละเอียดเปิดทางขวา เลือกประเภทการสั่งยาและความถี่ '
-        'แล้วกด "ยืนยันและถัดไป" ค่าฝั่งซ้ายเปลี่ยนตาม',
-    'ติ๊กคำสั่งต่อเนื่องทางขวา รายการขึ้นในแท็บ Continuation ฝั่งซ้าย '
-        'แตะดินสอเพื่อกำหนดความถี่ทางขวา แล้วแตะปุ่มสรุปมุมขวาล่าง ตรวจทานแล้วกด "บันทึก"',
-    'พยาบาล ER เข้าขั้น "รับคำสั่งแพทย์" เลือกแฟ้ม แตะรายการ บันทึกผลแล้ว "กดค้างเพื่อบันทึกผล" '
-        'หรือกด "รับคำสั่งทั้งหมด" ฝั่งซ้ายรอบนั้นเปลี่ยนเป็นทำแล้วพร้อมชื่อผู้ทำ',
-    'แพทย์เปิดเคสอีกครั้ง ฝั่งซ้ายเป็นคำสั่งที่บันทึกแล้ว เห็นความคืบหน้าและสถานะแต่ละรายการ '
-        'ส่งคำสั่ง รับคำสั่ง ทำแล้ว ทางขวาแตะดินสอที่ชุดเดิมเพื่อสั่งเพิ่มหรือแก้ไข',
-  ];
+  static List<String> get _howToText => [
+        'ในการ์ด Standing Order แตะ "เทมเพลต" แล้วกด "เลือกใช้" ที่ชุดคำสั่งตามโรค '
+            'หรือ "สั่งเอง" เพื่อเริ่มจากใบเปล่า${ErAi.can(ErAiPart.suggest) ? ' หรือ "AI แนะนำ"' : ''}',
+        'ติ๊กวงกลมของรายการที่ทำครั้งเดียววันนี้ทางขวา '
+            'รายการที่ติ๊กขึ้นเป็นแบบร่างในแท็บ One Day ฝั่งซ้าย',
+        'แตะดินสอที่รายการฝั่งซ้าย ฟอร์มรายละเอียดเปิดทางขวา เลือกประเภทการสั่งยาและความถี่ '
+            'แล้วกด "ยืนยันและถัดไป" ค่าฝั่งซ้ายเปลี่ยนตาม',
+        'ติ๊กคำสั่งต่อเนื่องทางขวา รายการขึ้นในแท็บ Continuation ฝั่งซ้าย '
+            'แตะดินสอเพื่อกำหนดความถี่ทางขวา แล้วแตะปุ่มสรุปมุมขวาล่าง ตรวจทานแล้วกด "บันทึก"',
+        'พยาบาล ER เข้าขั้น "รับคำสั่งแพทย์" เลือกแฟ้ม แตะรายการ บันทึกผลแล้ว "กดค้างเพื่อบันทึกผล" '
+            'หรือกด "รับคำสั่งทั้งหมด" ฝั่งซ้ายรอบนั้นเปลี่ยนเป็นทำแล้วพร้อมชื่อผู้ทำ',
+        'แพทย์เปิดเคสอีกครั้ง ฝั่งซ้ายเป็นคำสั่งที่บันทึกแล้ว เห็นความคืบหน้าและสถานะแต่ละรายการ '
+            'ส่งคำสั่ง รับคำสั่ง ทำแล้ว ทางขวาแตะดินสอที่ชุดเดิมเพื่อสั่งเพิ่มหรือแก้ไข',
+      ];
   int _sel = 0;
 
   late final AnimationController _c = AnimationController(vsync: this);
@@ -32729,10 +32740,11 @@ class _SoOrderHowToState extends State<_SoOrderHowTo>
             Container(
               decoration: _card(r: 8.0),
               child: Row(children: [
-                for (final (k, (ic, l)) in const [
+                for (final (k, (ic, l)) in [
                   (Icons.description_rounded, 'เทมเพลต'),
                   (Icons.edit_note_rounded, 'สั่งเอง'),
-                  (Icons.auto_awesome_rounded, 'AI แนะนำ'),
+                  if (ErAi.can(ErAiPart.suggest))
+                    (Icons.auto_awesome_rounded, 'AI แนะนำ'),
                 ].indexed)
                   Expanded(
                     child: Transform.scale(

@@ -6935,7 +6935,8 @@ extension _WfFootSidePart on _ErFlowHomeWidgetState {
         flex: 0,
         child: _wfFootSide(
             left: false,
-            show: show,
+            // สแกนจอและพูดใช้ AI ทั้งคู่ ปิดทั้งสองบริการ = ไม่มีปุ่มนี้
+            show: show && (ErAi.can(ErAiPart.scan) || ErAi.can(ErAiPart.voice)),
             child: KeyedSubtree(
               key: _wfFillKey,
               child:
@@ -6995,7 +6996,11 @@ extension _WfFootSidePart on _ErFlowHomeWidgetState {
                 ]),
               ),
             );
-        const mw = 300.0, mh = 136.0;
+        final voice = ErAi.can(ErAiPart.voice);
+        final scan = ErAi.can(ErAiPart.scan);
+        // เปิดบริการเดียว = เมนูแถวเดียว
+        const mw = 300.0;
+        final mh = voice && scan ? 136.0 : 68.0;
         final target = Rect.fromLTWH(at.right - mw, at.top - 10.0 - mh, mw, mh);
 
         return Stack(children: [
@@ -7024,18 +7029,21 @@ extension _WfFootSidePart on _ErFlowHomeWidgetState {
                       child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            row(1, Icons.mic_none_rounded, 'พูดค่าที่วัด',
-                                'เช่น ความดัน 120 ทับ 80 ชีพจร 90'),
-                            const Divider(
-                                height: 1.0,
-                                indent: 64.0,
-                                endIndent: 16.0,
-                                color: Color(0xFFE8EAED)),
-                            row(
-                                0,
-                                Icons.document_scanner_outlined,
-                                'สแกนจอ monitor',
-                                'ถ่ายจอเครื่องวัด ระบบอ่านค่าให้'),
+                            if (voice)
+                              row(1, Icons.mic_none_rounded, 'พูดค่าที่วัด',
+                                  'เช่น ความดัน 120 ทับ 80 ชีพจร 90'),
+                            if (voice && scan)
+                              const Divider(
+                                  height: 1.0,
+                                  indent: 64.0,
+                                  endIndent: 16.0,
+                                  color: Color(0xFFE8EAED)),
+                            if (scan)
+                              row(
+                                  0,
+                                  Icons.document_scanner_outlined,
+                                  'สแกนจอ monitor',
+                                  'ถ่ายจอเครื่องวัด ระบบอ่านค่าให้'),
                           ]),
                     ),
                   ),

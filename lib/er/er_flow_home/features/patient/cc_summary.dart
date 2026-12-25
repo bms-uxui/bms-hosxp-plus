@@ -51,7 +51,12 @@ extension _FeaturesPatientCcSummaryPart on _ErFlowHomeWidgetState {
 - diff = ข้อมูลที่ขัดกันหรือเปลี่ยนไประหว่างผู้บันทึก (เช่น ความปวดเพิ่มขึ้น) ไม่มีให้เป็น []'''
         },
         {'role': 'user', 'content': list},
-      ], fast: true, json: true, temperature: 0.1, maxTokens: 500);
+      ],
+          part: ErAiPart.draft,
+          fast: true,
+          json: true,
+          temperature: 0.1,
+          maxTokens: 500);
       final j = ErAi.extractJson(out);
       List<_CcSeg> segs(Object? v) => [
             for (final e in (v as List?) ?? const [])
@@ -107,7 +112,12 @@ extension _FeaturesPatientHpiSummaryPart on _ErFlowHomeWidgetState {
 ตอบเป็น JSON เท่านั้น: {"summary":"ข้อความสรุปย่อหน้าเดียว"}'''
         },
         {'role': 'user', 'content': list},
-      ], fast: true, json: true, temperature: 0.1, maxTokens: 500);
+      ],
+          part: ErAiPart.draft,
+          fast: true,
+          json: true,
+          temperature: 0.1,
+          maxTokens: 500);
       final sum = (ErAi.extractJson(out)?['summary'] ?? '').toString().trim();
       if (sum.isEmpty) throw 'empty';
       if (!mounted) return;

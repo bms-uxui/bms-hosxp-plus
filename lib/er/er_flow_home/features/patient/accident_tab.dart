@@ -223,7 +223,7 @@ extension _FeaturesPatientAccidentTabPart on _ErFlowHomeWidgetState {
       empty: true,
       emptyTitle: text,
       emptySub: 'เริ่มบันทึกได้ที่เมนู "อุบัติเหตุ" ทางขวา\n'
-          'เล่าเหตุการณ์ให้ AI ช่วยกรอก หรือกรอกเองทีละหัวข้อ');
+          '${ErAi.can(ErAiPart.suggest) ? 'เล่าเหตุการณ์ให้ AI ช่วยกรอก หรือ' : ''}กรอกเองทีละหัวข้อ');
 }
 
 // ------------------------------------------------ แท็บ X-ray

@@ -1872,7 +1872,8 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
       HapticFeedback.selectionClick();
       ctl.clear();
       // สรุปภาพรวม = การ์ด AI Overview ตัวเดิม ไม่ถาม agent
-      if (q == _ptAiOverviewAsk) {
+      // ปิดบริการ AI Overview = ถามใบหม่อนตามปกติ
+      if (q == _ptAiOverviewAsk && ErAi.can(ErAiPart.overview)) {
         _FeaturesPatientAiSummaryPart._aovAsked.add(key);
         final m = _AiMsg(q, overview: true)
           ..a = ''
@@ -1918,7 +1919,7 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
             },
           ],
           {'role': 'user', 'content': q},
-        ], json: true, fast: true, maxTokens: 1800);
+        ], part: ErAiPart.chat, json: true, fast: true, maxTokens: 1800);
         var data = ErAi.extractJson(out);
         // บอกว่าร่างแต่ไม่มีการ์ด = ขอใหม่ 1 ครั้ง (ผู้ใช้ 2026-12-18 "ร่าง HPI" ได้แต่ข้อความ)
         final noCards =
@@ -1936,7 +1937,7 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                   'คำตอบนี้ยังไม่มีการ์ด ส่ง JSON ใหม่ตามขั้นทวนก่อนร่าง: ถ้ายังไม่ได้ยืนยัน = การ์ด facts "จะร่างตามนี้" + การ์ด choices '
                       'ถ้ายืนยันแล้ว = การ์ด draft doc consult หรือ medcert'
             },
-          ], json: true, fast: true, maxTokens: 1800);
+          ], part: ErAiPart.chat, json: true, fast: true, maxTokens: 1800);
           data = ErAi.extractJson(again) ?? data;
         }
         debugPrint(
@@ -2400,9 +2401,17 @@ extension _TabsPortraitShellPart on _ErFlowHomeWidgetState {
                                                               color: _red))
                                                     ])
                                                   else if (m.overview)
-                                                    ai(
-                                                        at: m.aAt,
-                                                        [_aiOverview()])
+                                                    ai(at: m.aAt, [
+                                                      // การ์ดเก่าในประวัติแชต ตอนปิดบริการนี้แล้ว
+                                                      if (ErAi.can(
+                                                          ErAiPart.overview))
+                                                        _aiOverview()
+                                                      else
+                                                        Text(
+                                                            'AI Overview ปิดอยู่ค่ะ เปิดได้ที่ตั้งค่า ผู้ช่วย AI',
+                                                            style: _t(15.0,
+                                                                color: _ink2))
+                                                    ])
                                                   else
                                                     // กำลังคิด → คำตอบ ต่อเนื่อง (ผู้ใช้ 2026-12-18 "motion ไม่ continue"):
                                                     // ไอคอนคิดอยู่ตำแหน่งรูปโปรไฟล์ จางสลับเป็นโปรไฟล์ในที่เดิม ข้อความสถานะจางออก
@@ -5723,34 +5732,36 @@ $_csPickRule
           ),
           // ใบหม่อน = วงกลมรูปโปรไฟล์ชิดซ้ายทุกหน้า แตะ = แผ่นแชต
           // (ผู้ใช้ 2026-12-22 "หุบใบหม่อนเหลือแต่ profile และทำให้ฝั่งขวาเด่นกว่า")
-          Positioned(
-            left: 20.0,
-            bottom: bottom,
-            child: IgnorePointer(
-              ignoring: on,
-              child: AnimatedOpacity(
-                opacity: on ? 0.0 : 1.0,
-                duration: const Duration(milliseconds: 200),
-                child: Semantics(
-                  button: true,
-                  label: 'ถามใบหม่อน',
-                  child: _Press(
-                    radius: 100.0,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        _FeaturesPatientAiSummaryPart._aovAsked.add(_aovKey());
-                        setState(() {});
-                        _ptAiSheet(chat: true);
-                      },
-                      child: const _AiPopAvatar(size: fab),
+          if (ErAi.can(ErAiPart.chat))
+            Positioned(
+              left: 20.0,
+              bottom: bottom,
+              child: IgnorePointer(
+                ignoring: on,
+                child: AnimatedOpacity(
+                  opacity: on ? 0.0 : 1.0,
+                  duration: const Duration(milliseconds: 200),
+                  child: Semantics(
+                    button: true,
+                    label: 'ถามใบหม่อน',
+                    child: _Press(
+                      radius: 100.0,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          _FeaturesPatientAiSummaryPart._aovAsked
+                              .add(_aovKey());
+                          setState(() {});
+                          _ptAiSheet(chat: true);
+                        },
+                        child: const _AiPopAvatar(size: fab),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
           Positioned(
             right: 20.0,
             bottom: bottom,
@@ -14441,8 +14452,9 @@ extension _TabsPortraitHistoryPart on _ErFlowHomeWidgetState {
     // ---------- อาการสำคัญ
     final recs = erCcRecords(c);
     final multi = recs.length > 1;
-    final aiRes = multi ? _ccAi[c.hn] : null;
+    final aiRes = multi && ErAi.can(ErAiPart.draft) ? _ccAi[c.hn] : null;
     if (multi &&
+        ErAi.can(ErAiPart.draft) &&
         aiRes == null &&
         !_ccAiBusy.contains(c.hn) &&
         !_ccAiErr.containsKey(c.hn)) {
@@ -14497,8 +14509,9 @@ extension _TabsPortraitHistoryPart on _ErFlowHomeWidgetState {
             ? _hpiWho!.$2
             : (hMulti || whos.isEmpty ? null : whos.first);
     final cur = sel == null ? null : byWho[sel]!;
-    final aiSum = hMulti ? _hpiSum[c.hn] : null;
+    final aiSum = hMulti && ErAi.can(ErAiPart.draft) ? _hpiSum[c.hn] : null;
     if (hMulti &&
+        ErAi.can(ErAiPart.draft) &&
         aiSum == null &&
         !_hpiSumBusy.contains(c.hn) &&
         !_hpiSumErr.contains(c.hn)) {
@@ -14522,7 +14535,12 @@ extension _TabsPortraitHistoryPart on _ErFlowHomeWidgetState {
         : hMulti
             ? (aiSum != null
                 ? 'สรุปโดย AI จากแพทย์ ${whos.length} คน ตรวจทานก่อนใช้'
-                : 'AI กำลังสรุป HPI จากแพทย์ทุกคน')
+                : _hpiSumBusy.contains(c.hn)
+                    ? 'AI กำลังสรุป HPI จากแพทย์ทุกคน'
+                    // ปิด AI หรือสรุปไม่สำเร็จ = บันทึกล่าสุด (เดิมค้างคำว่ากำลังสรุป)
+                    : hLatest == null
+                        ? ''
+                        : 'บันทึกล่าสุด เวลา ${hm(hLatest.$1)}')
             : '';
 
     // ---------- ชิ้นส่วนร่วม
@@ -16800,7 +16818,8 @@ class _ErSelBarState extends State<_ErSelBar> {
         mainAxisSize: MainAxisSize.min,
         children: [
           btn(Icons.content_copy_rounded, 'คัดลอก', _copy, true),
-          btn(Icons.volume_up_rounded, 'ฟังเสียง', _speak, false),
+          if (ErAi.can(ErAiPart.voice))
+            btn(Icons.volume_up_rounded, 'ฟังเสียง', _speak, false),
         ]);
     final done = Padding(
       key: const ValueKey('done'),

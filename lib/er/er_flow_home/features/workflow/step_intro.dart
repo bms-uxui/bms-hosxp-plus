@@ -476,7 +476,18 @@ extension _FeaturesWorkflowStepIntroPart on _ErFlowHomeWidgetState {
 
   /// รายการสิ่งที่ต้องทำของหน้าแนะนำ: เรียงเป็นลำดับ วงเลข + เส้นเชื่อม · หัวข้อ + คำอธิบายบรรทัดเดียว
   /// ใช้ร่วมกับหน้าแนะนำอื่น (เช่น บันทึกส่งต่อ F9)
-  Widget _stepIntroList(List<(String, String)> items) => _Appear(
+  Widget _stepIntroList(List<(String, String)> all) => _stepIntroRows([
+        // ปิด AI: ไม่ชวนให้เลือกจาก Dr.Note ที่ไม่มีแล้ว
+        for (final (t, sub) in all)
+          (
+            t,
+            ErAi.can(ErAiPart.suggest)
+                ? sub
+                : sub.replaceAll(' เลือกจาก Dr.Note ได้ในแตะเดียว', '')
+          ),
+      ]);
+
+  Widget _stepIntroRows(List<(String, String)> items) => _Appear(
         index: 0,
         child: Builder(builder: (context) {
           return Column(

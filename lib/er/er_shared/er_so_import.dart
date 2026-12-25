@@ -765,7 +765,7 @@ class ErSoImport {
             'role': 'user',
             'content': '$_formPrompt\n\nLINES:\n${jsonEncode(texts)}'
           }
-        ], temperature: 0.0, maxTokens: 5000);
+        ], part: ErAiPart.scan, temperature: 0.0, maxTokens: 5000);
         final o = _json(t);
         if (o is! Map || o['items'] is! List) return null;
         final r = o['items'] as List;

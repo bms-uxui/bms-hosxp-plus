@@ -84,7 +84,12 @@ extension _FeaturesPatientAiSummaryPart on _ErFlowHomeWidgetState {
           'content': 'ข้อมูลเคส:\n${_caseContext()}'
               '${ErSession.instance.role == ErRole.doctor ? '' : '\nคำสั่งแพทย์ที่ยังไม่ได้ทำ:\n${_aovPendingOrders().map((t) => '- ${t.title}${t.urgent ? ' (ด่วน)' : ''} สั่ง ${t.time} ${t.detail}').join('\n')}'}',
         },
-      ], json: true, fast: true, maxTokens: 800, temperature: 0.2);
+      ],
+          part: ErAiPart.overview,
+          json: true,
+          fast: true,
+          maxTokens: 800,
+          temperature: 0.2);
       data = ErAi.extractJson(out);
     } catch (_) {}
     final left = 900 - DateTime.now().difference(t0).inMilliseconds;
@@ -1047,7 +1052,12 @@ extension _FeaturesPatientAiSummaryPart on _ErFlowHomeWidgetState {
 problems ไม่เกิน 4 ข้อ organ ต้องเป็นหนึ่งในรายการที่กำหนด red_flags/pending/done ไม่เกิน 4 ข้อ next_actions ไม่เกิน 4 ข้อ''',
         },
         {'role': 'user', 'content': 'ข้อมูลเคส:\n${_caseContext()}'},
-      ], json: true, fast: true, maxTokens: 900, temperature: 0.2);
+      ],
+          part: ErAiPart.overview,
+          json: true,
+          fast: true,
+          maxTokens: 900,
+          temperature: 0.2);
       debugPrint(
           'ErAi สรุปเคส ${DateTime.now().difference(t0).inMilliseconds} ms');
       final data = ErAi.extractJson(out);

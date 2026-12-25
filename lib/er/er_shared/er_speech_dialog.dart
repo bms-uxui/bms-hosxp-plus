@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'er_ai.dart' show ErAi, ErAiPart;
 import 'er_speech_input.dart';
 
 export 'er_speech_input.dart' show ErSpeechInput, ErSpeechState, erMicLevel;
@@ -37,7 +38,7 @@ class _ErSpeechDialogState extends State<ErSpeechDialog> {
                 ? 'ไมค์ใช้ไม่ได้บน HTTP ของเครือข่าย · เปิดผ่าน HTTPS ที่เชื่อถือได้ หรือ localhost บนคอมพิวเตอร์'
                 : null);
     _speech.addListener(_changed);
-    if (widget.autoStart)
+    if (widget.autoStart && ErAi.can(ErAiPart.voice))
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _speech.toggle();
       });
@@ -73,20 +74,21 @@ class _ErSpeechDialogState extends State<ErSpeechDialog> {
     return AlertDialog(
       title: Row(children: [
         Expanded(child: Text(widget.title)),
-        IconButton.filledTonal(
-          tooltip: listening ? 'หยุดและถอดเสียง' : 'เริ่มพูด',
-          onPressed: _speech.busy ? null : _speech.toggle,
-          icon: _speech.busy
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2))
-              : Icon(listening ? Icons.stop_rounded : Icons.mic_none_rounded),
-          style: IconButton.styleFrom(
-              minimumSize: const Size(44, 44),
-              backgroundColor: listening ? primary : null,
-              foregroundColor: listening ? Colors.white : primary),
-        ),
+        if (ErAi.can(ErAiPart.voice))
+          IconButton.filledTonal(
+            tooltip: listening ? 'หยุดและถอดเสียง' : 'เริ่มพูด',
+            onPressed: _speech.busy ? null : _speech.toggle,
+            icon: _speech.busy
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : Icon(listening ? Icons.stop_rounded : Icons.mic_none_rounded),
+            style: IconButton.styleFrom(
+                minimumSize: const Size(44, 44),
+                backgroundColor: listening ? primary : null,
+                foregroundColor: listening ? Colors.white : primary),
+          ),
       ]),
       content: SizedBox(
           width: 560,
@@ -242,7 +244,7 @@ class _ErSpeechEditorState extends State<ErSpeechEditor> {
                       contentPadding: const EdgeInsets.symmetric(vertical: 10)),
                 ),
               ),
-              if (widget.showMic)
+              if (widget.showMic && ErAi.can(ErAiPart.voice))
                 IconButton(
                   tooltip: listening ? 'หยุดและถอดเสียง' : 'แตะเพื่อพูด',
                   onPressed: _speech.busy ? null : _speech.toggle,

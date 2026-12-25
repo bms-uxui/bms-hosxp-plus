@@ -1752,7 +1752,7 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
           gap(),
           head('รหัส ICD-10', _multiItems(value, icd: true).length),
           _multiSection(_icd10Label, value, big, extra: [
-            if (aiIcd)
+            if (aiIcd && ErAi.can(ErAiPart.suggest))
               _miniBtn(Icons.auto_awesome_rounded, 'AI แนะนำ', _icdSuggest,
                   tooltip: 'ให้ AI (Gemma) แนะนำรหัสจาก Diagnosis Text'),
           ]),
@@ -1773,8 +1773,9 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
           _noteSection(big),
           SizedBox(height: big ? 8.0 : 5.0),
           Wrap(spacing: 8.0, runSpacing: 0.0, children: [
-            _miniBtn(Icons.mic_rounded, 'พูด', () => _editNote(autoMic: true),
-                tooltip: 'พูดแล้วแปลงเป็นข้อความ'),
+            if (ErAi.can(ErAiPart.voice))
+              _miniBtn(Icons.mic_rounded, 'พูด', () => _editNote(autoMic: true),
+                  tooltip: 'พูดแล้วแปลงเป็นข้อความ'),
             _miniBtn(Icons.bookmarks_rounded, 'Template', _pickNoteTemplate,
                 tooltip: 'เลือกจาก Template Doctor Note'),
           ]),
@@ -3108,12 +3109,14 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
           hint: 'เช่น Hemorrhagic shock from femur fracture',
           // AI ช่วยวินิจฉัย: ข้อเสนอ Dr.Note แสดงแทนที่ในการ์ดข้อความ (ไม่ใช่ bottom sheet)
           // ปุ่มรอผลวิเคราะห์ (เล่นแอนิเมชันบนปุ่ม) แล้วค่อยเปิดข้อเสนอ
-          aiFill: (_) async {
-        await _dxEnsure();
-        return null;
-      },
-          aiPanel: _dxAiPanel,
-          aiLabel: 'AI ช่วยวินิจฉัย',
+          aiFill: !ErAi.can(ErAiPart.suggest)
+              ? null
+              : (_) async {
+                  await _dxEnsure();
+                  return null;
+                },
+          aiPanel: ErAi.can(ErAiPart.suggest) ? _dxAiPanel : null,
+          aiLabel: ErAi.can(ErAiPart.suggest) ? 'AI ช่วยวินิจฉัย' : null,
           // เลือกรหัส ICD-10 ของคำวินิจฉัยนี้ในหน้าเดียวกัน (ผูกตอนบันทึก · กติกาข้อ 69)
           extra: _dxCodeRow,
           inWorkflow: true);
@@ -3184,7 +3187,9 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
           ? 'เพิ่ม Diagnosis Text (รายการที่ ${items.length + 1})'
           : 'แก้ Diagnosis Text รายการที่ ${i + 1}',
       initial: i == null ? '' : items[i],
-      hint: 'พิมพ์หรือแตะไมค์เพื่อพูด (1 รายการ)',
+      hint: ErAi.can(ErAiPart.voice)
+          ? 'พิมพ์หรือแตะไมค์เพื่อพูด (1 รายการ)'
+          : 'พิมพ์ 1 รายการ',
       okText: i == null ? 'เพิ่มรายการ' : 'บันทึก',
     );
     if (v == null || !mounted) return;
@@ -3437,7 +3442,9 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
     final v = await _voiceTextDialog(
       title: 'Doctor Note',
       initial: _filled[_speechStep][_noteLabel] ?? '',
-      hint: 'พิมพ์ หรือแตะไมค์มุมขวาบนเพื่อพูด',
+      hint: ErAi.can(ErAiPart.voice)
+          ? 'พิมพ์ หรือแตะไมค์มุมขวาบนเพื่อพูด'
+          : 'พิมพ์บันทึกของแพทย์',
       okText: 'บันทึก',
       multiline: true,
       autoMic: autoMic,
@@ -4132,7 +4139,8 @@ extension _FeaturesWorkflowFormFieldsPart on _ErFlowHomeWidgetState {
       return [
         (Icons.post_add_rounded, 'เทมเพลต', _soPickEnter),
         (Icons.edit_note_rounded, 'สั่งเอง', _soCustomStart),
-        (Icons.auto_awesome_rounded, 'AI แนะนำ', _soRecAsk),
+        if (ErAi.can(ErAiPart.suggest))
+          (Icons.auto_awesome_rounded, 'AI แนะนำ', _soRecAsk),
       ];
     }
     // ตรวจร่างกาย แท็บ PE/ROS มีผลแล้ว: แก้ไข / เลือกเทมเพลต / ดูประวัติ (ใต้แถบแท็บ · ผู้ใช้ 2026-12-15)
